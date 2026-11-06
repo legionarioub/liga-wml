@@ -1,0 +1,774 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CM 01/02 Bosman Edition</title>
+<meta name="description" content="An unofficial port of Championship Manager 01/02 for today's Mac, Windows and Linux. Free download, widescreen, official data.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@900&family=TikTok+Sans:wdth,wght@75..150,300..900&display=swap" rel="stylesheet">
+<style>
+:root {
+  --bg: #0f0b0c;
+  --surface: #1c1517;
+  --surface-2: #261c1f;
+  --ink: #eeeeec;
+  --muted: #cfc4b6;
+  --accent: #f5c400;
+  --accent-ink: #191200;
+  --red: #c8141b;
+  --red-deep: #6e0a0e;
+  --navy: #0b1a6e;
+  --chrome: #5fb2ee;
+  --step-small: clamp(0.8125rem, 0.79rem + 0.1vw, 0.875rem);
+  --step-body: clamp(1.0625rem, 1rem + 0.25vw, 1.1875rem);
+  --step-lead: clamp(1.25rem, 1.1rem + 0.7vw, 1.625rem);
+  --step-head: clamp(2rem, 1.3rem + 3.2vw, 4rem);
+  --step-display: clamp(4.25rem, 11.4vw, 11rem);
+  --margin: clamp(16px, 2vw, 32px);
+  --ease-out: cubic-bezier(.16, 1, .3, 1);
+}
+*, *::before, *::after { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; scroll-behavior: smooth; }
+body {
+  margin: 0; background: var(--bg); color: var(--ink);
+  font-family: "TikTok Sans", system-ui, sans-serif; font-size: var(--step-body); line-height: 1.45;
+  font-stretch: 100%; overflow-x: hidden;
+}
+img { display: block; max-width: 100%; height: auto; }
+a { color: inherit; }
+:focus-visible { outline: 3px solid var(--accent); outline-offset: 3px; }
+::selection { background: var(--accent); color: var(--accent-ink); }
+.display {
+  font-weight: 800; font-stretch: 150%; text-transform: uppercase;
+  letter-spacing: -0.01em; line-height: 0.9; margin: 0;
+}
+.btn {
+  display: inline-flex; align-items: center; gap: .6em; padding: .9em 1.4em;
+  background: var(--accent); color: var(--accent-ink); font-weight: 700; font-size: var(--step-body);
+  text-decoration: none; border: 0; border-radius: 0; cursor: pointer;
+  transition: transform .2s var(--ease-out), background-color .2s;
+}
+.btn:hover { transform: translateY(-2px); background: #ffd630; }
+.btn:active { transform: translateY(1px); }
+.btn svg { width: 1.1em; height: 1.1em; fill: currentColor; }
+.marks { display: inline-flex; gap: .5em; align-items: center; }
+.marks svg { width: 1.1em; height: 1.1em; fill: currentColor; }
+.marks a { display: inline-flex; color: inherit; transition: transform .2s var(--ease-out), color .2s; }
+.marks a:hover { color: var(--accent); transform: translateY(-2px); }
+
+/* Navigation */
+.nav {
+  position: absolute; inset: 0 0 auto 0; z-index: 3;
+  display: grid; grid-template-columns: 1fr auto 1fr; align-items: center;
+  padding: 18px var(--margin); font-size: var(--step-small);
+}
+.nav .mark { font-weight: 800; font-stretch: 125%; text-transform: uppercase; text-decoration: none; font-size: 1rem; }
+.nav ul { list-style: none; display: flex; gap: 2em; margin: 0; padding: 0; }
+.nav ul a { text-decoration: none; font-size: 1rem; color: var(--muted); transition: color .2s; }
+.nav ul a:hover { color: var(--ink); }
+.nav .btn { justify-self: end; padding: .6em 1em; font-size: 1rem; }
+
+/* Hero: the box art's red net with the original logo */
+.hero {
+  position: relative; min-height: 100svh; overflow: hidden; background-color: #4d070a;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='104' height='180' viewBox='0 0 104 180'%3E%3Cpath d='M52.0 4.0 100.5 32.0 100.5 88.0 52.0 116.0 3.5 88.0 3.5 32.0zM0.0 94.0 48.5 122.0 48.5 178.0 0.0 206.0 -48.5 178.0 -48.5 122.0zM104.0 94.0 152.5 122.0 152.5 178.0 104.0 206.0 55.5 178.0 55.5 122.0zM0.0 -86.0 48.5 -58.0 48.5 -2.0 0.0 26.0 -48.5 -2.0 -48.5 -58.0zM104.0 -86.0 152.5 -58.0 152.5 -2.0 104.0 26.0 55.5 -2.0 55.5 -58.0z' fill='%238a0d12' stroke='%23b8171e' stroke-width='3'/%3E%3C/svg%3E");
+  background-size: 104px 180px; animation: net 60s linear infinite;
+  display: grid; place-items: center; padding: 96px var(--margin) 160px;
+}
+@keyframes net { to { background-position: 104px 180px; } }
+.hero h1 { margin: 0; width: min(1000px, 92vw); text-align: center; }
+.hero h1 img { width: 100%; height: auto; margin: 0 auto; filter: drop-shadow(0 6px 0 rgba(0,0,0,.45)); }
+.hero .flank {
+  position: absolute; bottom: 32px; z-index: 2; width: 320px; font-size: var(--step-body); line-height: 1.4;
+}
+.hero .flank p { margin: 0; }
+.hero .flank.left { left: var(--margin); }
+.hero .flank.right { right: var(--margin); text-align: right; }
+.hero .fact { font-weight: 700; font-size: var(--step-lead); line-height: 1.15; }
+.hero .fact .marks { font-size: 1.6rem; margin-top: .4em; gap: .6em; }
+
+/* Below the hero: the game's own screens. A red title bar, yellow headings, grey panels with blue edges. */
+.screen { background: #0c1033; padding: clamp(72px, 9vw, 128px) var(--margin); }
+.screen:nth-of-type(2) { background: #0a0d2a; }
+.inner { max-width: 1120px; margin: 0 auto; }
+.bar {
+  background: var(--red); padding: 18px 24px; margin: 0 0 40px; text-align: center;
+  font-family: "Orbitron", sans-serif; font-weight: 900; text-transform: uppercase; letter-spacing: .04em;
+  font-size: clamp(1.5rem, 3.2vw, 2.75rem); line-height: 1.1; color: #fff;
+  -webkit-text-stroke: 1.5px #2a0508; paint-order: stroke fill; text-shadow: 0 4px 0 rgba(0,0,0,.45);
+}
+.bar em { font-style: italic; color: var(--accent); }
+.lead { font-size: var(--step-lead); line-height: 1.35; margin: 0 auto 40px; max-width: 46ch; text-align: center; }
+.panel { background: rgba(120,120,128,.28); border: 2px solid #2433b8; padding: 28px; }
+.sub { font-family: "Orbitron", sans-serif; font-weight: 900; color: var(--accent); text-transform: uppercase; letter-spacing: .03em; font-size: 1.25rem; margin: 0 0 18px; display: flex; align-items: center; gap: .6em; }
+.sub svg { width: 1.1em; height: 1.1em; fill: #fff; }
+
+.release { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 32px; align-items: stretch; }
+.release ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 14px; }
+.release li { padding-left: 1.4em; position: relative; font-size: 1.125rem; line-height: 1.45; }
+.release li::before { content: ""; position: absolute; left: 0; top: .45em; width: .55em; height: .55em; background: var(--accent); }
+.release .later li::before { background: #7a7a86; }
+.release .later { margin-top: 28px; color: var(--muted); }
+.release.history { grid-template-columns: minmax(0, 1fr); }
+.shot { position: relative; aspect-ratio: 4 / 3; min-width: 0; width: 100%; }
+.shot img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: center; border: 2px solid #2433b8; }
+.shot.wide { aspect-ratio: 1600 / 1000; align-self: start; }
+.shot figcaption { font-size: var(--step-small); color: var(--muted); margin-top: 10px; }
+.downloads { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 16px; margin: 0 0 32px; }
+.dl {
+  display: flex; align-items: center; justify-content: center; gap: .7em; padding: 20px 16px;
+  background: rgba(120,120,128,.35); border: 2px solid #2433b8; color: #fff; text-decoration: none; text-align: center;
+  font-family: "Orbitron", sans-serif; font-weight: 900; font-size: 1.125rem; text-transform: uppercase; letter-spacing: .03em;
+  transition: background-color .2s, border-color .2s, transform .2s var(--ease-out);
+}
+.dl svg { width: 1.3em; height: 1.3em; fill: currentColor; flex: none; }
+.dl small { display: block; font-family: "TikTok Sans", sans-serif; font-weight: 500; text-transform: none; letter-spacing: 0; font-size: .875rem; color: var(--muted); margin-top: 4px; }
+.dl:hover { background: var(--red); border-color: #fff; transform: translateY(-2px); }
+.dl:hover small { color: #fff; }
+
+.steps, .plans { display: grid; grid-template-columns: 1fr 1fr; gap: 24px; }
+.steps { grid-template-columns: 1fr 1fr 1fr; }
+.plans ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 12px; }
+.plans li { padding-left: 1.4em; position: relative; font-size: 1.125rem; line-height: 1.45; }
+.plans li::before { content: ""; position: absolute; left: 0; top: .45em; width: .55em; height: .55em; background: var(--accent); }
+.plans li.done { color: var(--muted); }
+.plan-note { margin: 0 0 16px; font-size: 1.125rem; line-height: 1.45; }
+.plan-note:last-child { margin-bottom: 0; }
+.plans li.done::before { background: #2fae4f; }
+.plans li .tag { margin-left: .5em; font-size: .8125rem; font-weight: 700; color: #2fae4f; text-transform: uppercase; letter-spacing: .04em; }
+.follow { text-align: center; margin: 28px 0 0; font-size: 1.125rem; }
+.follow a { color: var(--accent); }
+.steps ol { margin: 0; padding: 0; list-style: none; counter-reset: s; display: grid; gap: 18px; }
+.steps li { counter-increment: s; display: grid; grid-template-columns: 2.4em 1fr; gap: 12px; font-size: 1.125rem; line-height: 1.45; }
+.steps li::before {
+  content: counter(s); font-family: "Orbitron", sans-serif; font-weight: 900; font-size: 1.25rem; color: var(--accent-ink);
+  background: var(--accent); width: 1.9em; height: 1.9em; display: grid; place-items: center;
+}
+.steps b { font-weight: 700; }
+
+.faq { display: grid; gap: 12px; }
+.faq details { background: rgba(120,120,128,.22); border: 2px solid #2433b8; }
+.faq summary {
+  cursor: pointer; list-style: none; padding: 20px 24px; font-weight: 700; font-size: 1.25rem; display: flex; justify-content: space-between; gap: 16px;
+}
+.faq summary::-webkit-details-marker { display: none; }
+.faq summary::after { content: "+"; font-family: "Orbitron", sans-serif; font-weight: 900; font-size: 1.5rem; line-height: 1; color: var(--accent); }
+.faq details[open] summary::after { content: "\2212"; }
+.faq details[open] summary { color: var(--accent); }
+.faq details p { margin: 0; padding: 0 24px 22px; font-size: 1.125rem; line-height: 1.5; max-width: 70ch; }
+.faq details ul { margin: 0; padding: 0 24px 22px 44px; display: grid; gap: 8px; font-size: 1.125rem; line-height: 1.5; max-width: 70ch; }
+.faq code { font-family: inherit; font-weight: 600; color: var(--accent); }
+
+.foot { background: var(--red-deep); padding: 56px var(--margin) 40px; }
+.foot .inner { display: grid; grid-template-columns: auto 1fr auto; gap: 40px; align-items: center; }
+.foot img { width: 220px; }
+.foot p { margin: 0; font-size: var(--step-small); line-height: 1.5; max-width: 62ch; }
+.foot ul { list-style: none; margin: 0; padding: 0; display: grid; gap: .5em; font-size: 1rem; }
+.foot ul a { text-decoration: none; }
+.foot ul a:hover { text-decoration: underline; }
+
+/* 0.6.0: the era colours of the Choose Season tiles */
+.preview { display: grid; gap: 32px; }
+.preview .release { align-items: start; }
+.preview .mock { margin: 0; max-width: 960px; width: 100%; justify-self: center; }
+.preview .mock.real { max-width: 800px; }
+.preview .mock img { width: 100%; height: auto; border: 2px solid #2433b8; }
+.preview .mock figcaption { text-align: center; font-size: var(--step-small); color: var(--muted); margin-top: 10px; }
+.preview .release > .panel { align-self: stretch; }
+.preview ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 12px; }
+.preview .adds li { padding-left: 1.4em; position: relative; font-size: 1.125rem; line-height: 1.45; }
+.preview .adds li::before { content: ""; position: absolute; left: 0; top: .45em; width: .55em; height: .55em; background: var(--accent); }
+.preview .dates li { padding-left: 0; }
+.preview .dates li::before { content: none; }
+.dates li { display: grid; grid-template-columns: 5.2em 1fr; gap: 14px; font-size: 1.125rem; line-height: 1.45; }
+.dates b { font-family: "Orbitron", sans-serif; font-weight: 900; color: var(--accent); font-size: .9375rem; letter-spacing: .02em; padding-top: .15em; }
+.eras { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 12px; }
+.era { background: rgba(120,120,128,.22); border: 2px solid #2433b8; border-top: 0; }
+.era h4 { margin: 0; padding: 12px 14px; color: #fff; font-family: "Orbitron", sans-serif; font-weight: 900; text-transform: uppercase; letter-spacing: .03em; font-size: 1rem; line-height: 1.2; }
+.era h4 span { display: block; font-family: "TikTok Sans", sans-serif; font-weight: 600; text-transform: none; letter-spacing: 0; font-size: .9375rem; margin-top: 4px; }
+.era p { margin: 0; padding: 14px; font-size: 1rem; line-height: 1.45; }
+.era.e1 h4 { background: #b3121a; }
+.era.e2 h4 { background: #9a5a00; }
+.era.e3 h4 { background: #1d7a35; }
+.era.e4 h4 { background: #1f4fb8; }
+.era.e5 h4 { background: #6a2bb0; }
+.eras-note { margin: 0 0 18px; color: var(--muted); font-size: 1.0625rem; }
+.stats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; margin: 0 0 24px; }
+.stats div { border-left: 4px solid var(--accent); padding: 4px 0 4px 16px; }
+.stats b { display: block; font-family: "Orbitron", sans-serif; font-weight: 900; color: #fff; font-size: clamp(1.75rem, 1.2rem + 2vw, 2.75rem); line-height: 1.05; }
+.stats span { color: var(--muted); font-size: 1rem; }
+.more { gap: 12px; }
+.more details ul.dates, .more details ul.adds { padding: 0 24px 22px; display: grid; gap: 12px; max-width: none; }
+.more .dates li { grid-template-columns: 6.4em 1fr; }
+.how p { margin: 0 0 12px; font-size: 1.125rem; line-height: 1.5; max-width: 72ch; }
+.how p:last-child { margin-bottom: 0; }
+
+/* Entrances (only with script, so content never stays hidden) */
+.js [data-in] { opacity: 0; transform: translateY(24px); transition: opacity .7s var(--ease-out), transform .7s var(--ease-out); }
+.js [data-in].in { opacity: 1; transform: none; }
+.js .hero h1 img { opacity: 0; transform: translateY(30px) scale(.97); transition: opacity .9s var(--ease-out), transform .9s var(--ease-out); }
+.js .hero.ready h1 img { opacity: 1; transform: none; }
+.js .hero .flank { opacity: 0; transition: opacity .8s .5s, transform .9s .4s var(--ease-out); }
+.js .hero.ready .flank { opacity: 1; transform: none; }
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation: none !important; transition-duration: 0s !important; transition-delay: 0s !important; }
+  .js [data-in], .js .hero h1 img, .js .hero .flank { opacity: 1 !important; transform: none !important; }
+}
+
+@media (max-width: 1100px) {
+  .release { gap: 20px; }
+  .release .panel { padding: 20px; }
+  .release .sub { margin-bottom: 12px; }
+  .release ul { gap: 8px; }
+  .release li { font-size: 1rem; line-height: 1.35; }
+  .release .later { margin-top: 14px; }
+}
+/* Phone */
+@media (max-width: 760px) {
+  .nav { grid-template-columns: 1fr auto; padding: 14px 16px; }
+  .nav ul { display: none; }
+  .nav .mark .long { display: none; }
+  .hero { padding: 88px 16px 24px; min-height: auto; display: block; }
+  .hero h1 { width: 100%; }
+  .hero .flank { position: static; width: 100%; padding: 24px 0 0; text-align: left !important; }
+  .hero .flank.right { padding-bottom: 40px; }
+  .screen { padding: 56px 16px; }
+  .bar { padding: 14px 12px; margin-bottom: 28px; }
+  .release, .steps, .plans, .downloads { grid-template-columns: 1fr; }
+  .shot { aspect-ratio: auto; }
+  .shot img { position: static; height: auto; }
+  .panel { padding: 20px; }
+  .preview { gap: 20px; }
+  .eras { grid-template-columns: 1fr; gap: 10px; }
+  .stats { grid-template-columns: 1fr; gap: 14px; }
+  .more details ul.dates, .more details ul.adds { padding: 0 18px 18px; }
+  .more .dates li { grid-template-columns: 1fr; gap: 2px; }
+  .preview .adds li, .dates li, .how p { font-size: 1.0625rem; }
+  .faq summary { padding: 16px 18px; font-size: 1.125rem; }
+  .faq details p { padding: 0 18px 18px; font-size: 1.0625rem; }
+  .foot .inner { grid-template-columns: 1fr; gap: 24px; }
+  .foot img { width: 180px; }
+}
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="apple" viewBox="0 0 24 24"><path d="M12.152 6.896c-.948 0-2.415-1.078-3.96-1.04-2.04.027-3.91 1.183-4.961 3.014-2.117 3.675-.546 9.103 1.519 12.09 1.013 1.454 2.208 3.09 3.792 3.039 1.52-.065 2.09-.987 3.935-.987 1.831 0 2.35.987 3.96.948 1.637-.026 2.676-1.48 3.676-2.948 1.156-1.688 1.636-3.325 1.662-3.415-.039-.013-3.182-1.221-3.22-4.857-.026-3.04 2.48-4.494 2.597-4.559-1.429-2.09-3.623-2.324-4.39-2.376-2-.156-3.675 1.09-4.61 1.09zM15.53 3.83c.843-1.012 1.4-2.427 1.245-3.83-1.207.052-2.662.805-3.532 1.818-.78.896-1.454 2.338-1.273 3.714 1.338.104 2.715-.688 3.559-1.701"/></symbol>
+  <symbol id="linux" viewBox="0 0 24 24"><path d="M12 2c-2.2 0-3.6 1.9-3.6 4.4 0 1.4.3 2.3-.4 3.6-.9 1.6-2.6 3.5-2.6 6.2 0 .7.1 1.3.3 1.8-.7.3-1.7.6-1.7 1.6 0 1.2 1.6 1.4 3.2 1.9 1.2.4 2.1.9 2.9.9.9 0 1.4-.6 1.9-.6h.9c.5 0 1 .6 1.9.6.8 0 1.7-.5 2.9-.9 1.6-.5 3.2-.7 3.2-1.9 0-1-1-1.3-1.7-1.6.2-.5.3-1.1.3-1.8 0-2.7-1.7-4.6-2.6-6.2-.7-1.3-.4-2.2-.4-3.6C15.6 3.9 14.2 2 12 2zm-1.4 3.6c.4 0 .7.5.7 1.1s-.3 1.1-.7 1.1-.7-.5-.7-1.1.3-1.1.7-1.1zm2.8 0c.4 0 .7.5.7 1.1s-.3 1.1-.7 1.1-.7-.5-.7-1.1.3-1.1.7-1.1zM12 8.6c.8 0 1.9.5 1.9.9 0 .5-1.1 1.1-1.9 1.1s-1.9-.6-1.9-1.1c0-.4 1.1-.9 1.9-.9z"/></symbol>
+  <symbol id="win" viewBox="0 0 24 24"><path d="M1 1h10.5v10.5H1zM12.5 1H23v10.5H12.5zM1 12.5h10.5V23H1zM12.5 12.5H23V23H12.5z"/></symbol>
+</svg>
+
+<header class="hero" id="top">
+  <nav class="nav" aria-label="Main">
+    <a class="mark" href="#top">CM 01/02<span class="long"> Bosman Edition</span></a>
+    <ul>
+      <li><a href="#release">Release</a></li>
+      <li><a href="#online">New</a></li>
+      <li><a href="#history">History</a></li>
+      <li><a href="#next">Roadmap</a></li>
+      <li><a href="#install">Install</a></li>
+      <li><a href="#questions">Questions</a></li>
+    </ul>
+    <a class="btn" href="#release" data-dl-label>Download</a>
+  </nav>
+  <h1>
+    <img src="assets/logo.png" width="1294" height="671" alt="Championship Manager Season 01/02: Bosman Edition">
+  </h1>
+  <div class="flank left">
+    <p>Championship Manager 01/02, rebuilt to run on Mac, Windows and Linux.</p>
+  </div>
+  <div class="flank right">
+    <div class="fact">Free download<br>Version <span data-version>0.4.0</span>
+      <div class="marks"><a data-link="mac" href="#release" aria-label="Download for Mac"><svg aria-hidden="true"><use href="#apple"/></svg></a><a data-link="win" href="#release" aria-label="Download for Windows"><svg aria-hidden="true"><use href="#win"/></svg></a><a data-link="linux" href="#release" aria-label="Download for Linux"><svg aria-hidden="true"><use href="#linux"/></svg></a></div>
+    </div>
+  </div>
+</header>
+
+<main>
+<section class="screen" id="release" aria-labelledby="release-title">
+  <div class="inner">
+    <h2 class="bar" id="release-title">What's in the <em>download</em></h2>
+    <div class="downloads" data-in>
+      <a class="dl" data-link="mac" href="https://github.com/maxevans60/cm0102-bosman-edition/releases"><svg aria-hidden="true"><use href="#apple"/></svg><span>Download for Mac<small data-note="mac">All releases</small></span></a>
+      <a class="dl" data-link="win" href="https://github.com/maxevans60/cm0102-bosman-edition/releases"><svg aria-hidden="true"><use href="#win"/></svg><span>Download for Windows<small data-note="win">All releases</small></span></a>
+      <a class="dl" data-link="linux" href="https://github.com/maxevans60/cm0102-bosman-edition/releases"><svg aria-hidden="true"><use href="#linux"/></svg><span>Download for Linux<small data-note="linux">All releases</small></span></a>
+    </div>
+    <div class="release">
+      <div class="panel" data-in>
+        <h3 class="sub">You get</h3>
+        <ul>
+          <li>The whole game from the 2008 free release, with the last official patch, 3.9.68.</li>
+          <li>A database for every season from 2001/02 to 2025/26, from the Choose Season screen: the official 3.9.68 data, our own Summer 2002, Summer 2004 and Summer 2006, and the CM 01/02 Update Team's databases. You can add a database folder of your own.</li>
+          <li>Widescreen at 1280 × 800, in a window you can resize. The old 800 × 600 layout is one setting away.</li>
+          <li>One Mac app for Apple silicon and Intel, macOS 11 or later.</li>
+          <li>An installer for 64-bit Windows 10 and 11.</li>
+          <li>One AppImage for 64-bit Linux, which also runs on the Steam Deck in desktop mode.</li>
+          <li>Network games with friends, online or on your own network. Mac, Windows and Linux players play in one game.</li>
+        </ul>
+      </div>
+      <figure class="shot" data-in style="margin:0">
+        <img src="assets/s1@2x.png" width="1600" height="1200" alt="The Setup Game screen: Start New Game, Quick Start Game, Restore Saved Game and the other options." loading="lazy">
+      </figure>
+    </div>
+  </div>
+</section>
+
+<section class="screen" id="online" aria-labelledby="online-title">
+  <div class="inner">
+    <h2 class="bar" id="online-title">New in <em>0.7.0</em></h2>
+    <p class="lead" data-in>Play network games with friends online. There is no patch to install, no VPN and no router setting. Version 0.7.0 came out on 30 October 2026.</p>
+    <div class="preview">
+      <figure class="mock real" data-in>
+        <img src="assets/post-0.7.0-game-list.png" width="1280" height="800" alt="The Select Network Game screen with online games in the list. Each row shows the game name, the season, the game date and the managers online." loading="lazy">
+        <figcaption>Join Network Game lists the games online and on your own network together.</figcaption>
+      </figure>
+      <div class="release">
+        <div class="panel" data-in>
+          <h3 class="sub">What it adds</h3>
+          <ul class="adds">
+            <li>Network Play works. Click Start Network Game to host, or Join Network Game to see the games of other players.</li>
+            <li>The game list shows the games online and the games on your own network, up to 50, with the season, the game date, the managers online and the ping.</li>
+            <li>A host's game goes into the online list when it starts. A relay carries the games, so nobody changes a setting on their router.</li>
+            <li>Mac, Windows and Linux players play in one game.</li>
+            <li>An invite link for each online game opens a page with an Open in Bosman Edition button, the game code and a download link. A click on the button opens the game and joins that game.</li>
+            <li>A game password and a Kick button for the host, on the Network tab of Bosman Edition Options.</li>
+            <li>A human manager who leaves shows as Away, and their club goes on holiday. They come back with their manager password.</li>
+            <li>When the host quits, the host's game saves, and every human manager goes back to the start screen.</li>
+            <li>Each failure says what went wrong and what to do next. A connection test on the Network tab checks the online service.</li>
+            <li>The online service is free. If its daily limit is used up, the game list says so, and games on your own network still work.</li>
+            <li>Online play is on by default. Switch it off on the Network tab, and the game never contacts the online service.</li>
+            <li>The lobby keeps internet addresses in memory only while a game is open, and writes them to no log. There are no accounts.</li>
+          </ul>
+        </div>
+      </div>
+      <figure class="mock real" data-in>
+        <img src="assets/post-0.7.0-network-tab.png" width="1280" height="800" alt="The Network tab of Bosman Edition Options with the Online play switch, the connection test and the game password." loading="lazy">
+        <figcaption>The Network tab of Bosman Edition Options.</figcaption>
+      </figure>
+    </div>
+  </div>
+</section>
+
+<section class="screen" id="seasons" aria-labelledby="seasons-title">
+  <div class="inner">
+    <h2 class="bar" id="seasons-title">Every <em>season</em></h2>
+    <p class="lead" data-in>Start a game in any season from 2001/02 to 2025/26, with that season's squads and rules. Seasons came in version 0.6.0.</p>
+    <div class="preview">
+      <figure class="mock real" data-in>
+        <img src="assets/post-060-choose-season.png" width="800" height="600" alt="The Choose Season screen. Season tiles sit in three rows for the 2000s, 2010s and 2020s, from 2001/02 to 2025/26, each marked Included, with 2001/02 marked Official and a Custom database tile at the end. 2002/03 is picked: Summer 2002, Bosman Edition database, data from CM 02/03. Europe: Champions League with two group stages, UEFA Cup, Intertoto Cup. Starts July 2002. Changing rules is on." loading="lazy">
+        <figcaption>The Choose Season screen with 2002/03 picked, which plays our own Summer 2002 database.</figcaption>
+      </figure>
+      <div class="release">
+        <div class="panel" data-in>
+          <h3 class="sub">What it adds</h3>
+          <ul class="adds">
+            <li>A Choose Season screen with a tile for each season. The tile picks the database, so you never install one by hand.</li>
+            <li>A database for every season comes in the download: the official 3.9.68 data for 2001/02, our own Summer 2002, Summer 2004 and Summer 2006 for 2002/03, 2004/05 and 2006/07, and the CM 01/02 Update Team's databases for the other seasons. Each one unpacks the first time you pick its season.</li>
+            <li>The game starts in July of the season you pick. Every player has the right age for that July, and the competition history lists the real winners up to that season.</li>
+            <li>Each league has that season's number of clubs, promotion and relegation places, play-offs and splits. Domestic cups have that season's format.</li>
+            <li>The number of substitutes, foreign player rules, work permits and transfer windows follow the season. The bench holds at most nine players.</li>
+            <li>Competitions and their rounds carry the names they had that season, such as the Championship or the Europa League.</li>
+            <li>In a long game, each rule changes in the July it changed in real life, and a news item lists the changes. You can switch this off for a new game.</li>
+            <li>The Nations League, the 48-team World Cup and other international competitions come in from the year they started.</li>
+            <li>A Custom database tile for a database folder of your own. You tell it which season the data is from.</li>
+            <li>The base game stays: 2001/02 with the 3.9.68 data and the rule changes off. Saves from earlier versions load and play as before.</li>
+          </ul>
+        </div>
+        <div class="panel" data-in>
+          <h3 class="sub">Season by season</h3>
+          <ul class="dates">
+            <li><b>2002/03</b><span>Division 1 in France becomes Ligue 1, with 20 clubs instead of 18.</span></li>
+            <li><b>2002/03</b><span>England gets its first summer and January transfer windows.</span></li>
+            <li><b>2004/05</b><span>The First Division becomes the Championship, and the Second Division becomes League One.</span></li>
+            <li><b>2004/05</b><span>Serie A goes up to 20 clubs.</span></li>
+            <li><b>2008/09</b><span>The 3. Liga starts in Germany.</span></li>
+            <li><b>2009/10</b><span>Belgium cuts its top flight to 16 clubs and adds play-offs, with the points of the top six halved.</span></li>
+            <li><b>2015/16</b><span>Euro 2016 in France has 24 nations.</span></li>
+            <li><b>2018/19</b><span>The UEFA Nations League starts.</span></li>
+            <li><b>2020/21</b><span>From 1 January 2021, players from the EU need a work permit in England.</span></li>
+            <li><b>2022/23</b><span>Premier League clubs can make five substitutions.</span></li>
+            <li><b>2023/24</b><span>Ligue 1 goes back to 18 clubs.</span></li>
+            <li><b>2025/26</b><span>The World Cup in Canada, Mexico and the United States has 48 nations.</span></li>
+            <li><b>2026/27</b><span>The Championship play-offs take six clubs, from 3rd to 8th. It is already announced, so a long game gets it.</span></li>
+          </ul>
+        </div>
+      </div>
+      <div class="panel" data-in>
+        <h3 class="sub">Europe by era</h3>
+        <p class="eras-note">The Choose Season screen names the European format of the season you pick.</p>
+        <div class="eras">
+          <div class="era e1"><h4>Early 2000s<span>2001/02 to 2002/03</span></h4><p>The Champions League has two group stages, the UEFA Cup has knockout rounds only, and the Intertoto Cup is played in summer.</p></div>
+          <div class="era e2"><h4>Mid 2000s<span>2003/04 to 2008/09</span></h4><p>One Champions League group stage, then a round of 16. From 2004/05, the UEFA Cup has eight groups of five. The last Intertoto Cup is in 2008.</p></div>
+          <div class="era e3"><h4>2010s<span>2009/10 to 2019/20</span></h4><p>The Europa League takes the place of the UEFA Cup and the Intertoto Cup. From 2015/16, the Europa League winner gets a Champions League place.</p></div>
+          <div class="era e4"><h4>Early 2020s<span>2020/21 to 2023/24</span></h4><p>The Conference League starts in 2021/22. From 2022/23, its winner gets a place in the Europa League groups.</p></div>
+          <div class="era e5"><h4>Mid 2020s<span>2024/25 on</span></h4><p>The Champions League, the Europa League and the Conference League each start with a league phase of 36 clubs.</p></div>
+        </div>
+      </div>
+      <figure class="mock real" data-in>
+        <img src="assets/post-060-new-rules-news.png" width="800" height="600" alt="A news item headed New rules for the 2004/05 season. The UEFA Cup now has a group stage of 8 groups of 5 clubs, then a round of 32. The Conference Cup is played for the first time. The First Division is now called the Football League Championship, the Second Division League One and the Third Division League Two." loading="lazy">
+        <figcaption>The news item a game that started in 2003/04 shows in July 2004.</figcaption>
+      </figure>
+      <div class="faq more" data-in>
+        <details><summary>The European cups, year by year</summary>
+          <ul class="dates">
+            <li><b>2001/02</b><span>Champions League: three qualifying rounds, a first group stage of 32 clubs, a second group stage of 16, then the quarter-finals. The eight group thirds go into the UEFA Cup.</span></li>
+            <li><b>2001/02</b><span>Intertoto Cup: five rounds over the summer, all two legs. Its three winners enter the UEFA Cup first round.</span></li>
+            <li><b>2003/04</b><span>Champions League: the second group stage goes. The group winners and runners-up play a round of 16.</span></li>
+            <li><b>2004/05</b><span>UEFA Cup: after the first round, 40 clubs play in eight groups of five, two matches at home and two away. The top three of each group and the eight Champions League group thirds play a round of 32.</span></li>
+            <li><b>2009/10</b><span>Europa League: 48 clubs in 12 groups of four. The Intertoto Cup ends. Champions League qualifying splits into a Champions Path for league champions and a League Path for the other clubs.</span></li>
+            <li><b>2009/10</b><span>The Champions League holder gets a group place even when its league finish is not good enough. The Europa League holder gets a Europa League group place.</span></li>
+            <li><b>2015/16</b><span>The Europa League winner goes into the Champions League, at least into its play-off round. From 2018/19 it goes straight into the groups.</span></li>
+            <li><b>2021/22</b><span>Europa League: 32 clubs in eight groups. The runners-up play the Champions League group thirds in a knockout play-off. The group thirds go down to the new Conference League.</span></li>
+            <li><b>2024/25</b><span>League phase: each cup has one table of 36 clubs. The top eight go to the round of 16, 9th to 24th play a knockout play-off, and 25th to 36th go out.</span></li>
+            <li><b>2009/10 on</b><span>The places for each nation come from that season's UEFA access list.</span></li>
+          </ul>
+        </details>
+        <details><summary>Leagues by nation</summary>
+          <ul class="adds">
+            <li>In England the Premier League drops "FA" from its name in 2007/08. League One keeps 24 clubs in 2019/20, as Bury was expelled after the season started.</li>
+            <li>The Scottish top flight splits into a top six and a bottom six after 33 matches. From 2013/14 it is the Premiership, and its 11th plays the Championship play-off winner for a place. From 2014/15 the League Two 10th plays the winner of the pyramid play-off.</li>
+            <li>Belgium goes from 18 clubs to 16 with play-offs in 2009/10, back to 18 with a top four in 2020/21, and to 16 with a top six in 2023/24. The format announced for 2026/27 has 18 clubs and no play-offs.</li>
+            <li>Until the 3. Liga starts with 20 clubs in 2008/09, the Regionalliga Nord and Süd are Germany's third tier. From then on the Bundesliga 16th plays the 2. Bundesliga 3rd, and the 2. Bundesliga 16th plays the 3. Liga 3rd.</li>
+            <li>In 2003/04 the Serie A 15th plays the Serie B 6th for a place. Serie B has play-offs for 3rd to 6th from 2004/05, later for 3rd to 8th. From 2022/23 a play-off settles a tie on points for the Serie A title or 17th place.</li>
+            <li>Ligue 2 takes its name with Ligue 1 in 2002/03 and drops to 18 clubs in 2024/25. The National becomes Ligue 3 in 2026/27.</li>
+            <li>The Segunda División has play-offs for 3rd to 6th from 2010/11. Reserve teams cannot go up, so the next club takes their place.</li>
+            <li>The Eredivisie keeps 18 clubs. Its 16th and 17th go into the play-offs with Eerste Divisie clubs, and from 2019/20 only the 16th.</li>
+            <li>Portugal's Primeira Liga has 16 clubs from 2006/07 and 18 again from 2014/15.</li>
+            <li>The Danish Superliga has 14 clubs and a championship round of six from 2016/17, then 12 clubs again from 2020/21.</li>
+            <li>The Turkish 1. Lig becomes the Süper Lig in 2002/03. It has 21 clubs in 2020/21 and 18 by 2025/26.</li>
+            <li>The Alpha Ethniki becomes the Super League Greece in 2006/07 and Super League 1, with 14 clubs, in 2019/20.</li>
+            <li>The Polish league is called the Ekstraklasa from 2008/09 and has 18 clubs from 2021/22.</li>
+            <li>The League of Wales becomes the Welsh Premier League in 2002/03, has 12 clubs from 2010/11 and becomes the Cymru Premier in 2019/20.</li>
+            <li>In Australia the National Soccer League ends after 2003/04, and the A-League starts with eight clubs in 2005/06.</li>
+            <li>The Allsvenskan in Sweden goes from 14 to 16 clubs in 2008.</li>
+            <li>Norway's top flight goes from 14 to 16 clubs in 2009 and is called Eliteserien from 2017.</li>
+            <li>Finland's Veikkausliiga has 12 clubs in 2002, 14 in 2003, 13 in 2006, 14 in 2007 and 12 from 2011. From 2019 it splits after 22 matches.</li>
+            <li>Russia moves from a calendar-year season to an autumn-to-spring season through one long 2011/12 season, which splits after 30 rounds into a top eight and a bottom eight.</li>
+            <li>Croatia's Prva HNL has 16 clubs in 2001/02, 12 with a championship group from 2002/03, 16 from 2009/10, 12 from 2012/13 and 10 from 2013/14.</li>
+            <li>The Irish League Premier Division has 10 clubs in 2001/02, 12 in 2002/03 and 16 as the Irish Premier League from 2003/04. It becomes the IFA Premiership with 12 clubs and a split after 33 matches in 2008/09, and the NIFL Premiership in 2013/14.</li>
+            <li>The League of Ireland moves to a calendar-year season in 2003. Its Premier Division goes between 10 and 12 clubs, with 10 from 2018.</li>
+            <li>Argentina plays an Apertura and a Clausura each season until 2011/12. In 2015 the Primera División has 30 clubs. As the Superliga it has 28, 26 and then 24 clubs from 2017/18 to 2019/20, and it is back to 30 clubs, in two zones, in 2025.</li>
+            <li>Brazil's Série A has 26 clubs in 2002, 24 in 2003, 22 in 2005 and 20 from 2006.</li>
+            <li>J1 in Japan has two stages until 2004 and 18 clubs in one table from 2005. It goes back to two stages in 2015 and 2016, and has 20 clubs in 2021 and from 2024. A season in two regions of 10 in 2026 comes before J1 moves to an August-to-May season in 2026/27.</li>
+            <li>The K League in South Korea grows from 10 clubs in 2002 to 16 in 2011 and splits into a top and a bottom half from 2012. It is called K League Classic with 14 clubs in 2013, has 12 clubs from 2014 and is called K League 1 from 2018.</li>
+            <li>If a season's database lacks a real club of a top or second tier, the game adds it.</li>
+          </ul>
+        </details>
+        <details><summary>Substitutes, bench, work permits and windows</summary>
+          <ul class="adds">
+            <li>Every league allows three substitutions in 2001/02. Germany, Italy and Spain allow five from 2020/21.</li>
+            <li>The Premier League bench has five players in 2001/02, seven from 2008/09 and nine from 2021/22. The game's bench holds nine at most, so Spain's bench of twelve plays as nine.</li>
+            <li>England has no quota on nationality. With changing rules on, the original's limit of three non-EU players in an English match squad goes.</li>
+            <li>In 2001/02 a player from outside the EU needs a work permit to play in England. From 1 January 2021 the points system covers EU players too, in England, Scotland, Wales and Northern Ireland.</li>
+            <li>In 2001/02 England has a transfer deadline in spring and no windows. The windows from 2002/03 have each season's real dates, so the Premier League window shuts in early August in 2018/19 and 2019/20.</li>
+          </ul>
+        </details>
+        <details><summary>International football</summary>
+          <ul class="dates">
+            <li><b>2002</b><span>The World Cup in South Korea and Japan, with 32 nations. The Confederations Cup plays in France in 2003.</span></li>
+            <li><b>2016</b><span>The Euro grows from 16 to 24 nations. The Copa América Centenario plays in the United States.</span></li>
+            <li><b>2018/19</b><span>55 nations play the first UEFA Nations League, in leagues A to D, with finals. Euro 2020 gives four places through Nations League play-offs, and Euro 2024 gives three.</span></li>
+            <li><b>2019</b><span>The Africa Cup of Nations and the Asian Cup grow to 24 nations. The 2019 Africa Cup plays in June and July.</span></li>
+            <li><b>2022</b><span>The World Cup in Qatar plays in November and December, and the leagues do not stop for it. The Finalissima plays at Wembley.</span></li>
+            <li><b>2026</b><span>48 nations play in 12 groups of four. The top two and the eight best thirds go to a round of 32.</span></li>
+            <li><b>2028</b><span>Euro 2028 in England, the Republic of Ireland, Scotland and Wales. The Africa Cup of Nations plays every four years from 2028.</span></li>
+          </ul>
+        </details>
+        <details><summary>How a long game moves</summary>
+          <ul class="adds">
+            <li>Changing rules is a switch in Setup Game for each new game, and it is on by default. The save keeps it.</li>
+            <li>With it on, each rule changes in the July it changed in real life, also in a game that starts in 2001/02.</li>
+            <li>At the start of a season with new rules, a news item lists them, as in the picture above.</li>
+            <li>Your results decide which clubs go up and down. The number of places is the real one for that season.</li>
+            <li>After 2025/26, the changes already announced with a date come in, such as the Championship play-offs from 3rd to 8th. Then the rules stay as they are.</li>
+            <li>With changing rules off, the rules of your start season stay for the whole game. A game that starts in 2010/11 keeps a Euro of 16 nations.</li>
+          </ul>
+        </details>
+      </div>
+      <div class="panel how" data-in>
+        <h3 class="sub">How it knows</h3>
+        <div class="stats">
+          <div><b>7,000+</b><span>rule rows, one per competition and season</span></div>
+          <div><b>5,900+</b><span>links to the pages they came from</span></div>
+          <div><b>39,000+</b><span>facts checked against a second source</span></div>
+        </div>
+        <p>Each row holds a league's or a cup's rules for one season: the number of clubs, the places up and down, play-offs, the cup format, substitutes, foreign players, transfer windows and the name. The rows cover 27 nations, the European and other continental club cups, and international football. Each fact links to the page it came from, on more than 300 websites.</p>
+        <p>Every fact was then checked against a second source. Where a fact had only one, another pass looked for a second publisher. Where two sources disagreed, a third pass compared them and settled more than 1,000 rows. We decided the rest by hand.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="screen" id="history" aria-labelledby="history-title">
+  <div class="inner">
+    <h2 class="bar" id="history-title">All <em>releases</em></h2>
+    <div class="release history">
+    <div class="panel" data-in>
+      <ul>
+        <li><b>0.7.0</b> (30 October 2026): network games with friends online and on your own network, for Mac, Windows and Linux together, with invite links, a game password, Kick, drop in and drop out, clear errors and a connection test.</li>
+        <li><b>0.6.1</b> (30 October 2026): fixes for crashes at save and start, the Linux AppImage on current systems, season short names, goalkeeper groups in every language, an Open folder button for your saves and faster new games.</li>
+        <li><b>0.6.0</b> (29 October 2026): any season from 2001/02 to 2025/26 with its own database, leagues, cups and rules, changing rules in a long game, Best XI with squad depth, a new Setup Game.</li>
+        <li><b>0.5.1</b> (18 October 2026): a Mac fix for saving games with Brazil's state championships.</li>
+        <li><b>0.5.0</b> (16 October 2026): Bosman Edition Options to change every option from Setup Game or Game Options, each player's position on the tactics screen, foreign players who count against the limit in light violet, a full player search, the Update Team databases listed by season, fixes for rare faults of the original in news, transfers and squad updates, and low processor use while the game waits for you.</li>
+        <li><b>0.4.0</b> (16 October 2026): Team views with best XI and squad depth, player comparison with a polygon, attribute groups, print to PDF, HD layout, the Update Team's databases.</li>
+        <li><b>0.3.1</b> (15 October 2026): the Assistant picks by the key attributes of each position and finds the best eleven as a whole.</li>
+        <li><b>0.3.0</b> (15 October 2026): Linux and Steam Deck, a database choice, the Assistant menu, holiday until next match, Fastest commentary, save names, backups, colours for condition and morale.</li>
+        <li><b>0.2.0</b> (15 October 2026): sound, space bar for Continue Game, a Back key, sharp scaling, clickable names, attribute colours, faster holidays.</li>
+        <li><b>0.1.0</b> (14 October 2026): the first release, for Mac and Windows, in widescreen or classic.</li>
+      </ul>
+      <ul class="later">
+        <li>Each option can be switched off in the options box or in settings.txt. The <a href="https://github.com/maxevans60/cm0102-bosman-edition/releases">GitHub releases</a> list every change.</li>
+      </ul>
+    </div>
+    </div>
+  </div>
+</section>
+
+
+<section class="screen" id="next" aria-labelledby="next-title">
+  <div class="inner">
+    <h2 class="bar" id="next-title">The road to <em>1.0</em></h2>
+    <p class="lead" data-in>The big changes come first: seasons now, then network play, then the features players asked for most. The last two releases add no big features, so the game has time to settle before 1.0.0. Options that change the game's rules come after 1.0.</p>
+    <div class="plans" data-plans>
+      <div class="panel" data-in>
+        <h3 class="sub">Version 0.6.0</h3>
+        <p class="plan-note">Out now, as a pre-release, so players can find what our tests miss. Pick any season from 2001/02 to 2025/26 and play it with that year's leagues, cups and rules.</p>
+        <ul>
+          <li>Choose your season: every season from 2001/02 to 2025/26</li>
+          <li>The game moves with the years: rules and leagues of each season</li>
+          <li>European cups of each season</li>
+          <li>New international competitions</li>
+          <li>Summer 2002 database on the 2002/03 tile</li>
+          <li>Turkish 2. Lig B in three groups with the Summer 2002 database</li>
+        </ul>
+      </div>
+      <div class="panel" data-in>
+        <h3 class="sub">Version 0.7.0</h3>
+        <p class="plan-note">Network games with friends, without an extra patch or a VPN. The game's own Select Network Game screen lists games online as well as on your home network, and you join with one click.</p>
+        <ul>
+          <li>Easy online play with friends</li>
+        </ul>
+      </div>
+      <div class="panel" data-in>
+        <h3 class="sub">Version 0.8.0</h3>
+        <p class="plan-note">The features players asked for most, plus the Android version. We also work out the best way to play on an iPhone.</p>
+        <ul>
+          <li>Android version</li>
+          <li>A way to play on iPhone</li>
+          <li>A polygon chart of each player's attributes</li>
+          <li>Player attributes grouped into categories</li>
+          <li>Club badges, competition logos and player faces</li>
+          <li>Expand your stadium or build a new one</li>
+          <li>Money that grows with the years: wages, fees and club income</li>
+          <li>Pick the starting XI and subs on the tactics screen</li>
+          <li>Saved teams: store an XI and subs, load them with one click</li>
+          <li>Keep each player's last scout rating</li>
+          <li>Green, yellow and red for each player's positions</li>
+          <li>Faster processing, with more processor cores if possible</li>
+        </ul>
+      </div>
+      <div class="panel" data-in>
+        <h3 class="sub">Version 0.9.0</h3>
+        <p class="plan-note">No new features. This release fixes what the earlier ones turn up, and it smooths the small things that get in the way during a long save.</p>
+        <ul>
+          <li>Bigger text in widescreen and in the left bar</li>
+          <li>Load last save from the front screen</li>
+          <li>Newest saves at the top of the Load list</li>
+          <li>Assistant views: plan with injured players and hide grey players</li>
+          <li>Quick sim of a match day</li>
+          <li>A commentary speed between Very Fast and Fastest</li>
+          <li>Colours for match ratings</li>
+          <li>Smaller card icons on the match screen</li>
+          <li>The window stays responsive while the game works</li>
+        </ul>
+      </div>
+      <div class="panel" data-in>
+        <h3 class="sub">Version 1.0.0</h3>
+        <p class="plan-note">The finished game: no known game-breaking bugs on Mac, Windows or Linux, and a full test of every season before it goes out.</p>
+      </div>
+      <div class="panel" data-in>
+        <h3 class="sub">After 1.0</h3>
+        <p class="plan-note">Options that change the game's rules, and bigger data work. We look at these once 1.0.0 is out.</p>
+        <ul>
+          <li>Removing Foreign Player Limits</li>
+          <li>Rule options: work permits, attribute caps and regens</li>
+          <li>More leagues</li>
+          <li>Install databases of seasons before 2001</li>
+        </ul>
+      </div>
+    </div>
+    <p class="follow" data-in><a href="https://github.com/maxevans60/cm0102-bosman-edition/milestones">Follow progress on GitHub</a>.</p>
+  </div>
+</section>
+
+<section class="screen" id="install" aria-labelledby="install-title">
+  <div class="inner">
+    <h2 class="bar" id="install-title">How to <em>install</em></h2>
+    <div class="steps">
+      <div class="panel" data-in>
+        <h3 class="sub"><svg aria-hidden="true"><use href="#apple"/></svg>Mac</h3>
+        <ol>
+          <li><span>Download the <b>.dmg</b> file and open it.</span></li>
+          <li><span>Drag the game onto the <b>Applications</b> folder.</span></li>
+          <li><span>Open the game. If macOS says it cannot check it, go to <b>System Settings</b>, then <b>Privacy &amp; Security</b>. Scroll down and click <b>Open Anyway</b>.</span></li>
+        </ol>
+      </div>
+      <div class="panel" data-in>
+        <h3 class="sub"><svg aria-hidden="true"><use href="#win"/></svg>Windows</h3>
+        <ol>
+          <li><span>Download the <b>Setup.exe</b> file and run it.</span></li>
+          <li><span>If a blue box says "Windows protected your PC", click <b>More info</b>, then <b>Run anyway</b>.</span></li>
+          <li><span>Click through the installer. The game appears in the <b>Start menu</b> and on the desktop.</span></li>
+        </ol>
+      </div>
+      <div class="panel" data-in>
+        <h3 class="sub"><svg aria-hidden="true"><use href="#linux"/></svg>Linux and Steam Deck</h3>
+        <ol>
+          <li><span>Download the <b>.AppImage</b> file. On a Steam Deck, do this in <b>Desktop Mode</b>.</span></li>
+          <li><span>Right-click the file, open <b>Properties</b> and allow it to run as a program.</span></li>
+          <li><span>Double-click the file to start the game. On the Steam Deck, the trackpad moves the mouse.</span></li>
+        </ol>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="screen" id="questions" aria-labelledby="faq-title">
+  <div class="inner">
+    <h2 class="bar" id="faq-title">Questions</h2>
+    <div class="faq" data-in>
+      <details open><summary>Is this official?</summary>
+        <p>No. It is a fan project with no link to Sports Interactive, SEGA, Eidos or Square Enix. Eidos made the game free to download in 2008, and this download includes those game files.</p></details>
+      <details><summary>How does it run on a modern computer?</summary>
+        <p>Every instruction of the original Windows program is translated into C and compiled for your machine. No emulator runs underneath, so the match engine and the rest of the game are the ones from 2002.</p></details>
+      <details><summary>Where are my saved games?</summary>
+        <p>On a Mac: <code>~/Library/Application Support/cm0102</code>. On Windows: <code>%APPDATA%\cm0102</code>. On Linux: <code>~/.local/share/cm0102</code>. A new release does not change this folder. Older copies of each save are in the <code>backups</code> folder inside it.</p></details>
+      <details><summary>How do I get the 800 × 600 layout back?</summary>
+        <p>Open Bosman Edition Options from Setup Game or from Game Options, and set Display mode to Classic. Then start the game again. You can also change the line in <code>settings.txt</code> in the save folder to <code>display = classic</code>.</p></details>
+      <details><summary>Which settings can I change in version 0.7.0?</summary>
+        <p>Open Bosman Edition Options from Setup Game or from Game Options in the side bar, or open <code>settings.txt</code> in the save folder. Each option has one line in the file, and a switch takes <code>on</code> or <code>off</code>. The defaults are:</p>
+        <ul>
+          <li><code>display = widescreen</code> draws the game at 1280 × 800, and <code>classic</code> at 800 × 600.</li>
+          <li><code>space_to_continue = on</code> lets the space bar press Continue Game.</li>
+          <li><code>shortcuts = on</code> adds keys for Back, for closing a popup and for full screen.</li>
+          <li><code>sharp_picture = on</code> scales the picture to the window in whole pixels, so that text stays crisp.</li>
+          <li><code>save_folder =</code> is empty by default, which uses the normal folder. Set it to keep saves somewhere else, for example in iCloud Drive.</li>
+          <li><code>sound = on</code> plays the sound. <code>off</code> mutes the game.</li>
+          <li><code>clickable_names = on</code> lets you click a player or club name to open its profile.</li>
+          <li><code>attribute_colours = on</code> colours attribute numbers by value.</li>
+          <li><code>faster_days = on</code> makes days pass faster while you are on holiday.</li>
+          <li><code>match_columns = on</code> shows each player's position in the Condition view of the tactics screen, in every layout. In widescreen it also shows position, condition and match rating together on the match screens.</li>
+          <li><code>save_backups = on</code> keeps the last three copies of each save in the <code>backups</code> folder.</li>
+          <li><code>remember_window = on</code> opens the window at the size and place it had when you quit.</li>
+          <li><code>condition_colours = on</code> colours condition and morale: red, amber or green.</li>
+          <li><code>database = 3.9.60</code> is the database for the next new game: the original 2001/02 data. <code>3.9.65</code> is its December 2001 update and <code>3.9.68</code> the 2001/02 data with the summer 2002 transfers. <code>folder:May 2026</code> is a folder of your own in <code>Databases</code> (see the FAQ). The Choose Season screen changes this line.</li>
+          <li><code>season = 2001/02</code> is the season of the next new game. The Choose Season screen changes this line.</li>
+          <li><code>changing_rules = on</code> changes each rule in the July it changed in real life. <code>off</code> keeps the rules of the start season for the whole game. The Changing rules button sets it for each new game.</li>
+          <li><code>squad_views = on</code> adds Team views (best XI, squad depth, compare players) to the Assistant menu of every squad screen, and the polygon to the comparison screen.</li>
+          <li><code>attribute_groups = on</code> shows the player profile's attributes in Technical, Mental and Physical groups.</li>
+          <li><code>foreign_colours = on</code> shows in light violet the players who count against the foreign player limit of the club's next league or cup match.</li>
+          <li><code>full_player_search = off</code> keeps the original player search. <code>on</code> lists every player, also the ones your manager does not know.</li>
+          <li><code>online_play = on</code> shows online games in the game list and puts a network game that you host in the online list. <code>off</code> shows games on your own network only.</li>
+          <li><code>game_password =</code> is empty by default, so anyone can join a game that you host. Set it on the Network tab, and a friend types it to join.</li>
+        </ul>
+        <p>Prints go to the <code>Prints</code> folder as PDF files. To get the old text files, set Print To to File in the game's own options.</p></details>
+      <details><summary>Is the database updated?</summary>
+        <p>Yes. Each season from 2001/02 to 2025/26 has a database in the download, and the Choose Season screen starts it: the official data for 2001/02, our own Summer 2002, Summer 2004 and Summer 2006, and the CM 01/02 Update Team's databases (<a href="https://champman0102.co.uk">champman0102.co.uk</a>) for the other seasons. The game starts in July of the season you pick. To play another database, copy it into a new folder in <code>Databases</code> in your save folder, for example <code>Databases/May 2026</code>, with every file, euro.cfg included. Then pick the Custom database tile and say which season it holds. The 2001/02 tile has three versions of the official data: 3.9.60, the original data, 3.9.65, the December 2001 update, and 3.9.68, with the summer 2002 transfers. Each click on the chosen tile changes the version, and the tile shows the version in use.</p></details>
+      <details><summary>Something does not work</summary>
+        <p>Open an issue on GitHub. Say which computer you use and what you clicked before the problem.</p></details>
+    </div>
+  </div>
+</section>
+</main>
+
+<footer class="foot">
+  <div class="inner">
+    <img src="assets/logo-sm.png" width="647" height="335" alt="Championship Manager Season 01/02: Bosman Edition" loading="lazy">
+    <p>CM 01/02 Bosman Edition is an unofficial fan project. Not affiliated with or endorsed by Sports Interactive, SEGA, Eidos or Square Enix. The download includes the game files from the 2008 free release. Logo from the 2001 manual.</p>
+    <ul>
+      <li><a href="https://github.com/maxevans60/cm0102-bosman-edition">Source on GitHub</a></li>
+      <li><a href="https://github.com/maxevans60/cm0102-bosman-edition/releases">All releases</a></li>
+      <li><a href="https://github.com/maxevans60/cm0102-bosman-edition/issues">Report a problem</a></li>
+    </ul>
+  </div>
+</footer>
+
+<script>
+document.documentElement.classList.add('js');
+(function () {
+  var hero = document.querySelector('.hero');
+  requestAnimationFrame(function () { requestAnimationFrame(function () { hero.classList.add('ready'); }); });
+
+  var io = 'IntersectionObserver' in window ? new IntersectionObserver(function (es) {
+    es.forEach(function (e) { if (e.isIntersecting) { e.target.classList.add('in'); io.unobserve(e.target); } });
+  }, { rootMargin: '0px 0px -8% 0px' }) : null;
+  document.querySelectorAll('[data-in]').forEach(function (el, i) {
+    if (!io) { el.classList.add('in'); return; }
+    el.style.transitionDelay = (i % 2) * 90 + 'ms';
+    io.observe(el);
+  });
+
+  // "The road to 1.0": the open milestones with their descriptions and feature issues, read live
+  // from GitHub, so the site follows the build without edits. The list in the HTML stays when the request fails.
+  var api = 'https://api.github.com/repos/maxevans60/cm0102-bosman-edition/';
+  var esc = function (t) { var d = document.createElement('div'); d.textContent = t; return d.innerHTML; };
+  fetch(api + 'milestones?state=open&per_page=20')
+    .then(function (r) { return r.ok ? r.json() : Promise.reject(); })
+    .then(function (ms) {
+      // Version numbers first, then named milestones such as "After 1.0".
+      ms.sort(function (a, b) { return !/^\d/.test(a.title) - !/^\d/.test(b.title) || a.title.localeCompare(b.title, undefined, { numeric: true }); });
+      return Promise.all(ms.map(function (m) {
+        return fetch(api + 'issues?milestone=' + m.number + '&state=all&labels=enhancement&per_page=50')
+          .then(function (r) { return r.ok ? r.json() : Promise.reject(); })
+          .then(function (issues) { return { title: m.title, note: m.description || '', issues: issues.filter(function (i) { return !i.pull_request; }) }; });
+      }));
+    })
+    .then(function (groups) {
+      groups = groups.filter(function (g) { return g.issues.length || g.note; });
+      if (!groups.length) return;
+      document.querySelector('[data-plans]').innerHTML = groups.map(function (g) {
+        g.issues.sort(function (a, b) { return (a.state === 'closed') - (b.state === 'closed') || a.number - b.number; });
+        return '<div class="panel"><h3 class="sub">' + (/^\d/.test(g.title) ? 'Version ' : '') + esc(g.title) + '</h3>' +
+          (g.note ? '<p class="plan-note">' + esc(g.note) + '</p>' : '') +
+          (g.issues.length ? '<ul>' + g.issues.map(function (i) {
+            var done = i.state === 'closed';
+            return '<li' + (done ? ' class="done"' : '') + '>' + esc(i.title) + (done ? '<span class="tag">Done</span>' : '') + '</li>';
+          }).join('') + '</ul>' : '') + '</div>';
+      }).join('');
+    }).catch(function () {});
+
+  // Point each download button at the newest release that has a file for it, pre-releases included. A
+  // patch release can carry one platform only (0.5.1 had the Mac file alone), so each platform looks
+  // back through the recent releases until it finds its own file.
+  var ua = navigator.platform || navigator.userAgent;
+  var isMac = /Mac/.test(ua), isWin = /Win/.test(ua), isLinux = /Linux/.test(ua) && !/Android/.test(navigator.userAgent);
+  fetch('https://api.github.com/repos/maxevans60/cm0102-bosman-edition/releases?per_page=10')
+    .then(function (r) { return r.ok ? r.json() : []; })
+    .then(function (list) {
+      var rels = (list || []).filter(function (x) { return !x.draft; });
+      if (!rels.length) return;
+      document.querySelectorAll('[data-version]').forEach(function (v) { v.textContent = rels[0].tag_name.replace(/^v/, ''); });
+      var find = function (re) {
+        for (var i = 0; i < rels.length; i++) {
+          var a = (rels[i].assets || []).filter(function (x) { return re.test(x.name); })[0];
+          if (a) return { file: a, ver: rels[i].tag_name.replace(/^v/, '') };
+        }
+        return null;
+      };
+      var files = { mac: find(/\.dmg$/i), win: find(/setup\.exe$/i), linux: find(/\.appimage$/i) };
+      ['mac', 'win', 'linux'].forEach(function (k) {
+        var f = files[k]; if (!f) return;
+        document.querySelectorAll('[data-link="' + k + '"]').forEach(function (a) { a.href = f.file.browser_download_url; });
+        var n = document.querySelector('[data-note="' + k + '"]'); if (n) n.textContent = 'Version ' + f.ver + ', ' + Math.round(f.file.size / 1048576) + ' MB';
+      });
+      var mine = isMac ? files.mac : isWin ? files.win : isLinux ? files.linux : null;
+      if (mine) document.querySelectorAll('[data-dl-label]').forEach(function (b) {
+        b.href = mine.file.browser_download_url; b.textContent = 'Download for ' + (isMac ? 'Mac' : isWin ? 'Windows' : 'Linux');
+      });
+    }).catch(function () {});
+})();
+</script>
+</body>
+</html>

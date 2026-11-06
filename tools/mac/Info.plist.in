@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>CFBundleDevelopmentRegion</key><string>en</string>
+    <key>CFBundleExecutable</key><string>cm0102_recomp</string>
+    <key>CFBundleIdentifier</key><string>io.github.maxevans60.cm0102-bosman-edition</string>
+    <key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
+    <key>CFBundleName</key><string>CM 01/02 Bosman</string>
+    <key>CFBundleDisplayName</key><string>CM 01/02: Bosman Edition</string>
+    <key>CFBundlePackageType</key><string>APPL</string>
+    <key>CFBundleShortVersionString</key><string>@VERSION@</string>
+    <key>CFBundleVersion</key><string>@VERSION@</string>
+    <key>LSApplicationCategoryType</key><string>public.app-category.sports-games</string>
+    <key>LSMinimumSystemVersion</key><string>11.0</string>
+    <key>NSHighResolutionCapable</key><true/>
+    <key>CFBundleURLTypes</key>
+    <array>
+        <dict>
+            <key>CFBundleURLName</key><string>io.github.maxevans60.cm0102-bosman-edition.invite</string>
+            <key>CFBundleURLSchemes</key><array><string>cm0102</string></array>
+            <key>CFBundleTypeRole</key><string>Viewer</string>
+        </dict>
+    </array>
+    <key>NSHumanReadableCopyright</key><string>An unofficial fan project, not affiliated with Sports Interactive, SEGA, Eidos or Square Enix.</string>
+</dict>
+</plist>

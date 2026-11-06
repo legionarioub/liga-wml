@@ -1,0 +1,835 @@
+database	nation	name	rows
+3.9.60		AS Magenta	1
+3.9.60		Adelaide United	1
+3.9.60		Auckland City	1
+3.9.60		Heartland	1
+3.9.60		Skonto Riga	1
+3.9.60		Sydney FC	1
+3.9.60		Waitakere United	1
+3.9.60	Australia	Adelaide United	2
+3.9.60	Australia	Central Coast Mariners	2
+3.9.60	Australia	Melbourne Victory	3
+3.9.60	Australia	Newcastle United Jets	1
+3.9.60	Australia	Sydney FC	2
+3.9.60	Austria	FC Wacker Tirol	1
+3.9.60	Austria	SV Feldkirchen	1
+3.9.60	Austria	SV Horn	2
+3.9.60	Belgium	FC Bleid	2
+3.9.60	Belgium	FC Hedera Millen	2
+3.9.60	Belgium	FC ZD Oud-Heverlee Leuven	2
+3.9.60	Belgium	FCV Dender EH	2
+3.9.60	Belgium	K Racing Mol-Wezel	1
+3.9.60	Belgium	KESK Leopoldsburg	1
+3.9.60	Belgium	KFC Brussels	1
+3.9.60	Belgium	KV Red Star Waasland	1
+3.9.60	Belgium	KV Woluwe-Zaventem	1
+3.9.60	Belgium	KVSK United Overpelt-Lommel	3
+3.9.60	Belgium	RCS Verviers	1
+3.9.60	Belgium	RFC Turkania Faymonville	1
+3.9.60	Belgium	RRC Hamoir	1
+3.9.60	Belgium	SC Wielsbeke	1
+3.9.60	Belgium	VG Oostende	1
+3.9.60	Belgium	VV Coxyde	1
+3.9.60	Belgium	White Star Woluwe FC	1
+3.9.60	Brazil	ADAP Galo Maringá FC	1
+3.9.60	Brazil	Atlético Clube Paranavaí	2
+3.9.60	Brazil	Clube Atlético Hermann Aichinger	2
+3.9.60	Brazil	J. Malucelli Futebol	1
+3.9.60	Brazil	Paulista Futebol Clube	2
+3.9.60	Brazil	Sport Club Ulbra	1
+3.9.60	China PR	Beijing Hongdeng	1
+3.9.60	China PR	Dalian Sande	1
+3.9.60	China PR	Guangdong Xiongying	1
+3.9.60	China PR	Nanchang Bayi Hengyuan	1
+3.9.60	China PR	Shanghai Jiucheng	1
+3.9.60	China PR	Yanbian Century	1
+3.9.60	Denmark	Lyngby Boldklub af 1921	1
+3.9.60	Denmark	SønderjyskElitesport	2
+3.9.60	England	AFC Telford United	2
+3.9.60	England	AFC Wimbledon	1
+3.9.60	England	Ebbsfleet United	1
+3.9.60	England	Milton Keynes Dons	2
+3.9.60	Finland	AC Oulu	2
+3.9.60	Finland	AC Vantaan Allianssi	2
+3.9.60	Finland	Kokkolan Palloveikot	2
+3.9.60	Greece	Asteras Tripolis	1
+3.9.60	Greece	Ergotelis	1
+3.9.60	Greece	Thrasivoulos	1
+3.9.60	Italy	Figline Valdarno	1
+3.9.60	Italy	Gallipoli Calcio SRL	3
+3.9.60	Italy	Pergocrema	1
+3.9.60	Italy	Pescina Valle del Giovenco	1
+3.9.60	Italy	Real Marcianise	1
+3.9.60	Japan	Funabashi Municipal High School	1
+3.9.60	Japan	JEF United Ichihara Chiba	1
+3.9.60	Japan	Kansai University	1
+3.9.60	Japan	Nagoya Grampus	1
+3.9.60	Japan	Seiryo High School	1
+3.9.60	Japan	Shizuoka Gakuen High School	1
+3.9.60	Luxembourg	FC CeBra 01	1
+3.9.60	Northern Ireland	Donegal Celtic	2
+3.9.60	Norway	FK Tønsberg	3
+3.9.60	Norway	Hønefoss BK	1
+3.9.60	Norway	Sparta Sarpsborg	2
+3.9.60	Portugal	Clube Desportivo de Mafra	3
+3.9.60	Republic of Ireland	Carrick United	1
+3.9.60	Republic of Ireland	Passage	1
+3.9.60	Republic of Ireland	Wexford Youths F.C.	1
+3.9.60	Russia	Amur Blagoveschensk	2
+3.9.60	Russia	FK MVD Russia	1
+3.9.60	Russia	FK Moscow	1
+3.9.60	Russia	FK Rostov	1
+3.9.60	Russia	Gelios-Lukoil Tchelyabinsk	4
+3.9.60	Russia	Metallurg-Kuzbass Novokuznetsk	1
+3.9.60	Russia	Mordovia Saransk	1
+3.9.60	Russia	Sheksna Cherepovets	2
+3.9.60	Russia	Spartak-MGK	1
+3.9.60	Russia	Ural Yekaterinburg	2
+3.9.60	Russia	Volga Nizhniy Novgorod	2
+3.9.60	Scotland	Airdrie United	4
+3.9.60	South Africa	Santos (RSA)	3
+3.9.60	South Korea	FC Seoul	1
+3.9.60	South Korea	Incheon United	1
+3.9.60	South Korea	Jeonbuk Hyundai Motors	1
+3.9.60	South Korea	Seongnam Ilhwa Chunma	3
+3.9.60	Spain	Lorca Deportiva	1
+3.9.60	Sweden	BK Wolfram	1
+3.9.60	Sweden	Brynäs IF FK	1
+3.9.60	Sweden	FC Trollhättan	3
+3.9.60	Sweden	Gröndals IK	1
+3.9.60	Sweden	Hammarby TFF	1
+3.9.60	Sweden	Harmångers IF	1
+3.9.60	Sweden	Kungsörs BK	1
+3.9.60	Sweden	LSW IF	1
+3.9.60	Sweden	Ramlösa Södra FF	1
+3.9.60	Sweden	VMA IK	1
+3.9.60	Sweden	Väsby United	1
+3.9.60	United States	Atlanta United FC	1
+3.9.60	United States	Minnesota United FC	1
+3.9.60	United States	NY/NJ Metrostars	1
+3.9.60	United States	Puerto Rico Islanders	1
+3.9.60	United States	Real Salt Lake	1
+3.9.60	Yugoslavia	Borac Auto Cacak	3
+3.9.60	Yugoslavia	FK Kom Zlatica Podgorica	2
+3.9.65		AS Magenta	1
+3.9.65		Adelaide United	1
+3.9.65		Auckland City	1
+3.9.65		Heartland	1
+3.9.65		Skonto Riga	1
+3.9.65		Sydney FC	1
+3.9.65		Waitakere United	1
+3.9.65	Australia	Adelaide United	2
+3.9.65	Australia	Central Coast Mariners	2
+3.9.65	Australia	Melbourne Victory	3
+3.9.65	Australia	Newcastle United Jets	1
+3.9.65	Australia	Sydney FC	2
+3.9.65	Austria	FC Wacker Tirol	1
+3.9.65	Austria	SV Feldkirchen	1
+3.9.65	Austria	SV Horn	2
+3.9.65	Belgium	FC Bleid	2
+3.9.65	Belgium	FC Hedera Millen	2
+3.9.65	Belgium	FC ZD Oud-Heverlee Leuven	2
+3.9.65	Belgium	FCV Dender EH	2
+3.9.65	Belgium	K Racing Mol-Wezel	1
+3.9.65	Belgium	KESK Leopoldsburg	1
+3.9.65	Belgium	KFC Brussels	1
+3.9.65	Belgium	KV Red Star Waasland	1
+3.9.65	Belgium	KV Woluwe-Zaventem	1
+3.9.65	Belgium	KVSK United Overpelt-Lommel	3
+3.9.65	Belgium	RCS Verviers	1
+3.9.65	Belgium	RFC Turkania Faymonville	1
+3.9.65	Belgium	RRC Hamoir	1
+3.9.65	Belgium	SC Wielsbeke	1
+3.9.65	Belgium	VG Oostende	1
+3.9.65	Belgium	VV Coxyde	1
+3.9.65	Belgium	White Star Woluwe FC	1
+3.9.65	Brazil	ADAP Galo Maringá FC	1
+3.9.65	Brazil	Atlético Clube Paranavaí	2
+3.9.65	Brazil	Clube Atlético Hermann Aichinger	2
+3.9.65	Brazil	J. Malucelli Futebol	1
+3.9.65	Brazil	Paulista Futebol Clube	2
+3.9.65	Brazil	Sport Club Ulbra	1
+3.9.65	China PR	Beijing Hongdeng	1
+3.9.65	China PR	Dalian Sande	1
+3.9.65	China PR	Guangdong Xiongying	1
+3.9.65	China PR	Nanchang Bayi Hengyuan	1
+3.9.65	China PR	Shanghai Jiucheng	1
+3.9.65	Denmark	Lyngby Boldklub af 1921	1
+3.9.65	Denmark	SønderjyskElitesport	2
+3.9.65	England	AFC Telford United	2
+3.9.65	England	AFC Wimbledon	1
+3.9.65	England	Ebbsfleet United	1
+3.9.65	England	Milton Keynes Dons	2
+3.9.65	Finland	AC Oulu	2
+3.9.65	Finland	AC Vantaan Allianssi	2
+3.9.65	Finland	FC Espoo	1
+3.9.65	Finland	Forssan Jalkapalloklubi	1
+3.9.65	Finland	Klubi-04 Helsinki	1
+3.9.65	Finland	Kokkolan Palloveikot	4
+3.9.65	Greece	Asteras Tripolis	1
+3.9.65	Greece	Ergotelis	1
+3.9.65	Greece	Thrasivoulos	1
+3.9.65	Hong Kong	Hong Kong 08	2
+3.9.65	Hong Kong	Wofoo Tai Po	2
+3.9.65	Hong Kong	Yau Tsim Mong	1
+3.9.65	Hong Kong	unknown	5
+3.9.65	India	Controllerate of Inspection Electronics	1
+3.9.65	India	Haywards 2000-Holy Family	1
+3.9.65	India	unknown	6
+3.9.65	Italy	Figline Valdarno	1
+3.9.65	Italy	Gallipoli Calcio SRL	3
+3.9.65	Italy	Pergocrema	1
+3.9.65	Italy	Pescina Valle del Giovenco	1
+3.9.65	Italy	Real Marcianise	1
+3.9.65	Japan	Funabashi Municipal High School	1
+3.9.65	Japan	JEF United Ichihara Chiba	1
+3.9.65	Japan	Kansai University	1
+3.9.65	Japan	Nagoya Grampus	1
+3.9.65	Japan	Seiryo High School	1
+3.9.65	Japan	Shizuoka Gakuen High School	1
+3.9.65	Luxembourg	FC CeBra 01	1
+3.9.65	Norway	Hønefoss BK	1
+3.9.65	Norway	Sparta Sarpsborg	2
+3.9.65	Portugal	Clube Desportivo de Mafra	3
+3.9.65	Republic of Ireland	Carrick United	1
+3.9.65	Republic of Ireland	Passage	1
+3.9.65	Republic of Ireland	Wexford Youths F.C.	1
+3.9.65	Russia	Amur Blagoveschensk	2
+3.9.65	Russia	FK MVD Russia	1
+3.9.65	Russia	FK Moscow	1
+3.9.65	Russia	FK Rostov	1
+3.9.65	Russia	Gelios-Lukoil Tchelyabinsk	4
+3.9.65	Russia	Metallurg-Kuzbass Novokuznetsk	1
+3.9.65	Russia	Mordovia Saransk	1
+3.9.65	Russia	Sheksna Cherepovets	2
+3.9.65	Russia	Spartak-MGK	1
+3.9.65	Russia	Ural Yekaterinburg	2
+3.9.65	Russia	Volga Nizhniy Novgorod	2
+3.9.65	Scotland	Airdrie United	4
+3.9.65	Singapore	Katong FC	1
+3.9.65	Singapore	SAFSA	1
+3.9.65	Singapore	Sinchi FC	2
+3.9.65	Singapore	Singapore Cricket Club	1
+3.9.65	Singapore	Tampines Rovers Sports Club	2
+3.9.65	Singapore	Tessensohn Khalsa Rovers	1
+3.9.65	South Korea	FC Seoul	1
+3.9.65	South Korea	Incheon United	1
+3.9.65	South Korea	Jeonbuk Hyundai Motors	1
+3.9.65	South Korea	Seongnam Ilhwa Chunma	3
+3.9.65	Spain	Lorca Deportiva	1
+3.9.65	Sweden	BK Wolfram	1
+3.9.65	Sweden	Brynäs IF FK	1
+3.9.65	Sweden	Dalkurd FF	1
+3.9.65	Sweden	Ersboda SK	1
+3.9.65	Sweden	Gröndals IK	2
+3.9.65	Sweden	Hammarby TFF	1
+3.9.65	Sweden	Harmångers IF	2
+3.9.65	Sweden	Kubikenborgs IF	2
+3.9.65	Sweden	Kungsörs BK	1
+3.9.65	Sweden	LSW IF	1
+3.9.65	Sweden	Ramlösa Södra FF	1
+3.9.65	Sweden	Syrianska IF Kerburan	2
+3.9.65	Sweden	VMA IK	1
+3.9.65	Sweden	Väsby United	1
+3.9.65	Thailand	Provincial Electricity Authority	1
+3.9.65	United States	Atlanta United FC	1
+3.9.65	United States	Minnesota United FC	1
+3.9.65	United States	NY/NJ Metrostars	1
+3.9.65	United States	Puerto Rico Islanders	1
+3.9.65	United States	Real Salt Lake	1
+3.9.65	Yugoslavia	FK Kom Zlatica Podgorica	2
+3.9.68		Adelaide United	1
+3.9.68		Auckland City	1
+3.9.68		Heartland	1
+3.9.68		Skonto Riga	2
+3.9.68		Sydney FC	1
+3.9.68		Waitakere United	1
+3.9.68	Australia	Adelaide United	2
+3.9.68	Australia	Central Coast Mariners	2
+3.9.68	Australia	GHFA Spirit FC	1
+3.9.68	Australia	Melbourne Victory	3
+3.9.68	Australia	Newcastle United Jets	1
+3.9.68	Australia	PCYC Parramatta	2
+3.9.68	Australia	Palm Beach Sharks	1
+3.9.68	Australia	Sydney Crescent Star	1
+3.9.68	Australia	Sydney FC	2
+3.9.68	Austria	FC Wacker Tirol	1
+3.9.68	Austria	SV Feldkirchen	1
+3.9.68	Austria	SV Horn	2
+3.9.68	Belgium	FC ZD Oud-Heverlee Leuven	2
+3.9.68	Belgium	FCV Dender EH	2
+3.9.68	Belgium	KESK Leopoldsburg	1
+3.9.68	Belgium	KFC Brussels	1
+3.9.68	Belgium	KV Woluwe-Zaventem	1
+3.9.68	Belgium	KVSK United Overpelt-Lommel	3
+3.9.68	Belgium	RCS Verviers	1
+3.9.68	Belgium	RRC Hamoir	1
+3.9.68	Brazil	ADAP Galo Maringá FC	1
+3.9.68	Brazil	ADESG	2
+3.9.68	Brazil	Associação Atlética Coruripe	4
+3.9.68	Brazil	Atlético Clube Juventus	3
+3.9.68	Brazil	Atlético Clube Paranavaí	2
+3.9.68	Brazil	Clube Atlético Hermann Aichinger	2
+3.9.68	Brazil	Grêmio Coariense	2
+3.9.68	Brazil	Holanda Esporte Clube	1
+3.9.68	Brazil	J. Malucelli Futebol	1
+3.9.68	Brazil	Paulista Futebol Clube	2
+3.9.68	Brazil	Sport Club Ulbra	1
+3.9.68	China PR	Beijing Hongdeng	1
+3.9.68	China PR	Nanchang Bayi Hengyuan	1
+3.9.68	China PR	Shanghai Jiucheng	1
+3.9.68	Croatia	Dugopolje	2
+3.9.68	Croatia	Hrvace	1
+3.9.68	Croatia	NK Medimurje	1
+3.9.68	Croatia	NK Suhopolje	1
+3.9.68	Croatia	NK Trogir	1
+3.9.68	Croatia	NK Vinogradar	1
+3.9.68	Croatia	Naftas Ivanic Grad	1
+3.9.68	Croatia	Polet Pribislavec	1
+3.9.68	Croatia	Rudes Zagreb	2
+3.9.68	Croatia	Zagora Unesic	1
+3.9.68	Denmark	Brabrand IF	2
+3.9.68	Denmark	Brøndby IF II	1
+3.9.68	Denmark	Esbjerg fB II	1
+3.9.68	Denmark	FC Fyn	1
+3.9.68	Denmark	FC Roskilde	1
+3.9.68	Denmark	Football Club Vestsjælland	1
+3.9.68	Denmark	Lolland-Falster Alliancen	1
+3.9.68	Denmark	Lyngby Boldklub af 1921	1
+3.9.68	Denmark	Odense BK II	1
+3.9.68	Denmark	SønderjyskElitesport	2
+3.9.68	England	AFC Telford United	2
+3.9.68	England	Ebbsfleet United	1
+3.9.68	England	Milton Keynes Dons	2
+3.9.68	Finland	AC Oulu	2
+3.9.68	Finland	Klubi-04 Helsinki	1
+3.9.68	Finland	Kokkolan Palloveikot	5
+3.9.68	Greece	Asteras Tripolis	1
+3.9.68	Hong Kong	Hong Kong 08	2
+3.9.68	Hong Kong	Wofoo Tai Po	2
+3.9.68	Hong Kong	Yau Tsim Mong	1
+3.9.68	Hong Kong	unknown	7
+3.9.68	India	Controllerate of Inspection Electronics	1
+3.9.68	India	Haywards 2000-Holy Family	1
+3.9.68	India	unknown	8
+3.9.68	Indonesia	Persiwa Wamena	1
+3.9.68	Italy	Figline Valdarno	1
+3.9.68	Italy	Gallipoli Calcio SRL	3
+3.9.68	Italy	Pergocrema	1
+3.9.68	Italy	Pescina Valle del Giovenco	1
+3.9.68	Italy	Real Marcianise	1
+3.9.68	Japan	JEF United Ichihara Chiba	1
+3.9.68	Japan	Kansai University	1
+3.9.68	Japan	Nagoya Grampus	1
+3.9.68	Japan	Seiryo High School	2
+3.9.68	Luxembourg	FC CeBra 01	1
+3.9.68	Mexico	Académicos de Atlas	1
+3.9.68	Mexico	Cachorros UdeG	1
+3.9.68	Mexico	Club Dorados de Culiacn	1
+3.9.68	Mexico	Delfines de Coatzacoalcos B	1
+3.9.68	Mexico	Lobos BUAP	1
+3.9.68	Mexico	Pegaso Anáhuac	1
+3.9.68	Norway	Hønefoss BK	1
+3.9.68	Norway	Sparta Sarpsborg	2
+3.9.68	Republic of Ireland	Carrick United	1
+3.9.68	Republic of Ireland	Passage	1
+3.9.68	Republic of Ireland	Wexford Youths F.C.	1
+3.9.68	Russia	Amur Blagoveschensk	2
+3.9.68	Russia	FK MVD Russia	1
+3.9.68	Russia	FK Moscow	1
+3.9.68	Russia	FK Rostov	1
+3.9.68	Russia	Metallurg-Kuzbass Novokuznetsk	1
+3.9.68	Russia	Mordovia Saransk	1
+3.9.68	Russia	Sheksna Cherepovets	2
+3.9.68	Russia	Spartak-MGK	1
+3.9.68	Russia	Ural Yekaterinburg	2
+3.9.68	Russia	Volga Nizhniy Novgorod	2
+3.9.68	Singapore	Katong FC	1
+3.9.68	Singapore	SAFSA	1
+3.9.68	Singapore	Sinchi FC	2
+3.9.68	South Korea	FC Seoul	1
+3.9.68	South Korea	Incheon United	1
+3.9.68	South Korea	Jeonbuk Hyundai Motors	1
+3.9.68	South Korea	Seongnam Ilhwa Chunma	3
+3.9.68	Spain	Lorca Deportiva	1
+3.9.68	Sweden	Dalkurd FF	1
+3.9.68	Sweden	Ersboda SK	1
+3.9.68	Sweden	Gröndals IK	2
+3.9.68	Sweden	Hammarby TFF	1
+3.9.68	Sweden	Harmångers IF	3
+3.9.68	Sweden	Kubikenborgs IF	2
+3.9.68	Sweden	LSW IF	2
+3.9.68	Sweden	Ramlösa Södra FF	1
+3.9.68	Sweden	Syrianska IF Kerburan	2
+3.9.68	Sweden	VMA IK	1
+3.9.68	Sweden	Väsby United	1
+3.9.68	Thailand	Provincial Electricity Authority	1
+3.9.68	United States	Atlanta United FC	1
+3.9.68	United States	Minnesota United FC	1
+3.9.68	United States	NY/NJ Metrostars	1
+3.9.68	United States	Puerto Rico Islanders	1
+3.9.68	United States	Real Salt Lake	1
+April 2010 SIM		Heartland	1
+April 2010 SIM	Australia	PCYC Parramatta	2
+April 2010 SIM	Australia	Sydney Crescent Star	1
+April 2010 SIM	Austria	SV Feldkirchen	1
+April 2010 SIM	Belgium	FC Hedera Millen	2
+April 2010 SIM	Belgium	KFC Lommelse SK	2
+April 2010 SIM	Belgium	KFC Verbroedering Geel	1
+April 2010 SIM	Belgium	R Francs Borains	2
+April 2010 SIM	Belgium	VV Eendracht Aalter	1
+April 2010 SIM	Brazil	Associação Esportiva Catuense	1
+April 2010 SIM	Brazil	Caxias Futebol Clube	1
+April 2010 SIM	Brazil	Esporte Clube Bahia	9
+April 2010 SIM	Brazil	Grêmio de Esportes Maringá	1
+April 2010 SIM	Brazil	J. Malucelli Futebol	1
+April 2010 SIM	Brazil	Sport Club Ulbra	1
+April 2010 SIM	Croatia	Dugopolje	1
+April 2010 SIM	Croatia	Hrvace	1
+April 2010 SIM	Croatia	NK Medimurje	1
+April 2010 SIM	Croatia	Zagora Unesic	1
+April 2010 SIM	Denmark	Køge Boldklub	1
+April 2010 SIM	Finland	FC Jokerit	1
+April 2010 SIM	France	ASO Arménienne Valence	1
+April 2010 SIM	France	Amiens SC	2
+April 2010 SIM	France	Lusitanos de Saint-Maur	1
+April 2010 SIM	Greece	Chalkidona	1
+April 2010 SIM	Russia	FC Pskov-2000	1
+April 2010 SIM	Russia	FK MVD Russia	1
+April 2010 SIM	Scotland	Airdrieonians	2
+April 2010 SIM	Sweden	Dalkurd FF	1
+December 2008	Australia	PCYC Parramatta	1
+December 2008	Australia	Sydney Crescent Star	1
+December 2008	Austria	Grazer AK	7
+December 2008	Austria	SV Feldkirchen	1
+December 2008	Belgium	FC Hedera Millen	2
+December 2008	Belgium	KFC Lommelse SK	2
+December 2008	Belgium	KSV Ingelmunster	1
+December 2008	Belgium	R Francs Borains	2
+December 2008	Belgium	R Union Liégeoise - Seraing	2
+December 2008	Belgium	VV Eendracht Aalter	1
+December 2008	Brazil	ADESG	2
+December 2008	Brazil	Associação Esportiva Catuense	1
+December 2008	Brazil	Atlético Clube Juventus	2
+December 2008	Brazil	Caxias Futebol Clube	1
+December 2008	Brazil	Esporte Clube Bahia	6
+December 2008	Brazil	Grêmio de Esportes Maringá	1
+December 2008	China	Beijing Hongdeng	1
+December 2008	China	Beijing Institute of Technology Football Club	1
+December 2008	China	Guangdong Sunray Cave	1
+December 2008	China	Harbin Lange	1
+December 2008	China	Liaoning Youth	1
+December 2008	China	Nanchang Bayi	1
+December 2008	China	Shanghai East Asia	1
+December 2008	China	Shanghai Jiucheng	1
+December 2008	China	Shenyang Dongjin	1
+December 2008	China	Sichuan F.C.	1
+December 2008	China	Wuhan Hongjinlong	1
+December 2008	Croatia	Dugopolje	1
+December 2008	Croatia	Hrvace	1
+December 2008	Croatia	Zagora Unesic	1
+December 2008	Finland	FC Jokerit	1
+December 2008	France	Amiens SC	1
+December 2008	Greece	Chalkidona	1
+December 2008	Republic of Ireland	Carrick United	1
+December 2008	Republic of Ireland	Passage	1
+December 2008	Scotland	Airdrieonians	2
+December 2008	Sweden	Ersboda SK	1
+December 2008	Sweden	Harmångers IF	2
+December 2008	Sweden	Kubikenborgs IF	2
+December 2008	Sweden	LSW IF	1
+December 2008	Sweden	Ramlösa Södra FF	1
+December 2008	United States	Milwaukee Rampage	1
+February 2008		Auckland City	1
+February 2008		Waitakere United	1
+February 2008	Australia	Sydney Crescent Star	1
+February 2008	Australia	Sydney United	1
+February 2008	Austria	Grazer AK	7
+February 2008	Belgium	KFC Lommelse SK	2
+February 2008	Belgium	KSV Ingelmunster	1
+February 2008	Belgium	VV Eendracht Aalter	1
+February 2008	Brazil	ADAP Galo Maringá FC	1
+February 2008	Brazil	ADESG	2
+February 2008	Brazil	Atlético Clube Juventus	1
+February 2008	Brazil	Atlético Clube Paranavaí	2
+February 2008	Brazil	Esporte Clube Bahia	5
+February 2008	Brazil	Grêmio de Esportes Maringá	1
+February 2008	China	Beijing Hongdeng	1
+February 2008	China	Beijing Institute of Technology Football Club	1
+February 2008	China	Liaoning Youth	1
+February 2008	China	Nanchang Bayi	1
+February 2008	China	Shanghai East Asia	1
+February 2008	China	Shanghai Jiucheng	1
+February 2008	China	Sichuan F.C.	1
+February 2008	China	Wuhan Hongjinlong	1
+February 2008	Croatia	Dugopolje	1
+February 2008	Finland	FC Jokerit	1
+February 2008	France	Amiens SC	1
+February 2008	Greece	Chalkidona	1
+February 2008	Republic of Ireland	Carrick United	1
+February 2008	Republic of Ireland	Passage	1
+February 2008	Russia	Chkalovets-1936 Novosibirsk	2
+February 2008	Scotland	Airdrieonians	2
+February 2008	Sweden	Ersboda SK	1
+February 2008	Sweden	Harmångers IF	2
+February 2008	Sweden	Kubikenborgs IF	2
+February 2008	Sweden	LSW IF	1
+February 2008	United States	Milwaukee Rampage	1
+February 2010 ODB		Heartland	1
+February 2010 ODB	Australia	PCYC Parramatta	2
+February 2010 ODB	Australia	Sydney Crescent Star	1
+February 2010 ODB	Austria	Grazer AK	7
+February 2010 ODB	Austria	SV Feldkirchen	1
+February 2010 ODB	Belgium	FC Hedera Millen	2
+February 2010 ODB	Belgium	KFC Lommelse SK	2
+February 2010 ODB	Belgium	KFC Verbroedering Geel	1
+February 2010 ODB	Belgium	R Francs Borains	2
+February 2010 ODB	Belgium	VV Eendracht Aalter	1
+February 2010 ODB	Brazil	Associação Esportiva Catuense	1
+February 2010 ODB	Brazil	Caxias Futebol Clube	1
+February 2010 ODB	Brazil	Esporte Clube Bahia	9
+February 2010 ODB	Brazil	Grêmio de Esportes Maringá	1
+February 2010 ODB	Brazil	J. Malucelli Futebol	1
+February 2010 ODB	Croatia	Dugopolje	1
+February 2010 ODB	Croatia	Hrvace	1
+February 2010 ODB	Croatia	NK Medimurje	1
+February 2010 ODB	Croatia	Zagora Unesic	1
+February 2010 ODB	Denmark	Brøndby IF II	1
+February 2010 ODB	Denmark	Esbjerg fB II	1
+February 2010 ODB	Denmark	Ikast FS	1
+February 2010 ODB	Denmark	Odense BK II	1
+February 2010 ODB	England	Nuneaton Borough	1
+February 2010 ODB	Finland	FC Jokerit	1
+February 2010 ODB	France	ASO Arménienne Valence	1
+February 2010 ODB	France	Amiens SC	2
+February 2010 ODB	France	Lusitanos de Saint-Maur	1
+February 2010 ODB	Greece	Chalkidona	1
+February 2010 ODB	Scotland	Airdrieonians	1
+February 2010 ODB	Sweden	Dalkurd FF	1
+June 2010		FK Riga	1
+June 2010		Heartland	1
+June 2010	Australia	PCYC Parramatta	2
+June 2010	Australia	Sydney Crescent Star	1
+June 2010	Austria	Grazer AK	7
+June 2010	Austria	SV Feldkirchen	1
+June 2010	Belgium	FC Hedera Millen	2
+June 2010	Belgium	KFC Lommelse SK	2
+June 2010	Belgium	KFC Verbroedering Geel	1
+June 2010	Belgium	R Francs Borains	2
+June 2010	Belgium	VV Eendracht Aalter	1
+June 2010	Brazil	Associação Esportiva Catuense	1
+June 2010	Brazil	Caxias Futebol Clube	1
+June 2010	Brazil	Esporte Clube Bahia	9
+June 2010	Brazil	Grêmio de Esportes Maringá	1
+June 2010	Brazil	J. Malucelli Futebol	1
+June 2010	Croatia	Dugopolje	1
+June 2010	Croatia	Hrvace	1
+June 2010	Croatia	NK Medimurje	1
+June 2010	Croatia	Zagora Unesic	1
+June 2010	Denmark	Brøndby IF II	1
+June 2010	Denmark	Esbjerg fB II	1
+June 2010	Denmark	Ikast FS	1
+June 2010	Denmark	Odense BK II	1
+June 2010	England	Chester City	1
+June 2010	England	Nuneaton Borough	1
+June 2010	Finland	FC Jokerit	1
+June 2010	France	ASO Arménienne Valence	1
+June 2010	France	Amiens SC	2
+June 2010	France	Lusitanos de Saint-Maur	1
+June 2010	Greece	Chalkidona	1
+June 2010	Republic of Ireland	Dublin City F.C.	2
+June 2010	Scotland	Airdrieonians	1
+June 2010	Sweden	Dalkurd FF	1
+March 2009	Australia	PCYC Parramatta	1
+March 2009	Australia	Sydney Crescent Star	1
+March 2009	Austria	Grazer AK	7
+March 2009	Austria	SV Feldkirchen	1
+March 2009	Belgium	FC Hedera Millen	2
+March 2009	Belgium	KFC Lommelse SK	2
+March 2009	Belgium	R Francs Borains	2
+March 2009	Belgium	R Union Liégeoise - Seraing	2
+March 2009	Belgium	VV Eendracht Aalter	1
+March 2009	Brazil	ADESG	2
+March 2009	Brazil	Associação Esportiva Catuense	1
+March 2009	Brazil	Atlético Clube Juventus	2
+March 2009	Brazil	Caxias Futebol Clube	1
+March 2009	Brazil	Esporte Clube Bahia	6
+March 2009	Brazil	Grêmio de Esportes Maringá	1
+March 2009	China	Beijing Hongdeng	1
+March 2009	China	Beijing Institute of Technology Football Club	1
+March 2009	China	Guangdong Sunray Cave	1
+March 2009	China	Harbin Lange	1
+March 2009	China	Liaoning Youth	1
+March 2009	China	Nanchang Bayi	1
+March 2009	China	Shanghai East Asia	1
+March 2009	China	Shanghai Jiucheng	1
+March 2009	China	Shenyang Dongjin	1
+March 2009	China	Sichuan F.C.	1
+March 2009	China	Wuhan Hongjinlong	1
+March 2009	Croatia	Dugopolje	1
+March 2009	Croatia	Hrvace	1
+March 2009	Croatia	NK Medimurje	1
+March 2009	Croatia	Zagora Unesic	1
+March 2009	Finland	FC Jokerit	1
+March 2009	France	ASO Arménienne Valence	1
+March 2009	France	Amiens SC	2
+March 2009	France	Lusitanos de Saint-Maur	1
+March 2009	Greece	Chalkidona	1
+March 2009	Republic of Ireland	Carrick United	1
+March 2009	Republic of Ireland	Passage	1
+March 2009	Scotland	Airdrieonians	2
+March 2009	Sweden	Ersboda SK	1
+March 2009	Sweden	Harmångers IF	2
+March 2009	Sweden	Kubikenborgs IF	2
+March 2009	Sweden	LSW IF	1
+March 2009	Sweden	Ramlösa Södra FF	1
+March 2009	United States	Milwaukee Rampage	1
+November 2007		Auckland City	1
+November 2007		Waitakere United	1
+November 2007	Australia	Sydney Crescent Star	1
+November 2007	Australia	Sydney United	1
+November 2007	Austria	Grazer AK	7
+November 2007	Belgium	KFC Lommelse SK	2
+November 2007	Belgium	KSV Ingelmunster	1
+November 2007	Belgium	VV Eendracht Aalter	1
+November 2007	Brazil	ADAP Galo Maringá FC	1
+November 2007	Brazil	ADESG	2
+November 2007	Brazil	Atlético Clube Juventus	1
+November 2007	Brazil	Atlético Clube Paranavaí	2
+November 2007	Brazil	Esporte Clube Bahia	5
+November 2007	Brazil	Grêmio de Esportes Maringá	1
+November 2007	China	Beijing Hongdeng	1
+November 2007	China	Beijing Institute of Technology Football Club	1
+November 2007	China	Liaoning Youth	1
+November 2007	China	Nanchang Bayi	1
+November 2007	China	Shanghai East Asia	1
+November 2007	China	Shanghai Jiucheng	1
+November 2007	China	Sichuan F.C.	1
+November 2007	Croatia	Dugopolje	1
+November 2007	Finland	FC Jokerit	1
+November 2007	France	Amiens SC	1
+November 2007	Greece	Chalkidona	1
+November 2007	Republic of Ireland	Carrick United	1
+November 2007	Republic of Ireland	Passage	1
+November 2007	Russia	Chkalovets-1936 Novosibirsk	2
+November 2007	Scotland	Airdrieonians	2
+November 2007	Sweden	Ersboda SK	1
+November 2007	Sweden	Harmångers IF	2
+November 2007	Sweden	Kubikenborgs IF	2
+November 2007	Sweden	LSW IF	1
+November 2007	Sweden	Syrianska IF Kerburan	1
+November 2007	United States	Milwaukee Rampage	1
+October 2003		Skonto Riga	1
+October 2003	Australia	Sydney Crescent Star	1
+October 2003	Belgium	FC ZD Oud-Heverlee Leuven	1
+October 2003	Belgium	KFC Lommelse SK	2
+October 2003	Belgium	KSV Ingelmunster	1
+October 2003	Brazil	Atlético Clube Paranavaí	1
+October 2003	Finland	Kokkolan Palloveikot	1
+October 2003	Hong Kong	Hong Kong 08	1
+October 2003	Hong Kong	Wofoo Tai Po	1
+October 2003	Hong Kong	unknown	3
+October 2003	India	Controllerate of Inspection Electronics	1
+October 2003	India	Haywards 2000-Holy Family	1
+October 2003	India	unknown	5
+October 2003	Japan	Seiryo High School	1
+October 2003	Singapore	Sinchi FC	1
+October 2003	Sweden	Harmångers IF	2
+October 2003	Sweden	LSW IF	1
+September 2005		Skonto Riga	1
+September 2005	Australia	Palm Beach Sharks	1
+September 2005	Australia	Sydney Crescent Star	1
+September 2005	Austria	BSV Bad Bleiberg	1
+September 2005	Belgium	KFC Lommelse SK	2
+September 2005	Belgium	KSV Ingelmunster	1
+September 2005	Brazil	ADESG	1
+September 2005	Brazil	Associação Atlética Coruripe	2
+September 2005	Brazil	Atlético Clube Juventus	1
+September 2005	Brazil	Atlético Clube Paranavaí	1
+September 2005	Brazil	Clube Atlético Hermann Aichinger	2
+September 2005	Brazil	Etti Jundiaí Futebol Clube	1
+September 2005	Brazil	Grêmio Coariense	2
+September 2005	Brazil	Paulista Futebol Clube	2
+September 2005	Brazil	Sport Club Ulbra	1
+September 2005	China PR	Beijing Hongdeng	1
+September 2005	China PR	Nanchang Bayi Hengyuan	1
+September 2005	China PR	Shanghai Jiucheng	1
+September 2005	Croatia	Naftas Ivanic Grad	1
+September 2005	Croatia	Polet Pribislavec	1
+September 2005	Croatia	Rudes Zagreb	2
+September 2005	Denmark	Brabrand IF	1
+September 2005	Finland	FC Jokerit	1
+September 2005	Finland	Klubi-04 Helsinki	1
+September 2005	Finland	Kokkolan Palloveikot	2
+September 2005	Hong Kong	Hong Kong 08	2
+September 2005	Hong Kong	Wofoo Tai Po	2
+September 2005	Hong Kong	Yau Tsim Mong	1
+September 2005	Hong Kong	unknown	5
+September 2005	India	Controllerate of Inspection Electronics	1
+September 2005	India	unknown	3
+September 2005	Indonesia	Persiwa Wamena	1
+September 2005	Japan	Kansai University	1
+September 2005	Japan	Seiryo High School	1
+September 2005	Luxembourg	FC CeBra 01	1
+September 2005	Mexico	Académicos de Atlas	1
+September 2005	Mexico	Cachorros UdeG	1
+September 2005	Mexico	Lobos BUAP	1
+September 2005	Norway	Sparta Sarpsborg	2
+September 2005	Republic of Ireland	Carrick United	1
+September 2005	Singapore	Katong FC	1
+September 2005	Singapore	SAFSA	1
+September 2005	Singapore	Sinchi FC	2
+September 2005	South Africa	AmaZulu	1
+September 2005	Spain	Lorca Deportiva	1
+September 2005	Sweden	Ersboda SK	1
+September 2005	Sweden	Gröndals IK	1
+September 2005	Sweden	Harmångers IF	2
+September 2005	Sweden	Kubikenborgs IF	2
+September 2005	Sweden	LSW IF	1
+September 2005	Thailand	Provincial Electricity Authority	1
+September 2008	Australia	PCYC Parramatta	1
+September 2008	Australia	Sydney Crescent Star	1
+September 2008	Austria	Grazer AK	7
+September 2008	Austria	SV Feldkirchen	1
+September 2008	Austria	SV Horn	2
+September 2008	Belgium	KFC Lommelse SK	2
+September 2008	Belgium	R Francs Borains	2
+September 2008	Belgium	VV Eendracht Aalter	1
+September 2008	Brazil	ADESG	2
+September 2008	Brazil	Associação Esportiva Catuense	1
+September 2008	Brazil	Atlético Clube Juventus	2
+September 2008	Brazil	Caxias Futebol Clube	1
+September 2008	Brazil	Esporte Clube Bahia	6
+September 2008	Brazil	Grêmio de Esportes Maringá	1
+September 2008	China	Beijing Hongdeng	1
+September 2008	China	Beijing Institute of Technology Football Club	1
+September 2008	China	Guangdong Sunray Cave	1
+September 2008	China	Harbin Lange	1
+September 2008	China	Liaoning Youth	1
+September 2008	China	Nanchang Bayi	1
+September 2008	China	Shanghai East Asia	1
+September 2008	China	Shanghai Jiucheng	1
+September 2008	China	Shenyang Dongjin	1
+September 2008	China	Sichuan F.C.	1
+September 2008	China	Wuhan Hongjinlong	1
+September 2008	Croatia	Dugopolje	1
+September 2008	Croatia	Hrvace	1
+September 2008	Croatia	NK Medimurje	1
+September 2008	Croatia	Zagora Unesic	1
+September 2008	Finland	FC Jokerit	1
+September 2008	France	ASO Arménienne Valence	1
+September 2008	France	Amiens SC	2
+September 2008	France	Lusitanos de Saint-Maur	1
+September 2008	Greece	Chalkidona	1
+September 2008	Republic of Ireland	Carrick United	1
+September 2008	Republic of Ireland	Passage	1
+September 2008	Scotland	Airdrieonians	2
+September 2008	Sweden	Ersboda SK	1
+September 2008	Sweden	Harmångers IF	2
+September 2008	Sweden	Kubikenborgs IF	2
+September 2008	Sweden	LSW IF	1
+September 2008	Sweden	Ramlösa Södra FF	1
+September 2008	United States	Milwaukee Rampage	1
+September 2009		Heartland	1
+September 2009	Australia	PCYC Parramatta	2
+September 2009	Australia	Sydney Crescent Star	1
+September 2009	Austria	Grazer AK	7
+September 2009	Austria	SV Feldkirchen	1
+September 2009	Belgium	FC Hedera Millen	2
+September 2009	Belgium	KFC Lommelse SK	2
+September 2009	Belgium	KFC Verbroedering Geel	1
+September 2009	Belgium	R Francs Borains	2
+September 2009	Belgium	VV Eendracht Aalter	1
+September 2009	Brazil	Associação Esportiva Catuense	1
+September 2009	Brazil	Caxias Futebol Clube	1
+September 2009	Brazil	Esporte Clube Bahia	9
+September 2009	Brazil	Grêmio de Esportes Maringá	1
+September 2009	Brazil	J. Malucelli Futebol	1
+September 2009	Croatia	Dugopolje	1
+September 2009	Croatia	Hrvace	1
+September 2009	Croatia	NK Medimurje	1
+September 2009	Croatia	Zagora Unesic	1
+September 2009	Finland	FC Jokerit	1
+September 2009	France	ASO Arménienne Valence	1
+September 2009	France	Amiens SC	2
+September 2009	France	Lusitanos de Saint-Maur	1
+September 2009	Greece	Chalkidona	1
+September 2009	Scotland	Airdrieonians	2
+September 2009	Sweden	Dalkurd FF	1
+Summer 2002		Skonto Riga	1
+Summer 2002	Finland	Kokkolan Palloveikot	1
+Summer 2002	Hong Kong	unknown	2
+Summer 2002	India	unknown	2
+Summer 2002	Japan	Seiryo High School	1
+Summer 2002	Sweden	Harmångers IF	1
+Summer 2002	Sweden	LSW IF	1
+Summer 2004		Skonto Riga	1
+Summer 2004	Australia	Sydney Crescent Star	1
+Summer 2004	Austria	BSV Bad Bleiberg	1
+Summer 2004	Belgium	KFC Lommelse SK	2
+Summer 2004	Belgium	KSV Ingelmunster	1
+Summer 2004	Brazil	Angra dos Reis Esporte Clube	1
+Summer 2004	Brazil	Associação Atlética Coruripe	1
+Summer 2004	Brazil	Atlético Clube Paranavaí	1
+Summer 2004	Brazil	Clube Atlético Hermann Aichinger	1
+Summer 2004	Brazil	Etti Jundiaí Futebol Clube	1
+Summer 2004	Brazil	Grêmio Coariense	1
+Summer 2004	Brazil	Paulista Futebol Clube	1
+Summer 2004	Brazil	Sport Club Ulbra	1
+Summer 2004	China PR	Shanghai Jiucheng	1
+Summer 2004	Croatia	Naftas Ivanic Grad	1
+Summer 2004	Croatia	Rudes Zagreb	1
+Summer 2004	Finland	FC Jokerit	1
+Summer 2004	Finland	Kokkolan Palloveikot	2
+Summer 2004	Hong Kong	Hong Kong 08	2
+Summer 2004	Hong Kong	Wofoo Tai Po	2
+Summer 2004	Hong Kong	unknown	4
+Summer 2004	India	Controllerate of Inspection Electronics	1
+Summer 2004	India	unknown	2
+Summer 2004	Japan	Seiryo High School	1
+Summer 2004	Mexico	Lobos BUAP	1
+Summer 2004	Norway	Sparta Sarpsborg	1
+Summer 2004	Republic of Ireland	Carrick United	1
+Summer 2004	Singapore	Katong FC	1
+Summer 2004	Singapore	Sinchi FC	1
+Summer 2004	South Africa	AmaZulu	1
+Summer 2004	Spain	Lorca Deportiva	1
+Summer 2004	Sweden	Harmångers IF	2
+Summer 2004	Sweden	Kubikenborgs IF	1
+Summer 2004	Sweden	LSW IF	1
+Summer 2006		Auckland City	1
+Summer 2006		SV Pasching	1
+Summer 2006	Australia	Sydney Crescent Star	1
+Summer 2006	Austria	Grazer AK	7
+Summer 2006	Belgium	KFC Lommelse SK	2
+Summer 2006	Belgium	KSV Ingelmunster	1
+Summer 2006	Belgium	VV Eendracht Aalter	1
+Summer 2006	Brazil	ADAP Galo Maringá FC	1
+Summer 2006	Brazil	ADESG	2
+Summer 2006	Brazil	Angra dos Reis Esporte Clube	1
+Summer 2006	Brazil	Atlético Clube Juventus	1
+Summer 2006	Brazil	Atlético Clube Paranavaí	1
+Summer 2006	Brazil	Esporte Clube Bahia	5
+Summer 2006	Brazil	Grêmio Coariense	2
+Summer 2006	Brazil	Grêmio de Esportes Maringá	1
+Summer 2006	China	Beijing Hongdeng	1
+Summer 2006	China	Beijing Institute of Technology Football Club	1
+Summer 2006	China	Liaoning Youth	1
+Summer 2006	China	Nanchang Bayi	1
+Summer 2006	China	Shanghai Jiucheng	1
+Summer 2006	Croatia	NK Medimurje	1
+Summer 2006	Denmark	Esbjerg fB II	1
+Summer 2006	Finland	FC Jokerit	1
+Summer 2006	France	ASO Arménienne Valence	1
+Summer 2006	France	Amiens SC	2
+Summer 2006	France	Lusitanos de Saint-Maur	1
+Summer 2006	Greece	Chalkidona	1
+Summer 2006	Republic of Ireland	Carrick United	1
+Summer 2006	Russia	Chkalovets-1936 Novosibirsk	2
+Summer 2006	Scotland	Airdrieonians	2
+Summer 2006	Spain	Lorca Deportiva	1
+Summer 2006	Sweden	Ersboda SK	1
+Summer 2006	Sweden	Harmångers IF	2
+Summer 2006	Sweden	Kubikenborgs IF	2
+Summer 2006	Sweden	LSW IF	1
+Summer 2006	United States	Milwaukee Rampage	1
