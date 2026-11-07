@@ -67,6 +67,10 @@ static const OptionDef defs[OPT_COUNT] = {
     /* 0.7.0 slice 6 (Q38): the Network tab of the Options box sets it; the join check reads it (net_lobby.c). */
     [OPT_GAME_PASSWORD] = {"game_password", KIND_TEXT, "", NULL,
         "game_password = the password that a human manager types to join a network game that you host. Empty: no password."},
+    [OPT_MATCH_2D] = {"match_2d", KIND_SWITCH, "on", NULL,
+        "match_2d = on draws the match as dots on a pitch over the match screen (F2 shows or hides it). off: the original match screen."},
+    [OPT_NETWORK_CLASSIC] = {"network_classic", KIND_SWITCH, "on", NULL,
+        "network_classic = on joins and hosts network games of the original program (also a patched cm0102.exe, such as a mod): no Bosman join check, so no game password, ping or kick. off: Bosman Edition network games only."},
 };
 
 #define TEXT_MAX 1100

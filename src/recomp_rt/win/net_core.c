@@ -125,6 +125,12 @@ void nc_set_hooks(const NcHooks *h) { hooks = h; }
 static char my_version[32], host_password[72], join_password[72], refused_version[32];
 static int identity, refused;
 
+/* Classic network (the 2D view build): join and host games of the original program, for example a patched
+ * cm0102.exe. A joiner sends no join block, and a host lets in a joiner that sends none after NC_CLASSIC_MS.
+ * Bosman joiners still pass the check as before. Set from settings.txt (network_classic, display.c). */
+int nc_classic;
+#define NC_CLASSIC_MS 1500
+
 void nc_set_identity(const char *version, const char *host_pw, const char *join_pw)
 {
     snprintf(my_version, sizeof my_version, "%s", version ? version : "");
@@ -791,6 +797,11 @@ static int check_pending(int i)
         if (pending[i].len >= (int)sizeof pending[i].buf - 1) break;
         long r = hn_recv(pending[i].s, pending[i].buf + pending[i].len, 1);
         if (r < 0 && hn_error() == HN_WOULDBLOCK) {
+            if (nc_classic && pending[i].len == 0 && hn_ms() - pending[i].since >= NC_CLASSIC_MS) {
+                fprintf(stderr, "recomp: net: a joiner with no join block came in (classic network)\n");
+                pending[i].hello = 0;
+                return 1;
+            }
             if (hn_ms() - pending[i].since < NC_HELLO_MS) return 0;
             break;
         }
@@ -907,13 +918,13 @@ int nc_connect(uint32_t h, uint32_t addr, uint16_t port)
         connect_error = hn_error();    /* the reason of "could not be joined" (0.7.0 slice 7) */
         return fail_host();
     }
-    if (identity && !is_loopback(addr) && hello(k) < 0) {
+    if (identity && !nc_classic && !is_loopback(addr) && hello(k) < 0) {
         /* The game keeps its handle and closes it after the failed join: give it a fresh socket. */
         hn_close(k->s);
         k->s = hn_socket(1);
         return fail(10061);                                       /* WSAECONNREFUSED */
     }
-    k->control = identity && !is_loopback(addr);
+    k->control = identity && !nc_classic && !is_loopback(addr);
     connected(k, addr, port);
     return 0;
 }

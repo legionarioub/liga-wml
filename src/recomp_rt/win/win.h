@@ -238,6 +238,15 @@ int win_cursor_shape(uint32_t handle);          /* an SDL_SystemCursor for a cur
 void names_after_poll(void);                    /* after each input poll: the name under the mouse */
 void names_draw(struct SDL_Renderer *renderer); /* the line under it, on the shown frame */
 void names_draw_surface(struct SDL_Surface *s); /* the same line on a screen dump */
+void pitch2d_set_engine(uint32_t engine);          /* pitch2d.c: the engine of the watched match */
+int pitch2d_active(void);                          /* the 2D view shows now */
+int pitch2d_on_match(void);                        /* a match screen with a live engine is on top */
+void pitch2d_toggle(void);
+void pitch2d_client(int on);
+void pitch2d_set_line(const char *text, int side);
+void pitch2d_test_tick(void);
+void pitch2d_draw(struct SDL_Renderer *renderer);
+void pitch2d_draw_surface(struct SDL_Surface *s);
 /* The SDL window, renderer and picture texture of user32.c, NULL before the window opens. */
 struct SDL_Window;
 struct SDL_Texture;

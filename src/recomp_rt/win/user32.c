@@ -392,6 +392,7 @@ static int draw_frame(void)
         SDL_RenderCopy(renderer, texture, NULL, NULL);
         SDL_RenderSetScale(renderer, (float)work_k, (float)work_k);
         names_draw(renderer);
+        pitch2d_draw(renderer);
         SDL_SetRenderTarget(renderer, NULL);
         SDL_RenderClear(renderer);
         SDL_RenderCopy(renderer, work, NULL, NULL);
@@ -400,6 +401,7 @@ static int draw_frame(void)
         SDL_RenderClear(renderer);
         SDL_RenderCopy(renderer, texture, NULL, NULL);
         names_draw(renderer);
+        pitch2d_draw(renderer);
     }
     return 1;
 }
@@ -427,6 +429,7 @@ void win_dump_screen(const char *path)
                                                         (int)rt_screen_w * 2, SDL_PIXELFORMAT_RGB565);
     SDL_Surface *rgb = s ? SDL_ConvertSurfaceFormat(s, SDL_PIXELFORMAT_RGB24, 0) : NULL;
     names_draw_surface(rgb);
+    pitch2d_draw_surface(rgb);
     if (!rgb || SDL_SaveBMP(rgb, path)) fprintf(stderr, "recomp: cannot save %s: %s\n", path, SDL_GetError());
     else fprintf(stderr, "recomp: screen saved to %s\n", path);
     SDL_FreeSurface(rgb);
@@ -523,6 +526,11 @@ static int shortcut_key(SDL_Keycode k, Uint16 mod)
         full = k == SDLK_f && (mod & KMOD_GUI);
     }
     int plain = !(mod & (KMOD_CTRL | KMOD_ALT | KMOD_GUI | KMOD_SHIFT));
+    if (k == SDLK_F2 && plain && pitch2d_on_match()) {
+        pitch2d_toggle();
+        win_screen_dirty = 1;
+        return 1;
+    }
     /* The display report key works with the option shortcuts off too: a player with a broken picture needs it. */
     if (k == SDLK_d && (mod & KMOD_SHIFT) && (mod & (windows ? KMOD_CTRL : KMOD_GUI)) && !(mod & KMOD_ALT)) {
         fprintf(stderr, "recomp: key display report\n");
@@ -925,6 +933,8 @@ static void run_script(void)
 void win_poll_events(void)
 {
     uint64_t now = SDL_GetTicks64();
+    if (pitch2d_active()) win_screen_dirty = 1;                /* the 2D view moves: 60 frames a second */
+    pitch2d_test_tick();
     if (win_screen_dirty && now - last_present >= 16) present_now();
     if (now - last_poll < 2) return;              /* the game pumps very often; SDL needs less */
     last_poll = now;

@@ -32,6 +32,8 @@ void win_read_settings(void)
     char path[1100];
     snprintf(path, sizeof path, "%s/settings.txt", win_user_dir);
     options_load(path);
+    extern int nc_classic;
+    nc_classic = options_bool(OPT_NETWORK_CLASSIC);
     if (options_enum(OPT_DISPLAY) == DISPLAY_CLASSIC) {
         rt_screen_w = CLASSIC_W;
         rt_screen_h = CLASSIC_H;

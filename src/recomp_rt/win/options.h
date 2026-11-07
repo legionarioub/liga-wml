@@ -37,6 +37,8 @@ typedef enum {
     OPT_SEASON,                /* enum: 2001/02 (default) to 2026/27: the season of a new game (season_screen.c) */
     OPT_ONLINE_PLAY,           /* switch, on: online games in the game list and a host in the lobby (net_lobby.c) */
     OPT_GAME_PASSWORD,         /* text, empty: the password of a network game that this computer hosts (net_lobby.c) */
+    OPT_MATCH_2D,              /* switch, on: the 2D view of the match, dots on a pitch (pitch2d.c) */
+    OPT_NETWORK_CLASSIC,       /* switch, on: network games with the original program, no join check (net_core.c) */
     OPT_COUNT
 } OptionId;
 

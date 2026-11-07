@@ -156,7 +156,9 @@ void o_007fdc00(void);
 RT_WRAP(007fdc00, run_network_client)
 {
     nc_host_left_clear();
+    pitch2d_client(1);             /* the 2D view reads the commentary in a joiner's game (pitch2d_ghost.c) */
     o_007fdc00();
+    pitch2d_client(0);
     net_password_reset();          /* the join passed: the hello carried the password, and the next host gets none */
     if (rt_unwinding || !nc_host_left()) return;
     int kicked = nc_kicked();      /* read before the clear */

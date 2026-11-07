@@ -15,6 +15,8 @@
  * waits, so the match result depends on the speed at every speed. Fastest does the same, no more. */
 #include "win.h"
 
+#include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 extern const uint32_t rt_site_speed_very_fast;
@@ -66,6 +68,10 @@ RT_WRAP(005fcff0, speed_get)
 RT_WRAP(006b55c0, commentary_step)
 {
     win_game_work();                    /* a match runs: no idle sleep (user32.c, #58) */
+    {   /* the 2D view (pitch2d.c): the entry's engine, [entry + 0x57] (0x6b55f5) */
+        uint32_t entry = rd32(g_mem, cpu.esp + 4);
+        if (entry) pitch2d_set_engine(rd32(g_mem, entry + 0x57));
+    }
     if (!match || g_mem[match + MATCH_SPEED] != FASTEST) {
         o_006b55c0();
         return;
@@ -78,13 +84,30 @@ RT_WRAP(006b55c0, commentary_step)
 }
 
 /* Shows a commentary line and sets its delay from the speed. */
+/* The 2D view (pitch2d.c) shows each line in the grey bar: the text that 0x6d7b00 put in its widget (line_slot,
+ * the 4th argument; set_widget_text 0x801c70 at 0x6d8a78). */
+static void pass_line(int16_t slot)
+{
+    extern uint32_t keys_display;
+    if (!keys_display || slot < 0 || slot > 2000) return;
+    uint32_t w = keys_display + 0xba95eu + (uint32_t)slot * 0x18cu;
+    char text[256];
+    memcpy(text, g_mem + w + 0x80, 255);
+    text[255] = 0;
+    pitch2d_set_line(text, -1);
+    if (getenv("RECOMP_PITCH2D_LOG")) fprintf(stderr, "recomp: commentary slot %d [%.200s]\n", slot, text);
+}
+
 RT_WRAP(006d7b00, commentary_line)
 {
+    int16_t slot = (int16_t)rd16(g_mem, cpu.esp + 16);
     if (!in_step || g_mem[match + MATCH_SPEED] != VERY_FAST) {
         o_006d7b00();
+        pass_line(slot);
         return;
     }
     g_mem[match + MATCH_SPEED] = FASTEST;
     o_006d7b00();
     g_mem[match + MATCH_SPEED] = VERY_FAST;
+    pass_line(slot);
 }
