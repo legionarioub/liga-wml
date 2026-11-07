@@ -366,6 +366,7 @@ RT_WRAP(00564080, process_trace)
 {
     uint32_t ret = rd32(g_mem, cpu.esp);
     o_00564080();
+    if (!rt_unwinding) pitch2d_after_packet();        /* the 2D view: commentary to the grey bar (pitch2d.c) */
     if (tracing() && !rt_unwinding && ret == 0x7fcb6du)
         fprintf(stderr, "recomp: trace: channel %d gets %d\n", (int16_t)rd16(g_mem, CURRENT_CHANNEL), (int16_t)cpu.eax);
 }

@@ -94,7 +94,6 @@ static void pass_line(int16_t slot)
     char text[256];
     memcpy(text, g_mem + w + 0x80, 255);
     text[255] = 0;
-    pitch2d_set_line(text, -1);
     if (getenv("RECOMP_PITCH2D_LOG")) fprintf(stderr, "recomp: commentary slot %d [%.200s]\n", slot, text);
 }
 

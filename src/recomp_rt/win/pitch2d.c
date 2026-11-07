@@ -58,6 +58,7 @@
 
 static uint32_t engine;          /* the engine of the watched match, from the commentary step */
 static int hidden = -1;          /* -1: not read from the settings yet */
+static int in_client;            /* a joiner's network session runs (pitch2d_client, net_session.c) */
 
 typedef struct { float x, y; int seen; } Dot;
 static Dot dots[2][PER_SIDE];
@@ -159,8 +160,74 @@ void pitch2d_set_engine(uint32_t e)
 static unsigned builds, overview_build;
 void o_00718e90(void);
 void o_0071c270(void);
-RT_WRAP(00718e90, match_build) { builds++; o_00718e90(); }
 RT_WRAP(0071c270, overview_panel) { overview_build = builds; o_0071c270(); }
+
+/* The commentary goes to the grey bar at the bottom, as on the other tabs of the match screen. On the Match
+ * Overview tab the panel 0x71c270 makes the commentary box in its middle (0x71c844, rect 140, y, 750, y + 70 in
+ * 800 x 600) and keeps its widget in node slot 8 (0x71c881); every line goes to the widget of slot 8 (match screen
+ * input 0x71a2d4, show_event_text at 0x71a5c3). The view gives that widget the rect of the grey bar (the venue
+ * label, the wide widget at the bottom) and hides the venue label under the pitch. Only rects of the shown
+ * screen change: the game's data and the line texts stay as they are. A joiner's screen gets the same move after
+ * each packet of the host (pitch2d_after_packet). */
+#define WIDGETS_AT 0xba95eu
+#define WIDGET_BYTES 0x18cu
+#define WIDGET_COUNT 0x12e9a0u
+#define DISPLAYS 0xb74c4cu
+#define PLAYER_SLOT 0xb77c7au
+#define NODE_SLOT 0x7ff010u
+
+static void view_box(int *x, int *y, int *w, int *h);
+
+static int relocate(uint32_t d, int comm)
+{
+    if (!d) return 0;
+    int n = (int16_t)rd16(g_mem, d + WIDGET_COUNT);
+    if (comm < 0 || comm >= n) return 0;
+    int sw = (int)rt_screen_w, sh = (int)rt_screen_h, bar = -1;
+    if ((int)rd32(g_mem, d + WIDGETS_AT + (uint32_t)comm * WIDGET_BYTES + 0x14) > sh * 88 / 100) return 1;   /* moved */
+    for (int i = 0; i < n; i++) {
+        uint32_t w = d + WIDGETS_AT + (uint32_t)i * WIDGET_BYTES;
+        int x1 = (int)rd32(g_mem, w + 0x10), y1 = (int)rd32(g_mem, w + 0x14), x2 = (int)rd32(g_mem, w + 0x18);
+        if (i != comm && y1 > sh * 88 / 100 && x2 - x1 > sw / 2) { bar = i; break; }
+    }
+    if (bar < 0) return 0;
+    uint32_t wc = d + WIDGETS_AT + (uint32_t)comm * WIDGET_BYTES, wb = d + WIDGETS_AT + (uint32_t)bar * WIDGET_BYTES;
+    for (uint32_t k = 0; k < 16; k += 4) wr32(g_mem, wc + 0x10 + k, rd32(g_mem, wb + 0x10 + k));
+    int bx, by, bw, bh;
+    view_box(&bx, &by, &bw, &bh);              /* the venue label: a dot under the middle of the pitch */
+    wr32(g_mem, wb + 0x10, (uint32_t)(bx + bw / 2));
+    wr32(g_mem, wb + 0x14, (uint32_t)(by + bh / 2));
+    wr32(g_mem, wb + 0x18, (uint32_t)(bx + bw / 2 + 1));
+    wr32(g_mem, wb + 0x1c, (uint32_t)(by + bh / 2 + 1));
+    return 1;
+}
+
+RT_WRAP(00718e90, match_build)
+{
+    builds++;
+    o_00718e90();
+    if (rt_unwinding || hidden > 0 || !options_bool(OPT_MATCH_2D) || overview_build != builds) return;
+    Cpu saved = cpu;
+    uint32_t a[1] = {8};
+    cpu.ecx = SCREENS;
+    int comm = (int16_t)rt_callback(NODE_SLOT, 1, a);
+    cpu = saved;
+    uint32_t d = rd32(g_mem, DISPLAYS + (uint32_t)(int32_t)(int16_t)rd16(g_mem, PLAYER_SLOT) * 0x300u);
+    relocate(d, comm);
+}
+
+/* A joiner: after each packet of the host, the same move for the commentary widget that the commentary mode
+ * found (pitch2d_ghost.c). Returns 1 when the commentary is in the grey bar. */
+int pitch2d_ghost_line_widget(void);
+extern uint32_t keys_display;
+static int ghost_native;
+void pitch2d_after_packet(void)
+{
+    if (!in_client || hidden > 0) return;
+    int comm = pitch2d_ghost_line_widget();
+    if (comm >= 0) ghost_native = relocate(keys_display, comm);
+}
+int pitch2d_ghost_native(void) { return ghost_native; }
 
 void pitch2d_toggle(void)
 {
@@ -183,7 +250,6 @@ static int engine_ok(void)
 
 
 static int mode;                 /* what the last check found: 0 nothing, 1 the engine, 2 the commentary */
-static int in_client;            /* a joiner's network session runs (wrap of 0x7fdc00 below) */
 static int ghost_forced = -1;    /* RECOMP_PITCH2D_GHOST=1: the commentary mode in a game of one's own, for tests */
 
 uint32_t win_primary_pixels(void);
@@ -280,17 +346,17 @@ static void number(int cx, int cy, int n, uint32_t c)
     }
 }
 
-/* The box of the view: the upper part of the Match Overview panel (1280 x 800: x 177..1248, y 172..540), over
- * the panel's commentary box and its two team colour blocks, so that the screen's own background, the
- * possession bar ("Last 5 Mins"), the referee and the weather stay in view. The commentary moves to the grey
- * bar at the bottom (bar_box). 800 x 600: the same box scaled. */
+/* The box of the view: the pitch alone, in the upper middle of the Match Overview panel (1280 x 800: centre
+ * x 712, y 176..536), with the screen's own background around it. The date, the competition, the scorers, the
+ * possession bar and the referee row stay in view; the commentary box of the panel moves to the grey bar
+ * (relocate). 800 x 600: the same box scaled. */
 static void view_box(int *x, int *y, int *w, int *h)
 {
     int sw = (int)rt_screen_w, sh = (int)rt_screen_h;
-    *x = 177 * sw / 1280;
-    *y = 172 * sh / 800;
-    *w = 1248 * sw / 1280 - *x;
-    *h = 540 * sh / 800 - *y;
+    *y = 176 * sh / 800;
+    *h = 536 * sh / 800 - *y;
+    *w = (*h - 12) * 105 / 68 + 12;
+    *x = 712 * sw / 1280 - *w / 2;
 }
 
 /* The grey bar at the bottom of the match screen (the venue, 1280 x 800: x 161..1263, y 742..786). */
@@ -439,12 +505,9 @@ static void paint(void)
         if (!canvas) return;
     }
     /* A dark panel with the pitch in the middle, 105 x 68, then grass in stripes. */
-    fill(0, 0, bw, bh, argb(238, 8, 14, 10));          /* see-through: the screen's background shows a little */
-    rect_outline(0, 0, bw - 1, bh - 1, argb(255, 70, 80, 70));
-    int ph = bh - 30, pw = ph * 105 / 68;
-    if (pw > bw - 40) { pw = bw - 40; ph = pw * 68 / 105; }
-    int px = (bw - pw) / 2, py = (bh - ph) / 2;
-    fill(px - 6, py - 6, pw + 12, ph + 12, argb(255, 40, 105, 44));
+    int px = 6, py = 6, pw = bw - 12, ph = bh - 12;
+    fill(0, 0, bw, bh, argb(255, 40, 105, 44));         /* the grass round the lines */
+    rect_outline(0, 0, bw - 1, bh - 1, argb(255, 20, 40, 22));
     for (int i = 0; i < 12; i++) {
         int x1 = px + pw * i / 12, x2 = px + pw * (i + 1) / 12;
         fill(x1, py, x2 - x1, ph, (i & 1) ? argb(255, 46, 125, 50) : argb(255, 56, 142, 60));
@@ -534,7 +597,7 @@ void pitch2d_draw(SDL_Renderer *renderer)
     view_box(&x, &y, &w, &h);
     SDL_Rect dst = {x, y, w, h};
     SDL_RenderCopy(renderer, canvas_tex, NULL, &dst);
-    if (!line_now[0]) return;
+    if (!line_now[0] || mode != 2 || ghost_native) return;
     paint_bar();
     if (!bar) return;
     if (bar_owner != renderer || !bar_tex) {
@@ -558,7 +621,7 @@ void pitch2d_draw_surface(SDL_Surface *s)
     view_box(&x, &y, &w, &h);
     SDL_Rect dst = {x, y, w, h};
     SDL_BlitSurface(canvas, NULL, s, &dst);
-    if (line_now[0]) {
+    if (line_now[0] && mode == 2 && !ghost_native) {
         paint_bar();
         bar_box(&x, &y, &w, &h);
         SDL_Rect bdst = {x, y, w, h};

@@ -379,6 +379,7 @@ static int is_percent(const char *t)
  * The commentary widget is found by its text: a widget whose text changes to an event text. Its place on
  * the screen does not matter, so a host in classic or widescreen mode, or with a mod's layout, works. */
 void pitch2d_set_line(const char *text, int side);
+static int ghost_line_widget = -1;
 
 int pitch2d_ghost_tick(void)
 {
@@ -417,6 +418,7 @@ int pitch2d_ghost_tick(void)
             fprintf(stderr, "recomp: pitch2d ghost widget %d [%s] kind %d p1 [%s] team [%s]\n", i, t, kind, c.p1, c.team);
         if (kind == K_NONE && i != line_widget) continue;
         line_widget = i;
+        ghost_line_widget = i;
         last_event = SDL_GetTicks64();
         if (!g.on) { memset(g.known, 0, sizeof g.known); g.known_count = 0; }
         g.on = 1;
@@ -430,6 +432,8 @@ int pitch2d_ghost_tick(void)
     g.overview = percents >= 2;
     return g.on;
 }
+
+int pitch2d_ghost_line_widget(void) { return g.on ? ghost_line_widget : -1; }
 
 int pitch2d_ghost_visible(void) { return g.on && g.overview; }
 

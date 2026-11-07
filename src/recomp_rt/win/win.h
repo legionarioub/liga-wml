@@ -243,6 +243,7 @@ int pitch2d_active(void);                          /* the 2D view shows now */
 int pitch2d_on_match(void);                        /* a match screen with a live engine is on top */
 void pitch2d_toggle(void);
 void pitch2d_client(int on);
+void pitch2d_after_packet(void);
 void pitch2d_set_line(const char *text, int side);
 void pitch2d_test_tick(void);
 void pitch2d_draw(struct SDL_Renderer *renderer);
