@@ -300,6 +300,7 @@ RT_WRAP(00899ea0, tactics_build)
     int area = cols.area;
     columns_off();
     if (!rt_unwinding && area >= 0) tactics_add_labels(area, !condition_view);
+    if (!rt_unwinding) { void tactic_optimiser_build(void); tactic_optimiser_build(); }
 }
 
 /* --- The Player Ratings view. --- */

@@ -84,6 +84,28 @@ static int on_tactics(uint32_t *obj)
     return *obj != 0;
 }
 
+/* The players of the slots on the shown tactics screen: the list's number boxes (id 0x19, data = row = slot
+ * outside a match) and name widgets (id 0x7d7, data = the staff record) on the same line. */
+static void read_slot_staff(uint32_t out[11])
+{
+    memset(out, 0, 11 * sizeof *out);
+    uint32_t d = keys_display;
+    int n = d ? (int16_t)rd16(g_mem, d + W_COUNT) : 0;
+    for (int i = 0; i < n && i < 1200; i++) {
+        uint32_t w = d + W_FIRST + (uint32_t)i * W_SIZE;
+        if ((rd32(g_mem, w + 0x08) & 0xffff) != 0x19) continue;
+        int row = (int)rd32(g_mem, w + 0x48), y = (int)rd32(g_mem, w + 0x14);
+        if (row < 0 || row > 10) continue;
+        for (int j = i + 1; j < n && j < i + 8; j++) {
+            uint32_t v = d + W_FIRST + (uint32_t)j * W_SIZE;
+            if ((rd32(g_mem, v + 0x08) & 0xffff) == 0x7d7 && abs((int)rd32(g_mem, v + 0x14) - y) <= 3) {
+                out[row] = rd32(g_mem, v + 0x48);
+                break;
+            }
+        }
+    }
+}
+
 static void compute(uint32_t obj)
 {
     memset(slots, 0, sizeof slots);
@@ -109,29 +131,10 @@ static void compute(uint32_t obj)
             uint16_t c = k ? sec[s] : pos[s];
             if ((c & 0x78) && (c & 0x880)) wide_any = 1;
         }
-    /* the players of the slots: the stored first team */
-    uint32_t teams = rd32(g_mem, TEAMS);
-    uint32_t base = teams && rd32(g_mem, obj + 8) == 0 ? rd32(g_mem, teams + 0x601) : 0;
-    uint32_t team = base ? base + rd32(g_mem, club) * 0x91u : 0;
     uint32_t d = keys_display;     /* the Display of the last input poll: the shown screen */
     int n = d ? (int16_t)rd16(g_mem, d + W_COUNT) : 0;
-    /* The list: number boxes (id 0x19, data = row = slot outside a match) and name widgets (id 0x7d7, data =
-     * the staff record) on the same line. */
-    uint32_t slot_staff[11] = {0};
-    for (int i = 0; i < n && i < 1200; i++) {
-        uint32_t w = d + W_FIRST + (uint32_t)i * W_SIZE;
-        if ((rd32(g_mem, w + 0x08) & 0xffff) != 0x19) continue;
-        int row = (int)rd32(g_mem, w + 0x48), y = (int)rd32(g_mem, w + 0x14);
-        if (row < 0 || row > 10) continue;
-        for (int j = i + 1; j < n && j < i + 8; j++) {
-            uint32_t v = d + W_FIRST + (uint32_t)j * W_SIZE;
-            if ((rd32(g_mem, v + 0x08) & 0xffff) == 0x7d7 && abs((int)rd32(g_mem, v + 0x14) - y) <= 3) {
-                slot_staff[row] = rd32(g_mem, v + 0x48);
-                break;
-            }
-        }
-    }
-    (void)team;
+    uint32_t slot_staff[11];
+    read_slot_staff(slot_staff);
     for (int i = 0; i < n && i < 1200; i++) {
         uint32_t w = d + W_FIRST + (uint32_t)i * W_SIZE;
         if ((rd32(g_mem, w + 0x08) & 0xffff) != 0x1d) continue;
@@ -158,13 +161,14 @@ static void compute(uint32_t obj)
         char line[200];
         snprintf(line, sizeof line, "%s\n", name[0] ? name : "Sem jogador");
         append(t, sizeof sl->text, line);
-        snprintf(line, sizeof line, "Posi\xe7\xe3o: %s", engine_position_name(pos[s]));
-        append(t, sizeof sl->text, line);
-        if (sec[s] && sec[s] != pos[s]) {
-            snprintf(line, sizeof line, " / outra fase: %s", engine_position_name(sec[s]));
+        {   /* the two phases: the game gives the less advanced code to Without Ball (0x5b2ba0) */
+            uint16_t a = pos[s], b = sec[s] ? sec[s] : pos[s];
+            uint16_t without = line_index(a) <= line_index(b) ? a : b, with = without == a ? b : a;
+            snprintf(line, sizeof line, "Sem bola: %s\n", engine_position_name(without));
+            append(t, sizeof sl->text, line);
+            snprintf(line, sizeof line, "Com bola: %s\n", engine_position_name(with));
             append(t, sizeof sl->text, line);
         }
-        append(t, sizeof sl->text, "\n");
         int problems = 0;
         if (pd) {
             int free_role = (rd32(g_mem, block + 0x188bu + 8u * (uint32_t)s) & 0x200000u) != 0;
@@ -314,4 +318,160 @@ void tactic_assistant_draw_surface(SDL_Surface *s)
         for (int k = 0; k < 11; k++)
             if (slots[k].on) fprintf(stderr, "recomp: tactic slot %d at %d %d r %d perfect %d: %s\n", k, slots[k].x,
                                      slots[k].y, slots[k].r, slots[k].perfect, slots[k].text);
+}
+
+/* ---- "Otimizar Tática": the working block rewritten for the engine (docs/research/2026-11-07-tactic-optimiser-hooks.md)
+ *
+ * For each slot, in slot order (the order of the clash check), the code pair (without ball, with ball) near
+ * the slot's own that gives its player the best engine fit, with no clash; then at least one wide DM..F when
+ * none is wide and a player can take a wide place without a big penalty; then free role Yes for a central
+ * AM whose free role rating beats his F rating (the engine then uses it in place of F, 0x6ef000).
+ * Writes go through the game's own setters on the working block B = T + 0xe44: 0x5b2ba0 (slot, code,
+ * secondary only), thiscall, ret 0xc, which also places the slot's 24 coordinates at the code's standard
+ * spots; 0x5b5290 (slot, lo, hi) for an instruction. Before them the undo copy (T + 0x4a63, 0x3c1f bytes,
+ * T + 0xc4de = 1), after them the "changed" flag T + 0x4a5f = 1, as a drag does. The screen then rebuilds. */
+#define OPT_BUTTON_ID 0x61
+
+static const uint16_t line_bits[6] = {0x2, 0x4, 0x8, 0x10, 0x20, 0x40};
+static const uint16_t side_bits[5] = {0x80, 0x100, 0x200, 0x400, 0x800};
+
+static int line_of(uint16_t c) { for (int i = 0; i < 6; i++) if (c & line_bits[i]) return i; return -1; }
+static int side_of(uint16_t c) { for (int i = 0; i < 5; i++) if (c & side_bits[i]) return i; return 2; }
+static uint16_t make_code(int line, int side)
+{
+    if (line < 0 || line > 5 || side < 0 || side > 4) return 0;
+    if (line == 0 && side != 2) return 0;                /* the sweeper plays in the centre */
+    return (uint16_t)(line_bits[line] | side_bits[side]);
+}
+
+static uint32_t call_this_n(uint32_t fn, uint32_t self, int n, const uint32_t *args)
+{
+    Cpu saved = cpu;
+    cpu.ecx = self;
+    uint32_t r = rt_callback(fn, n, args);
+    cpu = saved;
+    return r;
+}
+
+static int optimise(uint32_t obj, char *report, size_t size)
+{
+    report[0] = 0;
+    if (rd32(g_mem, obj + 0xe40u)) { snprintf(report, size, "t\xe1tica bloqueada"); return 0; }
+    uint32_t block = obj + 0xe44u;
+    uint32_t staff[11];
+    read_slot_staff(staff);
+    uint16_t pos[11], sec[11], npos[11], nsec[11];
+    int fr[11], nfr[11];
+    for (int s = 0; s < 11; s++) {
+        pos[s] = npos[s] = rd16(g_mem, block + 0x12du + 2u * (uint32_t)s);
+        sec[s] = rd16(g_mem, block + 0x14eu + 2u * (uint32_t)s);
+        if (!sec[s]) sec[s] = pos[s];
+        nsec[s] = sec[s];
+        fr[s] = nfr[s] = (rd32(g_mem, block + 0x188bu + 8u * (uint32_t)s) & 0x200000u) != 0;
+    }
+    uint32_t mask = 0;
+    for (int s = 0; s < 11; s++) {
+        uint32_t pd = staff[s] ? rd32(g_mem, staff[s] + 0x61) : 0;
+        if (!pd || (pos[s] & 1)) { mask += shape_bit(npos[s]); continue; }
+        int l0 = line_of(pos[s]), k0 = side_of(pos[s]), run = line_of(sec[s]) - l0;
+        int best = -1000000;
+        for (int dl = -1; dl <= 1; dl++)
+            for (int k = 0; k < 5; k++) {
+                uint16_t c = make_code(l0 + dl, k);
+                if (!c || (line_of(c) == 0 && l0 != 0)) continue;
+                for (int keep_run = 0; keep_run < 2; keep_run++) {
+                    uint16_t q = keep_run ? make_code(line_of(c) + run, k) : c;
+                    if (!q || (keep_run && !run)) continue;
+                    for (int f = 0; f < 2; f++) {
+                        if (f && !((c & 0x20) && !(c & 0x880))) continue;     /* free role: central AM only */
+                        int fit = engine_fit(pd, c, q, f, NULL, 0);
+                        int score = fit * 100 - (dl < 0 ? -dl : dl) * 30 - (k > k0 ? k - k0 : k0 - k) * 10
+                                  + (keep_run ? 6 : 0) + (c == pos[s] && q == sec[s] ? 3 : 0);
+                        if (mask & shape_bit(c)) score -= 100000;
+                        if (((c | q) & 4) && q != c) score -= 40;               /* a defender changing line */
+                        if (score > best) { best = score; npos[s] = c; nsec[s] = q; nfr[s] = f; }
+                    }
+                }
+            }
+        mask += shape_bit(npos[s]);
+    }
+    /* a wide DM..F when there is none */
+    int wide_any = 0;
+    for (int s = 0; s < 11; s++)
+        if (((npos[s] | nsec[s]) & 0x78) && ((npos[s] & 0x880) || (nsec[s] & 0x880))) wide_any = 1;
+    if (!wide_any) {
+        int bs = -1, bf = -1000;
+        uint16_t bc = 0;
+        for (int s = 0; s < 11; s++) {
+            uint32_t pd = staff[s] ? rd32(g_mem, staff[s] + 0x61) : 0;
+            if (!pd || !(npos[s] & 0x78)) continue;
+            for (int k = 0; k < 5; k += 4) {
+                uint16_t c = make_code(line_of(npos[s]), k);
+                uint32_t m = 0;
+                for (int t2 = 0; t2 < 11; t2++) if (t2 != s) m += shape_bit(npos[t2]);
+                if (!c || (m & shape_bit(c))) continue;
+                int f = engine_fit(pd, c, c, 0, NULL, 0);
+                if (f > bf) { bf = f; bs = s; bc = c; }
+            }
+        }
+        if (bs >= 0 && bf >= -4) { npos[bs] = nsec[bs] = bc; nfr[bs] = 0; }
+    }
+    /* apply */
+    int changed = 0;
+    for (int s = 0; s < 11; s++) changed += npos[s] != pos[s] || nsec[s] != sec[s] || nfr[s] != fr[s];
+    if (!changed) { snprintf(report, size, "nada a mudar"); return 0; }
+    memmove(g_mem + obj + 0x4a63u, g_mem + obj + 0xe44u, 0x3c1fu);
+    wr32(g_mem, obj + 0xc4deu, 1);
+    for (int s = 0; s < 11; s++) {
+        if (npos[s] != pos[s] || nsec[s] != sec[s]) {
+            uint32_t a[3] = {(uint32_t)s, npos[s], 0};
+            call_this_n(0x5b2ba0u, block, 3, a);
+            if (nsec[s] != npos[s]) {
+                uint32_t b[3] = {(uint32_t)s, nsec[s], 1};
+                call_this_n(0x5b2ba0u, block, 3, b);
+            }
+        }
+        if (nfr[s] != fr[s]) {
+            uint32_t c[3] = {(uint32_t)s, nfr[s] ? 0x200000u : 0x100000u, 0};
+            call_this_n(0x5b5290u, block, 3, c);
+        }
+    }
+    wr32(g_mem, obj + 0x4a5fu, 1);
+    snprintf(report, size, "%d posi\xe7\xf5""es ajustadas", changed);
+    return 1;
+}
+
+/* After the build (columns.c): the button, in a one-column area left of Last Match (800 x 600 units; the
+ * create wraps scale them). Same style as Last Match (0x89bf81, 0x89bfc2). */
+void tactic_optimiser_build(void)
+{
+    uint32_t obj;
+    if (!active(&obj) || rd32(g_mem, obj + 8)) return;     /* the first team only */
+    uint32_t d = rd32(g_mem, DISPLAYS + (uint32_t)(int32_t)(int16_t)rd16(g_mem, PLAYER_SLOT) * 0x300u);
+    if (!d) return;
+    uint32_t a[11] = {365, 80, 525, 100, 1, 0, 1, 0, 1, 0, 0xffffffffu};
+    int area = (int16_t)call_this_n(0x55fba0u, d, 11, a);
+    if (area < 0) return;
+    static uint32_t text;
+    if (!text) text = rt_alloc_str("Otimizar T\xe1tica");
+    uint32_t b[11] = {(uint32_t)area, 0, 0, 0x30, rd16(g_mem, 0xae317eu), 0xc, 1, rd16(g_mem, 0xae3184u), text,
+                      OPT_BUTTON_ID, 0};
+    call_this_n(0x8040a0u, 0xb74450u, 11, b);
+}
+
+void o_0089f710(void);
+
+/* The tactics input, cdecl (s16 widget): the button's click optimises and rebuilds the screen (-0xb). */
+RT_WRAP(0089f710, tactics_input)
+{
+    int w = (int16_t)rt_arg(0);
+    uint32_t obj, d = keys_display;
+    if (w >= 0 && d && (rd16(g_mem, d + 0xba966u + (uint32_t)w * W_SIZE) == OPT_BUTTON_ID) && on_tactics(&obj)) {
+        char report[64];
+        int done = optimise(obj, report, sizeof report);
+        fprintf(stderr, "recomp: tactic optimiser: %s\n", report);
+        rt_ret_cdecl(done ? 0xfffffff5u : 0);
+        return;
+    }
+    o_0089f710();
 }

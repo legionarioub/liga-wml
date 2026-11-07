@@ -394,6 +394,7 @@ static int draw_frame(void)
         names_draw(renderer);
         pitch2d_draw(renderer);
         tactic_assistant_draw(renderer);
+        attr_focus_draw(renderer);
         SDL_SetRenderTarget(renderer, NULL);
         SDL_RenderClear(renderer);
         SDL_RenderCopy(renderer, work, NULL, NULL);
@@ -404,6 +405,7 @@ static int draw_frame(void)
         names_draw(renderer);
         pitch2d_draw(renderer);
         tactic_assistant_draw(renderer);
+        attr_focus_draw(renderer);
     }
     return 1;
 }
@@ -433,6 +435,7 @@ void win_dump_screen(const char *path)
     names_draw_surface(rgb);
     pitch2d_draw_surface(rgb);
     tactic_assistant_draw_surface(rgb);
+    attr_focus_draw_surface(rgb);
     if (!rgb || SDL_SaveBMP(rgb, path)) fprintf(stderr, "recomp: cannot save %s: %s\n", path, SDL_GetError());
     else fprintf(stderr, "recomp: screen saved to %s\n", path);
     SDL_FreeSurface(rgb);

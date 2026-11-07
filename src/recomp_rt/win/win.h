@@ -241,6 +241,8 @@ void names_draw_surface(struct SDL_Surface *s); /* the same line on a screen dum
 int tactic_assistant_active(void);               /* tactic_assistant.c */
 void tactic_assistant_draw(struct SDL_Renderer *renderer);
 void tactic_assistant_draw_surface(struct SDL_Surface *s);
+void attr_focus_draw(struct SDL_Renderer *renderer);      /* attr_focus.c: the profile's positions with no penalty */
+void attr_focus_draw_surface(struct SDL_Surface *s);
 void pitch2d_set_engine(uint32_t engine);          /* pitch2d.c: the engine of the watched match */
 int pitch2d_active(void);                          /* the 2D view shows now */
 int pitch2d_on_match(void);                        /* a match screen with a live engine is on top */
