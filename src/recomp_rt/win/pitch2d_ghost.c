@@ -16,6 +16,9 @@
  * The mode only reads widgets. It never writes game memory and never sends anything to the host. */
 #include "win.h"
 #include "host.h"
+#include "pitch2d_frame.h"
+
+int pitch2d_net_active(void);
 
 #include <ctype.h>
 #include <math.h>
@@ -174,9 +177,12 @@ static int classify(const char *text, Caps *c)
     return K_NONE;
 }
 
-/* ---- the model ---- */
-
-/* Coordinates: x along the pitch 0 (home goal) .. 1 (away goal), y across 0..1. Home attacks to x = 1. */
+/* ---- the model ----
+ *
+ * Coordinates: x along the pitch 0 (home goal) .. 1 (away goal), y across 0..1. Home attacks to x = 1.
+ * Each name that the commentary gives gets a dot of its side for the rest of the match (by the kind of event
+ * it first appears in: a shooter is a forward, a keeper's save the keeper, a clearance a defender), so the
+ * same player is always the same dot, and the player the line names is the one on the ball. */
 static const float shape[11][2] = {
     {0.04f, 0.50f}, {0.20f, 0.15f}, {0.18f, 0.38f}, {0.18f, 0.62f}, {0.20f, 0.85f},
     {0.40f, 0.15f}, {0.38f, 0.40f}, {0.38f, 0.60f}, {0.40f, 0.85f}, {0.58f, 0.40f}, {0.58f, 0.62f},
@@ -185,14 +191,11 @@ static const float shape[11][2] = {
 static struct {
     int on;                       /* a match screen with commentary is shown */
     int overview;                 /* and its Match Overview panel */
-    char line[256];               /* the last commentary line */
     char team[2][64];
     int side;                     /* the side on the ball */
-    float bx, by;                 /* the ball's target */
-    int holder;                   /* the player on the ball, -1 none */
-    int restart;                  /* 1: a set piece, players hold their places */
-    uint64_t last_line;
-    struct { char name[48]; int side; } known[64];
+    float bx, by;                 /* the ball */
+    int holder;                   /* the slot on the ball, -1 none */
+    struct { char name[48]; int side, slot; } known[64];
     int known_count;
     unsigned rnd;
 } g = {.side = 0, .bx = 0.5f, .by = 0.5f, .holder = -1, .rnd = 12345};
@@ -203,21 +206,18 @@ static float frand(void)
     return (float)((g.rnd >> 8) & 0xffff) / 65535.0f;
 }
 
-static int name_side(const char *name)
+static int find_known(const char *name)
 {
+    if (!*name) return -1;
     for (int i = 0; i < g.known_count; i++)
-        if (!strcmp(g.known[i].name, name)) return g.known[i].side;
+        if (!strcmp(g.known[i].name, name)) return i;
     return -1;
 }
 
-static void learn(const char *name, int side)
+static int name_side(const char *name)
 {
-    if (!*name || side < 0) return;
-    for (int i = 0; i < g.known_count; i++)
-        if (!strcmp(g.known[i].name, name)) { g.known[i].side = side; return; }
-    int i = g.known_count < 64 ? g.known_count++ : (int)(g.rnd % 64);
-    snprintf(g.known[i].name, sizeof g.known[i].name, "%s", name);
-    g.known[i].side = side;
+    int k = find_known(name);
+    return k < 0 ? -1 : g.known[k].side;
 }
 
 static int team_side(const char *team)
@@ -228,97 +228,9 @@ static int team_side(const char *team)
     return -1;
 }
 
-/* Forward for the side on the ball: +1 for home, -1 for away. */
 static float fwd(int side) { return side == 0 ? 1.0f : -1.0f; }
 static float clampf(float v, float a, float b) { return v < a ? a : v > b ? b : v; }
-
-static void place_ball(float x, float y) { g.bx = clampf(x, 0.0f, 1.0f); g.by = clampf(y, 0.0f, 1.0f); }
-
-/* The player of side s nearest to the ball in the model's shape. */
-static int nearest(int s);
-
-static void event(int kind, Caps *c)
-{
-    int s = g.side;
-    int ts = team_side(c->team), ps = name_side(c->p1);
-    float f;
-    g.restart = 0;
-    switch (kind) {
-    case K_KICK_OFF:
-        if (ts >= 0) s = ts;
-        place_ball(0.5f, 0.5f); g.restart = 1; break;
-    case K_WHISTLE:
-        place_ball(0.5f, 0.5f); g.holder = -1; g.restart = 1; return;
-    case K_PLAY: case K_RUN:
-        if (ps >= 0) s = ps;
-        f = kind == K_RUN ? 0.06f + 0.08f * frand() : -0.02f + 0.10f * frand();
-        place_ball(g.bx + fwd(s) * f, g.by + (frand() - 0.5f) * 0.35f); break;
-    case K_ADVANCE: case K_THROUGH:
-        if (ps >= 0) s = ps;
-        place_ball(g.bx + fwd(s) * (0.12f + 0.12f * frand()), 0.3f + 0.4f * frand()); break;
-    case K_LONG:
-        if (ps >= 0) s = ps;
-        place_ball(g.bx + fwd(s) * (0.2f + 0.15f * frand()), frand()); break;
-    case K_WIDE:
-        if (ps >= 0) s = ps;
-        place_ball(g.bx + fwd(s) * 0.1f, g.by < 0.5f ? 0.06f : 0.94f); break;
-    case K_BACK:
-        if (ps >= 0) s = ps;
-        place_ball(g.bx - fwd(s) * 0.1f, g.by); break;
-    case K_CROSS:
-        if (ps >= 0) s = ps;
-        place_ball(s == 0 ? 0.9f : 0.1f, 0.4f + 0.2f * frand()); break;
-    case K_WIN_BALL: case K_CLEAR:
-        if (ps >= 0) s = ps; else s = !g.side;
-        if (kind == K_CLEAR) place_ball(g.bx + fwd(s) * (0.2f + 0.2f * frand()), frand());
-        break;
-    case K_LOOSE: g.holder = -1; return;
-    case K_SHOT: case K_SHOT_FAR:
-        if (ps >= 0) s = ps;
-        if (kind == K_SHOT && fabsf(g.bx - (s == 0 ? 1.0f : 0.0f)) > 0.2f)
-            place_ball(s == 0 ? 0.85f : 0.15f, 0.35f + 0.3f * frand());
-        else if (kind == K_SHOT_FAR) place_ball(s == 0 ? 0.72f : 0.28f, 0.3f + 0.4f * frand());
-        learn(c->p1, s);
-        g.side = s;
-        g.holder = -1;
-        place_ball(s == 0 ? 0.99f : 0.01f, 0.45f + 0.1f * frand());       /* the ball flies at goal */
-        return;
-    case K_MISS: case K_GOAL_KICK:
-        s = (ts >= 0 && kind == K_GOAL_KICK) ? ts : !g.side;
-        place_ball(s == 0 ? 0.05f : 0.95f, 0.5f); g.restart = 1; break;
-    case K_POST: place_ball(g.side == 0 ? 0.97f : 0.03f, frand() < 0.5f ? 0.44f : 0.56f); g.holder = -1; return;
-    case K_SAVE: case K_KEEPER_BALL:
-        s = !g.side; place_ball(s == 0 ? 0.04f : 0.96f, 0.5f); break;
-    case K_BLOCK: s = !g.side; place_ball(g.bx - fwd(g.side) * 0.05f, g.by); break;
-    case K_GOAL:
-        if (ts >= 0) s = ts; else if (ps >= 0) s = ps;
-        learn(c->p1, s);
-        g.side = !s; g.holder = -1; g.restart = 1;
-        place_ball(s == 0 ? 1.0f : 0.0f, 0.5f);
-        return;
-    case K_PENALTY:
-        if (ts >= 0) s = ts;
-        place_ball(s == 0 ? 0.89f : 0.11f, 0.5f); g.restart = 1; break;
-    case K_CORNER:
-        if (ts >= 0) s = ts; else if (ps >= 0) s = ps;
-        place_ball(s == 0 ? 1.0f : 0.0f, g.by < 0.5f ? 0.0f : 1.0f); g.restart = 1; break;
-    case K_THROW:
-        if (ts >= 0) s = ts; else if (ps >= 0) s = ps;
-        place_ball(g.bx, g.by < 0.5f ? 0.0f : 1.0f); g.restart = 1; break;
-    case K_FREE_KICK: case K_OFFSIDE:
-        if (ts >= 0) s = ts; else if (kind == K_OFFSIDE) s = !g.side;
-        g.restart = 1; break;
-    case K_FOUL:
-        if (ps >= 0) s = !ps; else s = !g.side;     /* the fouled side gets the ball */
-        g.restart = 1; break;
-    case K_CARD: return;
-    default: return;
-    }
-    g.side = s;
-    learn(c->p1, s);
-    if (*c->p2 && (kind == K_PLAY || kind == K_LONG || kind == K_THROUGH || kind == K_CROSS)) learn(c->p2, s);
-    g.holder = nearest(s);
-}
+static void place_ball(float x, float y) { g.bx = clampf(x, 0.02f, 0.98f); g.by = clampf(y, 0.03f, 0.97f); }
 
 /* ---- positions ---- */
 
@@ -326,16 +238,19 @@ static float ux[2][11], uy[2][11];      /* the model's places, 0..1 */
 
 static void layout(void)
 {
-    /* Each side shifts with the ball: up the pitch when it has the ball, back and narrow when not. */
+    /* Each side shifts with the ball: up the pitch when it has the ball, back and narrow when not; the
+     * players near the ball close in on it. */
     for (int s = 0; s < 2; s++) {
         int attack = s == g.side;
+        float bx = s == 0 ? g.bx : 1.0f - g.bx, by = s == 0 ? g.by : 1.0f - g.by;  /* in the side's own view */
         for (int i = 0; i < 11; i++) {
             float x = shape[i][0], y = shape[i][1];
-            float bx = s == 0 ? g.bx : 1.0f - g.bx, by = s == 0 ? g.by : 1.0f - g.by;  /* in the side's own view */
             if (i > 0) {
-                x += (bx - 0.45f) * (attack ? 0.55f : 0.45f) + (attack ? 0.06f : -0.04f);
-                y += (by - 0.5f) * 0.35f;
-                y = 0.5f + (y - 0.5f) * (attack ? 1.05f : 0.85f);
+                x += (bx - 0.45f) * (attack ? 0.60f : 0.50f) + (attack ? 0.05f : -0.03f);
+                y += (by - 0.5f) * 0.30f;
+                y = 0.5f + (y - 0.5f) * (attack ? 1.05f : 0.80f);
+                float dx = bx - x, dy = by - y, d = sqrtf(dx * dx + dy * dy);
+                if (d < 0.22f) { x += dx * 0.35f; y += dy * 0.35f; }
             } else {
                 x += (bx - 0.5f) * 0.08f;
                 y += (by - 0.5f) * 0.25f;
@@ -348,20 +263,203 @@ static void layout(void)
     if (g.holder >= 0) { ux[g.side][g.holder] = g.bx; uy[g.side][g.holder] = g.by; }
 }
 
-static int nearest(int s)
+static int slot_taken(int side, int slot)
 {
-    int best = -1;
-    float bd = 9;
+    for (int i = 0; i < g.known_count; i++)
+        if (g.known[i].side == side && g.known[i].slot == slot) return 1;
+    return 0;
+}
+
+/* The slot of a named player of a side: the one he already has, else a free slot that fits the event. */
+static int slot_for(const char *name, int side, int kind)
+{
+    if (side < 0) return -1;
+    int k = find_known(name);
+    if (k >= 0 && g.known[k].side == side) return g.known[k].slot;
+    static const int keeper[] = {0}, attackers[] = {10, 9, 8, 5, 7, 6}, wide[] = {5, 8, 1, 4, 9, 10},
+                     defenders[] = {2, 3, 1, 4, 6, 7}, middle[] = {6, 7, 5, 8, 9, 10};
+    const int *pref = middle;
+    int n = 6;
+    switch (kind) {
+    case K_SAVE: case K_KEEPER_BALL: case K_GOAL_KICK: pref = keeper; n = 1; break;
+    case K_SHOT: case K_SHOT_FAR: case K_GOAL: case K_MISS: case K_POST: case K_THROUGH: case K_OFFSIDE:
+    case K_PENALTY: pref = attackers; break;
+    case K_CROSS: case K_WIDE: case K_CORNER: case K_THROW: pref = wide; break;
+    case K_CLEAR: case K_BLOCK: case K_WIN_BALL: case K_FOUL: pref = defenders; break;
+    default: break;
+    }
+    int slot = -1;
+    for (int i = 0; i < n && slot < 0; i++)
+        if (!slot_taken(side, pref[i])) slot = pref[i];
+    if (slot < 0) {   /* no fitting free slot: the free outfield slot nearest the ball, else the nearest */
+        layout();
+        float bd = 9;
+        for (int pass = 0; pass < 2 && slot < 0; pass++)
+            for (int i = 1; i < 11; i++) {
+                if (!pass && slot_taken(side, i)) continue;
+                float d = (ux[side][i] - g.bx) * (ux[side][i] - g.bx) + (uy[side][i] - g.by) * (uy[side][i] - g.by);
+                if (d < bd) { bd = d; slot = i; }
+            }
+    }
+    if (!*name || slot < 0) return slot;
+    if (k < 0) k = g.known_count < 64 ? g.known_count++ : (int)(g.rnd % 64);
+    snprintf(g.known[k].name, sizeof g.known[k].name, "%s", name);
+    g.known[k].side = side;
+    g.known[k].slot = slot;
+    return slot;
+}
+
+static void push(int ev, int ev_side)
+{
+    if (pitch2d_net_active()) return;           /* a Bosman host sends the real frames */
     layout();
-    for (int i = 1; i < 11; i++) {
-        float d = (ux[s][i] - g.bx) * (ux[s][i] - g.bx) + (uy[s][i] - g.by) * (uy[s][i] - g.by);
-        if (d < bd) { bd = d; best = i; }
+    P2Frame f;
+    memset(&f, 0, sizeof f);
+    for (int s = 0; s < 2; s++)
+        for (int i = 0; i < 11; i++) {
+            f.on[s][i] = 1;
+            f.row[s][i] = ux[s][i] * 12.0f - 0.5f;
+            f.col[s][i] = uy[s][i] * 9.0f - 0.5f;
+        }
+    for (int k = 0; k < g.known_count; k++) {
+        const char *n = g.known[k].name, *sp = strrchr(n, ' ');
+        snprintf(f.name[g.known[k].side][g.known[k].slot], 16, "%s", sp && sp[1] ? sp + 1 : n);
     }
-    if (g.bx < 0.08f || g.bx > 0.92f) {
-        float gx = ux[s][0];
-        if ((gx < 0.5f) == (g.bx < 0.5f) && fabsf(g.by - 0.5f) < 0.2f) best = 0;
+    f.hs = (signed char)(g.holder >= 0 ? g.side : -1);
+    f.hi = (signed char)g.holder;
+    f.brow = g.bx * 12.0f - 0.5f;
+    f.bcol = g.by * 9.0f - 0.5f;
+    f.ev = (unsigned char)ev;
+    f.ev_side = (unsigned char)ev_side;
+    pitch2d_push_now(&f);
+}
+
+/* The holder of side s with name n (or the side's player nearest the ball when the line names no one). */
+static void give(int s, const char *n, int kind)
+{
+    g.side = s;
+    g.holder = slot_for(n, s, kind);
+}
+
+static void event(int kind, Caps *c)
+{
+    int s = g.side;
+    int ts = team_side(c->team), ps = name_side(c->p1);
+    /* The side of the named player: known, else the team in the line, else as the event says. */
+    int named = ps >= 0 ? ps : ts;
+    /* First the named player on the ball where it is now: the line starts with him. */
+    switch (kind) {
+    case K_PLAY: case K_RUN: case K_ADVANCE: case K_THROUGH: case K_LONG: case K_WIDE: case K_BACK:
+    case K_CROSS: case K_SHOT: case K_SHOT_FAR:
+        if (named < 0) named = g.side;
+        if (named != g.side || g.holder < 0 || slot_for(c->p1, named, kind) != g.holder) {
+            give(named, c->p1, kind);
+            push(P2_EV_NONE, 0);
+        }
+        s = named;
+        break;
+    default: break;
     }
-    return best;
+    float ahead = s == 0 ? g.bx : 1.0f - g.bx;          /* how far up the pitch, for side s */
+    switch (kind) {
+    case K_KICK_OFF:
+        if (ts >= 0) s = ts;
+        place_ball(0.5f, 0.5f); give(s, c->p1, kind); push(P2_EV_RESTART, s); return;
+    case K_WHISTLE:
+        place_ball(0.5f, 0.5f); g.holder = -1; push(P2_EV_RESTART, s); return;
+    case K_PLAY:
+        /* a pass: to the second name, else to a team-mate a little ahead */
+        place_ball(g.bx + fwd(s) * (-0.03f + 0.13f * frand()), clampf(g.by + (frand() - 0.5f) * 0.45f, 0.08f, 0.92f));
+        give(s, c->p2, kind);
+        push(P2_EV_NONE, s);
+        return;
+    case K_RUN:
+        place_ball(g.bx + fwd(s) * (ahead < 0.4f ? 0.16f : 0.09f + 0.06f * frand()), g.by + (frand() - 0.5f) * 0.15f);
+        push(P2_EV_NONE, s); return;
+    case K_ADVANCE:
+        place_ball(g.bx + fwd(s) * (0.12f + 0.10f * frand()), 0.3f + 0.4f * frand()); push(P2_EV_NONE, s); return;
+    case K_THROUGH: case K_LONG:
+        place_ball(g.bx + fwd(s) * (kind == K_LONG ? 0.25f + 0.12f * frand() : 0.15f + 0.1f * frand()),
+                   kind == K_LONG ? 0.15f + 0.7f * frand() : 0.35f + 0.3f * frand());
+        give(s, c->p2, kind); push(P2_EV_NONE, s); return;
+    case K_WIDE:
+        place_ball(g.bx + fwd(s) * 0.1f, g.by < 0.5f ? 0.05f : 0.95f); push(P2_EV_NONE, s); return;
+    case K_BACK:
+        place_ball(g.bx - fwd(s) * 0.12f, g.by); give(s, c->p2, kind); push(P2_EV_NONE, s); return;
+    case K_CROSS:
+        place_ball(s == 0 ? 0.90f : 0.10f, 0.4f + 0.2f * frand());
+        give(s, c->p2, K_SHOT); push(P2_EV_NONE, s); return;
+    case K_WIN_BALL: case K_CLEAR: case K_BLOCK: {
+        int w = named >= 0 && named != g.side ? named : !g.side;
+        if (kind == K_WIN_BALL && named >= 0) w = named;
+        give(w, c->p1, kind);
+        push(P2_EV_NONE, w);
+        if (kind == K_CLEAR) {
+            place_ball(g.bx + fwd(w) * (0.22f + 0.2f * frand()), frand());
+            g.holder = -1;
+            push(P2_EV_NONE, w);
+        }
+        return;
+    }
+    case K_LOOSE: g.holder = -1; push(P2_EV_NONE, s); return;
+    case K_SHOT: case K_SHOT_FAR:
+        /* the shooter in range, then the ball at the goal */
+        if (kind == K_SHOT && ahead < 0.78f) place_ball(s == 0 ? 0.84f : 0.16f, 0.35f + 0.3f * frand());
+        if (kind == K_SHOT_FAR && ahead < 0.6f) place_ball(s == 0 ? 0.70f : 0.30f, 0.3f + 0.4f * frand());
+        push(P2_EV_NONE, s);
+        g.holder = -1;
+        place_ball(s == 0 ? 0.99f : 0.01f, 0.44f + 0.12f * frand());
+        push(P2_EV_SHOT, s);
+        return;
+    case K_MISS: case K_GOAL_KICK: {
+        int k = (ts >= 0 && kind == K_GOAL_KICK) ? ts : !g.side;
+        if (kind == K_MISS) { g.holder = -1; place_ball(g.side == 0 ? 0.99f : 0.01f, frand() < 0.5f ? 0.35f : 0.65f); push(P2_EV_MISS, g.side); }
+        place_ball(k == 0 ? 0.06f : 0.94f, 0.5f);
+        give(k, "", K_GOAL_KICK);
+        push(P2_EV_RESTART, k);
+        return;
+    }
+    case K_POST:
+        g.holder = -1; place_ball(g.side == 0 ? 0.97f : 0.03f, frand() < 0.5f ? 0.44f : 0.56f); push(P2_EV_MISS, g.side); return;
+    case K_SAVE: case K_KEEPER_BALL: {
+        int k = named >= 0 && named != g.side ? named : !g.side;
+        place_ball(k == 0 ? 0.04f : 0.96f, 0.5f);
+        g.side = k; g.holder = 0;
+        if (*c->p1 && find_known(c->p1) < 0 && g.known_count < 64) {
+            int i = g.known_count++;
+            snprintf(g.known[i].name, sizeof g.known[i].name, "%s", c->p1);
+            g.known[i].side = k; g.known[i].slot = 0;
+        }
+        push(P2_EV_SAVE, k);
+        return;
+    }
+    case K_GOAL: {
+        int sc = ts >= 0 ? ts : ps >= 0 ? ps : g.side;
+        if (*c->p1) slot_for(c->p1, sc, K_GOAL);
+        g.side = sc; g.holder = -1;
+        place_ball(sc == 0 ? 1.0f : 0.0f, 0.5f);
+        push(P2_EV_GOAL, sc);
+        pitch2d_event(P2_EV_GOAL, sc);
+        return;
+    }
+    case K_PENALTY:
+        if (ts >= 0) s = ts;
+        place_ball(s == 0 ? 0.89f : 0.11f, 0.5f); give(s, c->p1, K_PENALTY); push(P2_EV_RESTART, s); return;
+    case K_CORNER:
+        if (ts >= 0) s = ts; else if (ps >= 0) s = ps;
+        place_ball(s == 0 ? 0.99f : 0.01f, g.by < 0.5f ? 0.02f : 0.98f); give(s, c->p1, K_CORNER); push(P2_EV_RESTART, s); return;
+    case K_THROW:
+        if (ts >= 0) s = ts; else if (ps >= 0) s = ps;
+        place_ball(g.bx, g.by < 0.5f ? 0.02f : 0.98f); give(s, c->p1, K_THROW); push(P2_EV_RESTART, s); return;
+    case K_FREE_KICK: case K_OFFSIDE: case K_FOUL:
+        if (ts >= 0) s = ts;
+        else if (kind == K_OFFSIDE) s = !g.side;
+        else if (kind == K_FOUL) s = ps >= 0 ? !ps : !g.side;      /* the fouled side gets the ball */
+        give(s, kind == K_FREE_KICK ? c->p1 : "", K_FREE_KICK);
+        push(P2_EV_RESTART, s);
+        return;
+    default: return;
+    }
 }
 
 /* ---- the screen ---- */
@@ -419,8 +517,9 @@ int pitch2d_ghost_tick(void)
         if (kind == K_NONE && i != line_widget) continue;
         line_widget = i;
         ghost_line_widget = i;
+        pitch2d_line_shown();
         last_event = SDL_GetTicks64();
-        if (!g.on) { memset(g.known, 0, sizeof g.known); g.known_count = 0; }
+        if (!g.on) { memset(g.known, 0, sizeof g.known); g.known_count = 0; g.holder = -1; g.bx = g.by = 0.5f; push(P2_EV_RESTART, 0); }
         g.on = 1;
         snprintf(g.team[0], 64, "%s", heads[0]);
         snprintf(g.team[1], 64, "%s", heads[1]);
@@ -437,18 +536,12 @@ int pitch2d_ghost_line_widget(void) { return g.on ? ghost_line_widget : -1; }
 
 int pitch2d_ghost_visible(void) { return g.on && g.overview; }
 
-/* The model's places in cell units of the real view: column 0..8 across, row 0..11 along. */
-void pitch2d_ghost_places(float col[2][11], float row[2][11], int *holder_side, int *holder, float *ball_col,
-                          float *ball_row)
+/* A line of the real mode (commentary.c): only a goal matters, for the flash. */
+void pitch2d_native_line(const char *text)
 {
-    layout();
-    for (int s = 0; s < 2; s++)
-        for (int i = 0; i < 11; i++) {
-            row[s][i] = ux[s][i] * 12.0f - 0.5f;
-            col[s][i] = uy[s][i] * 9.0f - 0.5f;
-        }
-    *holder_side = g.side;
-    *holder = g.holder;
-    *ball_row = g.bx * 12.0f - 0.5f;
-    *ball_col = g.by * 9.0f - 0.5f;
+    Caps c;
+    if (classify(text, &c) == K_GOAL) {
+        int s = team_side(c.team);
+        pitch2d_event(P2_EV_GOAL, s < 0 ? 0 : s);
+    }
 }

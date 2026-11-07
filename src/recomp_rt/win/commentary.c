@@ -54,6 +54,9 @@ void commentary_widget_before(void)
 }
 
 void o_005fcff0(void);
+void pitch2d_net_send(void);              /* pitch2d_net.c: a host's frames to a Bosman joiner */
+void pitch2d_native_line(const char *text);
+void pitch2d_line_shown(void);
 void o_006b55c0(void);
 void o_006d7b00(void);
 
@@ -74,6 +77,7 @@ RT_WRAP(006b55c0, commentary_step)
     }
     if (!match || g_mem[match + MATCH_SPEED] != FASTEST) {
         o_006b55c0();
+        if (!rt_unwinding) pitch2d_net_send();
         return;
     }
     g_mem[match + MATCH_SPEED] = VERY_FAST;
@@ -81,6 +85,7 @@ RT_WRAP(006b55c0, commentary_step)
     o_006b55c0();
     in_step = 0;
     if (g_mem[match + MATCH_SPEED] == VERY_FAST) g_mem[match + MATCH_SPEED] = FASTEST;
+    if (!rt_unwinding) pitch2d_net_send();
 }
 
 /* Shows a commentary line and sets its delay from the speed. */
@@ -95,11 +100,18 @@ static void pass_line(int16_t slot)
     memcpy(text, g_mem + w + 0x80, 255);
     text[255] = 0;
     if (getenv("RECOMP_PITCH2D_LOG")) fprintf(stderr, "recomp: commentary slot %d [%.200s]\n", slot, text);
+    pitch2d_native_line(text);
 }
 
 RT_WRAP(006d7b00, commentary_line)
 {
     int16_t slot = (int16_t)rd16(g_mem, cpu.esp + 16);
+    {   /* a host: the frames of this line to a Bosman joiner before the line holds the match */
+        Cpu saved = cpu;
+        pitch2d_net_send();
+        cpu = saved;
+        pitch2d_line_shown();
+    }
     if (!in_step || g_mem[match + MATCH_SPEED] != VERY_FAST) {
         o_006d7b00();
         pass_line(slot);

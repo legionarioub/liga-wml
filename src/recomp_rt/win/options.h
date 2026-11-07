@@ -39,6 +39,7 @@ typedef enum {
     OPT_GAME_PASSWORD,         /* text, empty: the password of a network game that this computer hosts (net_lobby.c) */
     OPT_MATCH_2D,              /* switch, on: the 2D view of the match, dots on a pitch (pitch2d.c) */
     OPT_NETWORK_CLASSIC,       /* switch, on: network games with the original program, no join check (net_core.c) */
+    OPT_NO_AI_OFFERS,          /* switch, on: computer clubs make no offers for the players of human clubs (offers.c) */
     OPT_COUNT
 } OptionId;
 

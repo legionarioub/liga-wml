@@ -38,6 +38,9 @@
 #include "options.h"
 #include "../host.h"
 
+/* The push of the start year in the code (0x413385, 2001 in the original), in decimal so that tools/recomp/callbacks.py
+ * does not take it for a call. */
+#define YEAR_PUSH 4273029u
 #include <fcntl.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -84,8 +87,8 @@ static int game_on;                             /* 1 from a made or loaded game 
 
 static void other_exe_year(void)
 {
-    if (rd8(g_mem, 0x413385u) != 0x68u) return;           /* push imm32 */
-    uint32_t y = rd32(g_mem, 0x413386u);
+    if (rd8(g_mem, YEAR_PUSH) != 0x68u) return;           /* push imm32 */
+    uint32_t y = rd32(g_mem, YEAR_PUSH + 1u);
     if (y > 1990u && y < 2100u && y != rt_season_year) {
         /* Only noted: the mod's code has its own year constants, and rt_season_year stays 2001, because the
          * runtime's season tables (names, renames) would take 2021 as a season of their own and rename the
@@ -101,7 +104,7 @@ int season_code_on(void)
     if (on < 0) {
         const char *v = getenv("RECOMP_SEASON_CODE");
         /* a cm0102.exe with another start year is a mod (other_exe_year): season code off unless asked */
-        int mod = rd8(g_mem, 0x413385u) == 0x68u && rd32(g_mem, 0x413386u) != 2001u;
+        int mod = rd8(g_mem, YEAR_PUSH) == 0x68u && rd32(g_mem, YEAR_PUSH + 1u) != 2001u;
         on = v ? strcmp(v, "off") != 0 : (SEASON_CODE_DEFAULT && !mod);
         if (!on) other_exe_year();
         if (!on) fprintf(stderr, "recomp: season code off (RECOMP_SEASON_CODE=off)\n");
