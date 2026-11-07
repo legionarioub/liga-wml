@@ -4,6 +4,7 @@ A function is every instruction that its entry reaches without a call. A jump to
 known function is a tail call. A jump through a table of addresses is a switch; the table size comes
 from the bound check before it (cmp index, n; ja default), with a byte table in between when there is one.
 """
+import os as _os
 import capstone
 from capstone import x86_const as X
 
@@ -22,6 +23,7 @@ class Function:
         self.labels = set()      # addresses that are jump targets inside the function
         self.calls = set()       # direct call targets
         self.tails = set()       # direct jump targets that are other functions
+        self.pushed_rets = set() # code addresses this function pushes as a return address (a mod's caves)
         self.tables = {}         # address of the jmp -> list of targets
         self.bad = []            # (address, reason) where the decoder stopped
         self.returns = False     # a ret or a jump out of the function is reachable
@@ -109,6 +111,12 @@ class Analyzer:
                     if m.startswith("ret"):
                         f.returns = True
                     break
+                if m == "push" and _os.environ.get("RECOMP_ANY_EXE") and insn.operands[0].type == X.X86_OP_IMM:
+                    v = insn.operands[0].imm & 0xFFFFFFFF
+                    if addr < v <= addr + 64 and self.image.is_code(v):
+                        f.pushed_rets.add(v)        # push <ret>; jmp <code>: <code>'s ret comes back here
+                        f.labels.add(v)
+                        work.append(v)
                 if m == "call":
                     op = insn.operands[0]
                     if op.type == X.X86_OP_IMM:

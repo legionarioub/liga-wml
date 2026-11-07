@@ -763,7 +763,12 @@ class FunctionWriter:
             target = op.imm & 0xFFFFFFFF
             if target in f.tails:
                 self.features.add("tail jumps to other functions")
-                self.e(f"SYNC(); {self.names(target)}(); return;")
+                pr = sorted(getattr(f, "pushed_rets", ()))
+                if len(pr) == 1 and _os.environ.get("RECOMP_ANY_EXE"):
+                    # push <ret>; jmp <function>: the function's ret pops <ret> and comes back here
+                    self.e(f"SYNC(); {self.names(target)}(); LOAD(); goto L_{pr[0]:x};")
+                else:
+                    self.e(f"SYNC(); {self.names(target)}(); return;")
             else:
                 self.e(f"goto L_{target:x};")
             return False
@@ -790,6 +795,9 @@ class FunctionWriter:
         if n:
             self.features.add("stdcall cleanup (ret n)")
         if _os.environ.get("RECOMP_ANY_EXE"):
+            # A return to an address that this function pushed itself (push <ret>; jmp <code>): go on there.
+            for a in sorted(getattr(self.f, "pushed_rets", ())):
+                self.e(f"if (R32(esp) == {h(a)}) {{ esp += {4 + n}; goto L_{a:x}; }}")
             # Another exe (a mod) has code caves that return a result in the flags (cmp; ret), read by a jcc
             # after the call. The flags of a function live in its own C function, so they go out here.
             self.e("rt_ret_flags = F;")

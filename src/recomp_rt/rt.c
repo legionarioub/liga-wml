@@ -45,7 +45,10 @@ void rt_init(const char *exe_path)
     for (uint16_t i = 0; i < count; i++) {
         const uint8_t *s = data + pe + 24 + optional + i * 40;
         uint32_t vsize = u32_at(s + 8), va = u32_at(s + 12), rsize = u32_at(s + 16), rptr = u32_at(s + 20);
-        uint32_t len = vsize && vsize < rsize ? vsize : rsize;
+        /* All of the raw data, also past the virtual size: Windows maps the section's file bytes up to the
+         * page end, and a mod's code caves keep code and tables there (GS Mod in .text after 0x9660e5). */
+        uint32_t len = rsize;
+        (void)vsize;
         memcpy(g_mem + image_base + va, data + rptr, len);
     }
     rt_exe_data = data;                      /* kept for the resources (cursors, icon) */

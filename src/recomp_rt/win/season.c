@@ -87,8 +87,10 @@ static void other_exe_year(void)
     if (rd8(g_mem, 0x413385u) != 0x68u) return;           /* push imm32 */
     uint32_t y = rd32(g_mem, 0x413386u);
     if (y > 1990u && y < 2100u && y != rt_season_year) {
+        /* Only noted: the mod's code has its own year constants, and rt_season_year stays 2001, because the
+         * runtime's season tables (names, renames) would take 2021 as a season of their own and rename the
+         * key competitions and nations ("Unable to find the YUGOSLAVIA index"). */
         fprintf(stderr, "recomp: the start year of this cm0102.exe is %u\n", y);
-        rt_season_year = y;
     }
 }
 

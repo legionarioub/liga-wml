@@ -211,10 +211,31 @@ static int cd_box(void)
 static int lng_count_box(void) { return rd32(g_mem, cpu.esp) == rt_site_lng_count_box && rt_arg(8) == 0x1e68; }
 
 /* The message box of the game: its own loop draws it and waits for Ok. */
+/* A build from a mod's cm0102.exe (GS Mod and the like): its saves trip many of the original's checks ("v3.9.68T
+ * den_prm..cpp 87", "Unable to find the ... index"), and an Ok on some of them can end the game. The checks
+ * only report, so in a mod build the boxes titled "Error" with such a text are not shown; the game goes on as
+ * after Ok. A box of the game with another title (a full disk, a question) shows as before. */
+static int mod_error_box(void)
+{
+    if (rd8(g_mem, 0x413385u) != 0x68u || rd32(g_mem, 0x413386u) == 2001u) return 0;     /* the original */
+    uint32_t title = rt_arg(0), text = rt_arg(1);
+    if (!title || !text) return 0;
+    const char *t = (const char *)(g_mem + title), *x = (const char *)(g_mem + text);
+    if (strncmp(t, "Error", 5) && strncmp(t, "Erro", 4)) return 0;
+    if (!strstr(x, ".cpp") && strncmp(x, "Unable to find", 14)) return 0;
+    static int count;
+    if (count++ < 200) fprintf(stderr, "recomp: mod build: skipped the box %.120s\n", x);
+    return 1;
+}
+
 RT_WRAP(005e8290, message_box)
 {
     if (cd_box()) {
         fprintf(stderr, "recomp: skipped the box CD Not Required\n");
+        rt_ret_cdecl(0);
+        return;
+    }
+    if (mod_error_box()) {
         rt_ret_cdecl(0);
         return;
     }
