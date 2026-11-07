@@ -125,6 +125,8 @@ static uint32_t next_fixture(uint32_t club)
     return fixture;
 }
 
+uint32_t picker_next_fixture(uint32_t club) { return next_fixture(club); }
+
 /* Set during picker_compute: the wrap of 0x62c680 skips the daily fitness update. The store of
  * picker_pick runs without it: its calls (0x896fe0, 0x896a90, 0x897760, 0x6e1cf0) do not reach the
  * daily update or the random numbers (research, section "store"). */
