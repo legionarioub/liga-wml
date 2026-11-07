@@ -513,24 +513,10 @@ static int attr(uint32_t staff, int k)
     return v > 20 ? 20 : v;
 }
 
-static int optimise(uint32_t obj, char *report, size_t size)
+/* The code pairs of the 11 slots for these players: see optimise. npos/nsec/nfr start as the given ones. */
+static void fit_positions(const uint32_t *staff, const uint16_t *pos, const uint16_t *sec, uint16_t *npos,
+                          uint16_t *nsec, int *nfr, int no_wide_def)
 {
-    report[0] = 0;
-    if (rd32(g_mem, obj + 0xe40u)) { snprintf(report, size, "t\xe1tica bloqueada"); return 0; }
-    uint32_t block = obj + 0xe44u;
-    uint32_t staff[11];
-    read_slot_staff(staff);
-    uint16_t pos[11], sec[11], npos[11], nsec[11];
-    int fr[11], nfr[11];
-    for (int s = 0; s < 11; s++) {
-        pos[s] = npos[s] = rd16(g_mem, block + 0x12du + 2u * (uint32_t)s);
-        sec[s] = rd16(g_mem, block + 0x14eu + 2u * (uint32_t)s);
-        if (!sec[s]) sec[s] = pos[s];
-        nsec[s] = sec[s];
-        fr[s] = nfr[s] = (rd32(g_mem, block + 0x188bu + 8u * (uint32_t)s) & 0x200000u) != 0;
-    }
-    int away, no_wide_def, known;
-    next_match(rd32(g_mem, obj), &away, &no_wide_def, &known);
     uint32_t mask = 0;
     for (int s = 0; s < 11; s++) {
         uint32_t pd = staff[s] ? rd32(g_mem, staff[s] + 0x61) : 0;
@@ -601,6 +587,52 @@ static int optimise(uint32_t obj, char *report, size_t size)
         }
         if (bs >= 0) nsec[bs] = make_code(5, side_of(npos[bs]));
     }
+}
+
+int picker_pick_formation(uint32_t club, uint32_t team_index, const uint16_t *pos, const uint16_t *sec,
+                          uint32_t staff_out[11]);
+
+static int optimise(uint32_t obj, char *report, size_t size)
+{
+    report[0] = 0;
+    if (rd32(g_mem, obj + 0xe40u)) { snprintf(report, size, "t\xe1tica bloqueada"); return 0; }
+    uint32_t block = obj + 0xe44u;
+    uint32_t staff[11];
+    read_slot_staff(staff);
+    uint16_t pos[11], sec[11], npos[11], nsec[11];
+    int fr[11], nfr[11];
+    for (int s = 0; s < 11; s++) {
+        pos[s] = npos[s] = rd16(g_mem, block + 0x12du + 2u * (uint32_t)s);
+        sec[s] = rd16(g_mem, block + 0x14eu + 2u * (uint32_t)s);
+        if (!sec[s]) sec[s] = pos[s];
+        nsec[s] = sec[s];
+        fr[s] = nfr[s] = (rd32(g_mem, block + 0x188bu + 8u * (uint32_t)s) & 0x200000u) != 0;
+    }
+    int away, no_wide_def, known;
+    next_match(rd32(g_mem, obj), &away, &no_wide_def, &known);
+    uint32_t club = rd32(g_mem, obj);
+    uint32_t before[11];
+    memcpy(before, staff, sizeof before);
+    /* First the best players of the squad for the tactic as it is (the engine's fit for both codes), then the
+     * places for them; when places change, the best players for the new places, and their places again. */
+    uint32_t picked[11];
+    if (picker_pick_formation(club, 0, pos, sec, picked)) memcpy(staff, picked, sizeof picked);
+    fit_positions(staff, pos, sec, npos, nsec, nfr, no_wide_def);
+    for (int pass = 0; pass < 2; pass++) {
+        int moved = 0;
+        for (int s = 0; s < 11; s++) moved += npos[s] != pos[s] || nsec[s] != sec[s];
+        if (!moved) break;
+        uint16_t p2[11], s2[11];
+        memcpy(p2, npos, sizeof p2);
+        memcpy(s2, nsec, sizeof s2);
+        if (!picker_pick_formation(club, 0, p2, s2, picked)) break;
+        int same = !memcmp(picked, staff, sizeof picked);
+        memcpy(staff, picked, sizeof picked);
+        if (same) break;
+        fit_positions(staff, p2, s2, npos, nsec, nfr, no_wide_def);
+    }
+    int new_players = 0;
+    for (int s = 0; s < 11; s++) new_players += staff[s] != before[s];
     /* away: Normal tackling in place of Hard (the referee judges the away side's challenges harsher, 0x6e9a3b,
      * and Hard doubles the challenge weight, 0x6c8979) */
     uint32_t team_instr = rd32(g_mem, block + 0x584u), new_instr = team_instr;
@@ -643,15 +675,20 @@ static int optimise(uint32_t obj, char *report, size_t size)
         /* run with ball: resolved by Technique, then Pace and Acceleration (0x71297f) */
         WANT(0x3000000u, 0, (tec >= 15 && (pace + acc) >= 28 && (c & 0x70)) ? 0x2000000u : 0x1000000u, 0);
         /* hold up ball: forwards with Technique + (Strength + Balance) / 2 (0x712b83, i16) */
-        WANT(0xc000000u, 0, ((c | q) & 0x40) && tec + (str + bal) / 2 >= 30 ? 0x8000000u : 0x4000000u, 0);
+        WANT(0xc000000u, 0, (c & 0x40) && tec + (str + bal) / 2 >= 30 ? 0x8000000u : 0x4000000u, 0);
         /* long shots: only real shooters (0x712c33, 0x701b44) */
         WANT(0x30000000u, 0, (ls >= 15 && tec >= 14 && ls + fl >= 30) ? 0x20000000u : 0x10000000u, 0);
         /* through balls: high-Vision passers in midfield and attack (0x6c7247) */
         WANT(0, 0x3u, 0, ((c & 0x78) && vis >= 15) ? 0x1u : 0x2u);
         /* cross ball: wide DM/M/AM with good Crossing and Teamwork (0x713154, 0x6fafed) */
-        if (wide && (c & 0x38)) WANT(0, 0xcu, 0, (cro >= 14 && tw >= 11) ? 0x4u : (cro < 10 ? 0x8u : (hi & 0xcu)));
-        /* tackling: Easy for weak tacklers (challenge weight 0.5, 0x6c8979) */
+        if (wide) WANT(0, 0xcu, 0, (cro >= 14 && tw >= 11) ? 0x4u : 0x8u);
+        else if ((hi & 0xcu) == 0x4u && central) WANT(0, 0xcu, 0, 0x8u);
+        /* tackling: Easy for weak tacklers (challenge weight 0.5, 0x6c8979); Hard (4) gains little over the
+         * normal weight and costs fouls, so it goes back to the team's */
         if (tac <= 7) WANT(0x1e00u, 0, 0x800u, 0);
+        else if (lo & 0x1000u) WANT(0x1e00u, 0, 0x200u, 0);
+        /* passing: Long never makes a long pass (0x6c85c4), Direct only cuts short passes: back to the team's */
+        if ((lo & 0x10u) || ((lo & 0x8u) && tec < 18)) WANT(0x1fu, 0, 0x1u, 0);
         (void)w;
         air[air_n++] = s;
     }
@@ -677,6 +714,10 @@ static int optimise(uint32_t obj, char *report, size_t size)
     int changed = new_instr != team_instr;
     for (int s = 0; s < 11; s++) changed += npos[s] != pos[s] || nsec[s] != sec[s];
     changed += instr_changes;
+    if (!changed && new_players) {
+        snprintf(report, size, "Otimizado: %d jogador(es) trocado(s) na escala\xe7\xe3o", new_players);
+        return 1;
+    }
     if (!changed) { snprintf(report, size, "J\xe1 est\xe1 otimizada: nada a mudar"); return 0; }
     memmove(g_mem + obj + 0x4a63u, g_mem + obj + 0xe44u, 0x3c1fu);
     wr32(g_mem, obj + 0xc4deu, 1);
@@ -696,8 +737,8 @@ static int optimise(uint32_t obj, char *report, size_t size)
     }
     if (new_instr != team_instr) wr32(g_mem, block + 0x584u, new_instr);
     wr32(g_mem, obj + 0x4a5fu, 1);
-    snprintf(report, size, "Otimizado: %d posi\xe7\xe3o(\xf5""es), %d instru\xe7\xe3o(\xf5""es)%s%s%s",
-             changed - instr_changes - (new_instr != team_instr), instr_changes,
+    snprintf(report, size, "Otimizado: %d jogador(es) trocado(s), %d posi\xe7\xe3o(\xf5""es), %d instru\xe7\xe3o(\xf5""es)%s%s%s",
+             new_players, changed - instr_changes - (new_instr != team_instr), instr_changes,
              known ? (away ? " - jogo fora" : " - jogo em casa") : "",
              known && no_wide_def ? ", advers\xe1rio sem laterais: pontas abertos" : "",
              new_instr != team_instr ? ", desarme Normal" : "");

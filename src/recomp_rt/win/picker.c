@@ -172,6 +172,7 @@ static int by_condition(const void *a, const void *b)
  * penalty of 5. The secondary code of a slot is that of the tactic (+0x14e), else the slot's own code. */
 static uint16_t cur_mask[SLOTS + MAX_SUBS], cur_sec[SLOTS + MAX_SUBS];
 static int cur_count;
+static const uint16_t *formation_sec;     /* the secondary codes that go with a formation (picker_pick_formation) */
 
 static uint16_t sec_of(uint16_t mask)
 {
@@ -452,7 +453,8 @@ static int compute(uint32_t club, uint32_t team_index, int kind, const uint16_t 
     cur_count = slots;
     for (int s = 0; s < slots; s++) {
         cur_mask[s] = masks[s];
-        cur_sec[s] = s < SLOTS && tactic ? (uint16_t)rd16(g_mem, tactic + 0x14e + 2 * (uint32_t)s) : masks[s];
+        cur_sec[s] = s < SLOTS && tactic ? (uint16_t)rd16(g_mem, tactic + 0x14e + 2 * (uint32_t)s)
+                   : s < SLOTS && formation && formation_sec ? formation_sec[s] : masks[s];
         if (!cur_sec[s]) cur_sec[s] = masks[s];
     }
 
@@ -614,6 +616,20 @@ int picker_depth(uint32_t club, uint32_t team_index, const uint16_t *formation, 
         }
     }
     return n;
+}
+
+/* The best team for a formation that is not stored yet (the tactics screen's working copy: the 11 primary
+ * codes and their secondary codes), stored as the club's selection. staff_out gets the eleven. */
+int picker_pick_formation(uint32_t club, uint32_t team_index, const uint16_t *pos, const uint16_t *sec,
+                          uint32_t staff_out[11])
+{
+    Pick p;
+    formation_sec = sec;
+    int n = picker_compute_view(club, team_index, 1, pos, 0, &p);
+    formation_sec = NULL;
+    if (!n) return 0;
+    for (int s = 0; s < 11; s++) staff_out[s] = p.staff[s];
+    return store(club, team_index, &p);
 }
 
 /* kind 1: best team, 2: most match-fit, 3: under-21. Returns the number of players picked. */
