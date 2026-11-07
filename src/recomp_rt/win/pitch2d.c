@@ -280,16 +280,17 @@ static void number(int cx, int cy, int n, uint32_t c)
     }
 }
 
-/* The box of the view: the whole Match Overview panel between the tab row and the row of bottom tabs
- * (1280 x 800: x 176..1248, y 165..672), so that the panel's own commentary box and figures under it are
- * covered; the commentary moves to the grey bar at the bottom (bar_box). 800 x 600: the same box scaled. */
+/* The box of the view: the upper part of the Match Overview panel (1280 x 800: x 177..1248, y 172..540), over
+ * the panel's commentary box and its two team colour blocks, so that the screen's own background, the
+ * possession bar ("Last 5 Mins"), the referee and the weather stay in view. The commentary moves to the grey
+ * bar at the bottom (bar_box). 800 x 600: the same box scaled. */
 static void view_box(int *x, int *y, int *w, int *h)
 {
     int sw = (int)rt_screen_w, sh = (int)rt_screen_h;
-    *x = 176 * sw / 1280;
-    *y = 165 * sh / 800;
+    *x = 177 * sw / 1280;
+    *y = 172 * sh / 800;
     *w = 1248 * sw / 1280 - *x;
-    *h = 672 * sh / 800 - *y;
+    *h = 540 * sh / 800 - *y;
 }
 
 /* The grey bar at the bottom of the match screen (the venue, 1280 x 800: x 161..1263, y 742..786). */
@@ -438,9 +439,9 @@ static void paint(void)
         if (!canvas) return;
     }
     /* A dark panel with the pitch in the middle, 105 x 68, then grass in stripes. */
-    fill(0, 0, bw, bh, argb(255, 14, 22, 16));
-    rect_outline(0, 0, bw - 1, bh - 1, argb(255, 60, 70, 60));
-    int ph = bh - 36, pw = ph * 105 / 68;
+    fill(0, 0, bw, bh, argb(238, 8, 14, 10));          /* see-through: the screen's background shows a little */
+    rect_outline(0, 0, bw - 1, bh - 1, argb(255, 70, 80, 70));
+    int ph = bh - 30, pw = ph * 105 / 68;
     if (pw > bw - 40) { pw = bw - 40; ph = pw * 68 / 105; }
     int px = (bw - pw) / 2, py = (bh - ph) / 2;
     fill(px - 6, py - 6, pw + 12, ph + 12, argb(255, 40, 105, 44));
@@ -526,6 +527,7 @@ void pitch2d_draw(SDL_Renderer *renderer)
         canvas_tex = SDL_CreateTexture(renderer, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STREAMING, canvas->w, canvas->h);
         canvas_owner = renderer;
         if (!canvas_tex) return;
+        SDL_SetTextureBlendMode(canvas_tex, SDL_BLENDMODE_BLEND);
     }
     SDL_UpdateTexture(canvas_tex, NULL, canvas->pixels, canvas->pitch);
     int x, y, w, h;
