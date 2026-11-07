@@ -92,7 +92,15 @@ int main(int argc, char **argv)
         default_game_dir(game, sizeof game);
     }
     char exe_path[1100];
-    snprintf(exe_path, sizeof exe_path, "%s/cm0102.exe", game);
+#ifndef CM0102_IMAGE_NAME
+#define CM0102_IMAGE_NAME "cm0102.exe"
+#endif
+    snprintf(exe_path, sizeof exe_path, "%s/%s", game, CM0102_IMAGE_NAME);
+    {
+        FILE *probe = host_fopen(exe_path, "rb");
+        if (probe) fclose(probe);
+        else snprintf(exe_path, sizeof exe_path, "%s/cm0102.exe", game);
+    }
     if (!host_realpath(game, win_game_dir, sizeof win_game_dir)
         || !host_realpath(exe_path, win_exe_path, sizeof win_exe_path)) {
         fprintf(stderr, "cm0102_recomp: cannot find cm0102.exe in the folder %s. "

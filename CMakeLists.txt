@@ -594,8 +594,11 @@ if(EXISTS "${CM0102_EXE}")
         --exe "${CM0102_EXE}")
     target_include_directories(cm0102_recomp PRIVATE src/recomp_rt src/recomp_rt/win "${RECOMP_OUT}/gen"
         ${SDL2_INCLUDE_DIRS})
+    # The exe in the game folder whose image the program runs: a mod build names the exe it was made from
+    # (for example "cm0102 - DB 2002-03.exe" of GS Mod), and falls back to cm0102.exe.
+    set(CM0102_IMAGE_NAME "cm0102.exe" CACHE STRING "the exe of the game folder that gives the image")
     target_compile_definitions(cm0102_recomp PRIVATE CM0102_DEFAULT_EXE="${CM0102_EXE}"
-        CM0102_VERSION="${PROJECT_VERSION}")
+        CM0102_VERSION="${PROJECT_VERSION}" CM0102_IMAGE_NAME="${CM0102_IMAGE_NAME}")
     # The generated C: exact integer wrap, no strict aliasing, no warnings (it is not read by people).
     set_source_files_properties(${RECOMP_GEN} PROPERTIES GENERATED TRUE COMPILE_OPTIONS "-O1;-w")
     target_compile_options(cm0102_recomp PRIVATE -fno-strict-aliasing -fwrapv -O1)
