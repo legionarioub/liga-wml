@@ -225,3 +225,19 @@ from match_day import INSNS as MATCH_DAY_INSNS  # noqa: E402
 
 assert not set(MATCH_DAY_INSNS) & (set(INSNS) | set(PATCHES))
 INSNS.update(MATCH_DAY_INSNS)
+
+# A build from another cm0102.exe (RECOMP_ANY_EXE, a mod such as GS Mod): the mod has its own changes to the game
+# (memory sizes, competitions, years), so only the screen layout of widescreen stays. The game changes of the
+# Bosman Edition above are left out: they were made for the original's code and would clash with the mod's.
+import os as _os  # noqa: E402
+
+if _os.environ.get("RECOMP_ANY_EXE"):
+    for _mod in (SEASON_INSNS, SIZE_INSNS, DIVISION_INSNS, TUR_INSNS, LOAD_INSNS, BAN_INSNS, OCEANIA_INSNS,
+                 SAVE_SIZE_INSNS, ORIGINAL_FAULT_INSNS, CAPS_INSNS, MATCH_DAY_INSNS):
+        for _a in _mod:
+            INSNS.pop(_a, None)
+    for _mod in (SEASON_PATCHES, RESERVE_PATCHES, UEFA_PATCHES, GAME_LIST_PATCHES, SIZE_PATCHES, DIVISION_PATCHES,
+                 TUR_PATCHES):
+        for _a in _mod:
+            PATCHES.pop(_a, None)
+    INSNS.pop(0x905A4C, None)

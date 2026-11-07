@@ -14,7 +14,8 @@ class Image:
     def __init__(self, path):
         data = open(path, "rb").read()
         digest = hashlib.sha256(data).hexdigest()
-        if digest != EXPECTED_SHA256:
+        import os
+        if digest != EXPECTED_SHA256 and not os.environ.get("RECOMP_ANY_EXE"):
             raise SystemExit(f"{path}: SHA256 {digest} is not the expected cm0102.exe")
         self.data = data
         pe = struct.unpack_from("<I", data, 0x3C)[0]
@@ -28,7 +29,8 @@ class Image:
             flags = struct.unpack_from("<I", data, pe + 24 + optional + i * 40 + 36)[0]
             self.sections.append((name.rstrip(b"\0").decode(), self.base + va, vsize, rptr, rsize, flags))
         text = self.sections[0]
-        self.text = (text[1], text[1] + text[2])
+        import os as _o
+        self.text = (text[1], text[1] + (max(text[2], text[4]) if _o.environ.get("RECOMP_ANY_EXE") else text[2]))
         self.imports = self._imports(pe)       # IAT address -> (dll, name, stub address)
 
     def _offset(self, addr):

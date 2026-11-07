@@ -61,6 +61,7 @@ void wrf80(uint8_t *m, uint32_t a, double v);
  * K_ADD: r = a + b + c.  K_SUB: r = a - b - c.  K_INC, K_DEC: as add and sub of 1, c is the kept CF.
  * K_RES: ZF, SF and PF from r, c = CF | OF << 1.  K_RAW: r holds EFLAGS. */
 typedef struct { uint32_t op, a, b, r, c; } Flags;
+extern Flags rt_ret_flags;    /* the flags at the last ret, for a build from another exe (translate.py) */
 enum { K_ADD = 0, K_SUB = 1, K_INC = 2, K_DEC = 3, K_RES = 4, K_RAW = 5 };
 #define SZ1 0x10u
 #define SZ2 0x20u

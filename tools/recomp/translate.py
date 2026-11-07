@@ -4,6 +4,7 @@ The generated function keeps the eight registers in locals and the flags in a lo
 operands and the result of the last instruction that set them; rt.h computes a flag when code reads it).
 Before a call the locals go back into `cpu` and after it they come back. Memory is the flat block `M`.
 """
+import os as _os
 import re
 
 from capstone import x86_const as X
@@ -156,6 +157,9 @@ class FunctionWriter:
         body = []
         self.out = body
         need_label = set(f.labels) | {f.entry}
+        for a, insn in f.insns.items():   # loop, loope, loopne, jecxz: not in every capstone's jump group
+            if insn.mnemonic.startswith("loop") or insn.mnemonic in ("jecxz", "jcxz"):
+                need_label.add(insn.operands[0].imm & 0xFFFFFFFF)
         for a in GUARDS:
             if a in f.insns:   # the exits of the crash guards
                 need_label |= {int(x, 16) for x in re.findall(r"L_([0-9a-f]+)", GUARDS[a][2])}
@@ -185,12 +189,16 @@ class FunctionWriter:
                     self.patch(body, mark, a)
                 if a in TRUE_WIDTH:
                     if text != "call 0x5e5ad0":
-                        raise SystemExit(f"widescreen.py: the instruction at {a:#x} is not call 0x5e5ad0")
+                        if not _os.environ.get("RECOMP_ANY_EXE"):
+                            raise SystemExit(f"widescreen.py: the instruction at {a:#x} is not call 0x5e5ad0")
+                        print(f"warning: widescreen.py: {a:#x} is not call 0x5e5ad0 (other exe)")
                     PATCHED.add(a)
                 if a in SITES:
                     name, target = SITES[a]
                     if text != f"call {target:#x}" or insn.size != 5:
-                        raise SystemExit(f"callsites.py: the instruction at {a:#x} ({name}) is not call {target:#x}")
+                        if not _os.environ.get("RECOMP_ANY_EXE"):
+                            raise SystemExit(f"callsites.py: the instruction at {a:#x} ({name}) is not call {target:#x}")
+                        print(f"warning: callsites.py: {a:#x} ({name}) is not call {target:#x} (other exe)")
                     SITES_SEEN.add(a)
             except Unhandled as exc:
                 del body[mark:]
@@ -232,7 +240,11 @@ class FunctionWriter:
         """Writes the C code of widescreen.py INSNS in place of the instruction."""
         text, code = INSNS[insn.address]
         if (insn.mnemonic + " " + insn.op_str).strip() != text:
-            raise SystemExit(f"widescreen.py: the instruction at {insn.address:#x} is not {text}")
+            if not _os.environ.get("RECOMP_ANY_EXE"):
+                raise SystemExit(f"widescreen.py: the instruction at {insn.address:#x} is not {text}")
+            print(f"warning: widescreen.py: {insn.address:#x} is not {text} (other exe), kept")
+            PATCHED.add(insn.address)
+            return self.insn(insn)
         self.e(code)
         PATCHED.add(insn.address)
         return True
@@ -241,7 +253,10 @@ class FunctionWriter:
         """Writes the NULL test of crashguards.py GUARDS before the instruction."""
         text, test, code = GUARDS[insn.address]
         if (insn.mnemonic + " " + insn.op_str).strip() != text:
-            raise SystemExit(f"crashguards.py: the instruction at {insn.address:#x} is not {text}")
+            if not _os.environ.get("RECOMP_ANY_EXE"):
+                raise SystemExit(f"crashguards.py: the instruction at {insn.address:#x} is not {text}")
+            print(f"warning: crashguards.py: {insn.address:#x} is not {text} (other exe), no guard")
+            return
         self.e(f"if ({test}) {{ {code} }}")
 
     def patch(self, body, mark, a):
@@ -249,7 +264,9 @@ class FunctionWriter:
         value, expr = PATCHES[a]
         text = h(value)
         if not any(text in line for line in body[mark:]):
-            raise SystemExit(f"widescreen.py: the instruction at {a:#x} has no constant {value}")
+            if not _os.environ.get("RECOMP_ANY_EXE"):
+                raise SystemExit(f"widescreen.py: the instruction at {a:#x} has no constant {value}")
+            print(f"warning: widescreen.py: {a:#x} has no constant {value} (other exe)")
         body[mark:] = [line.replace(text, expr) for line in body[mark:]]
         PATCHED.add(a)
 
@@ -722,6 +739,8 @@ class FunctionWriter:
         ret = insn.address + insn.size
         if op.type == X.X86_OP_IMM:
             self.call_direct(op.imm & 0xFFFFFFFF, ret)
+            if _os.environ.get("RECOMP_ANY_EXE"):
+                self.e("F = rt_ret_flags;   /* the callee's flags (a mod's code caves return results in them) */")
             return True
         imp = self.import_name(op)
         if imp:
@@ -730,6 +749,8 @@ class FunctionWriter:
         self.features.add("indirect calls")
         self.setup_mem(insn)
         self.e(f"t0 = {self.rd(insn, op)}; esp -= 4; W32(esp, {h(ret)}); SYNC(); rt_call(t0); LOAD(); RT_AFTER_CALL();")
+        if _os.environ.get("RECOMP_ANY_EXE"):
+            self.e("F = rt_ret_flags;")
         return True
 
     def i_lcall(self, insn, ops):
@@ -768,6 +789,10 @@ class FunctionWriter:
         n = ops[0].imm if ops else 0
         if n:
             self.features.add("stdcall cleanup (ret n)")
+        if _os.environ.get("RECOMP_ANY_EXE"):
+            # Another exe (a mod) has code caves that return a result in the flags (cmp; ret), read by a jcc
+            # after the call. The flags of a function live in its own C function, so they go out here.
+            self.e("rt_ret_flags = F;")
         self.e(f"esp += {4 + n}; SYNC(); return;")
         return False
 

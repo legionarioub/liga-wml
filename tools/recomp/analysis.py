@@ -146,7 +146,7 @@ class Analyzer:
                                 f.labels.add(t)
                                 work.append(t)
                     break
-                if capstone.CS_GRP_JUMP in groups:          # jcc, jecxz, loop
+                if capstone.CS_GRP_JUMP in groups or insn.mnemonic.startswith("loop") or insn.mnemonic in ("jecxz", "jcxz"):
                     target = insn.operands[0].imm & 0xFFFFFFFF
                     f.labels.add(target)
                     work.append(target)

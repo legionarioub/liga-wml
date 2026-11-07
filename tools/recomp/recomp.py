@@ -143,6 +143,9 @@ def main(argv):
     image = Image(args.exe)
     known = read_functions(args.functions) if args.functions else []
     entries = [int(x, 16) for x in args.entries.split(",") if x]
+    # Another exe (a mod): code that only an address in data or an indirect jump reaches (RECOMP_EXTRA_ENTRIES).
+    extra = [int(x, 16) for x in os.environ.get("RECOMP_EXTRA_ENTRIES", "").split(",") if x]
+    known = known + [a for a in extra if a not in set(known)]
     if args.all:
         entries += known
     sources = runtime_sources(args.runtime)
@@ -301,17 +304,25 @@ def main(argv):
     if args.all:
         lost = sorted((set(PATCHES) | set(INSNS) | TRUE_WIDTH) - PATCHED)
         if lost:
-            raise SystemExit("widescreen.py: no translated instruction at " + ", ".join("%#x" % a for a in lost))
+            (print if os.environ.get("RECOMP_ANY_EXE") else (lambda m: (_ for _ in ()).throw(SystemExit(m))))("widescreen.py: no translated instruction at " + ", ".join("%#x" % a for a in lost))
         lost = sorted(set(GUARDS) - GUARDS_SEEN)
         if lost:
-            raise SystemExit("crashguards.py: no translated instruction at " + ", ".join("%#x" % a for a in lost))
+            (print if os.environ.get("RECOMP_ANY_EXE") else (lambda m: (_ for _ in ()).throw(SystemExit(m))))("crashguards.py: no translated instruction at " + ", ".join("%#x" % a for a in lost))
         lost = sorted(set(SITES) - SITES_SEEN)
         if lost:
-            raise SystemExit("callsites.py: no translated instruction at " + ", ".join("%#x" % a for a in lost))
+            (print if os.environ.get("RECOMP_ANY_EXE") else (lambda m: (_ for _ in ()).throw(SystemExit(m))))("callsites.py: no translated instruction at " + ", ".join("%#x" % a for a in lost))
         lost = sorted(set(wrapped) - set(funcs))
-        if lost:
+        if lost and os.environ.get("RECOMP_ANY_EXE"):
+            print("RT_WRAP of a function that was not translated (stubs): " + ", ".join("%#x" % a for a in lost))
+            with open(os.path.join(gen, "table.c"), "a") as out:
+                out.write('\n#include <stdlib.h>\nvoid rt_fatal(const char *fmt, ...);\n')
+                for a in lost:
+                    out.write(f'void o_{a:08x}(void) {{ rt_fatal("the other exe has no function at {a:#x}"); }}\n')
+        elif lost:
             raise SystemExit("RT_WRAP of a function that was not translated: " + ", ".join("%#x" % a for a in lost))
         bad = callbacks.check(image, set(funcs), os.path.join(RUNTIME, "win"))
+        if bad and os.environ.get("RECOMP_ANY_EXE"):
+            print("callbacks.py (other exe): " + "; ".join(bad)); bad = None
         if bad:
             raise SystemExit("callbacks.py: " + "; ".join(bad))
 

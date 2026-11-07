@@ -265,6 +265,7 @@ void rt_fatal(const char *fmt, ...)
 void (*rt_on_fatal)(void);
 
 uint32_t rt_screen_w = 800, rt_screen_h = 600;
+Flags rt_ret_flags;
 uint32_t rt_season_year = 2001;       /* the start year: win/season.c sets it */
 uint32_t rt_staff_reserve = 23000;    /* the blank staff rows of a database load: win/staff_reserve.c */
 

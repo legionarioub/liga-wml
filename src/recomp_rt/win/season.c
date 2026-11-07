@@ -73,12 +73,35 @@ static int game_on;                             /* 1 from a made or loaded game 
  * every year site of tools/recomp/seasons.py gives the original's result; the runtime reads and writes no
  * season part, takes no year from RECOMP_START_SEASON or the Choose Season screen, and changing rules stay
  * off. A base game with the switch must give the same save as the same game without it. */
+/* A build from another cm0102.exe (RECOMP_OTHER_EXE: a mod such as GS Mod, made with RECOMP_ANY_EXE): the mod has
+ * its own competitions and start year, so the season code of the Bosman Edition is off by default, and the start
+ * year is the one the mod put in the code (the push of the year at 0x413385, 2001 in the original). */
+#ifdef RECOMP_OTHER_EXE
+#define SEASON_CODE_DEFAULT 0
+#else
+#define SEASON_CODE_DEFAULT 1
+#endif
+
+static void other_exe_year(void)
+{
+    if (rd8(g_mem, 0x413385u) != 0x68u) return;           /* push imm32 */
+    uint32_t y = rd32(g_mem, 0x413386u);
+    if (y > 1990u && y < 2100u && y != rt_season_year) {
+        fprintf(stderr, "recomp: the start year of this cm0102.exe is %u\n", y);
+        rt_season_year = y;
+    }
+}
+
 int season_code_on(void)
 {
     static int on = -1;
+    if (on < 0 && !g_mem) return SEASON_CODE_DEFAULT;    /* before the load of cm0102.exe: ask again later */
     if (on < 0) {
         const char *v = getenv("RECOMP_SEASON_CODE");
-        on = !(v && !strcmp(v, "off"));
+        /* a cm0102.exe with another start year is a mod (other_exe_year): season code off unless asked */
+        int mod = rd8(g_mem, 0x413385u) == 0x68u && rd32(g_mem, 0x413386u) != 2001u;
+        on = v ? strcmp(v, "off") != 0 : (SEASON_CODE_DEFAULT && !mod);
+        if (!on) other_exe_year();
         if (!on) fprintf(stderr, "recomp: season code off (RECOMP_SEASON_CODE=off)\n");
     }
     return on;
@@ -529,7 +552,7 @@ RT_WRAP(0082a9c0, load_game)
         game_on = 1;
         season_change_loaded();
     } else {                                    /* a failed load: back to the values of a new game */
-        rt_season_year = (uint32_t)new_year;
+        if (season_code_on()) rt_season_year = (uint32_t)new_year;
         rules_now = 0;
         season_change_reset();
         caps_wide_reset();
@@ -542,7 +565,7 @@ void o_00828110(void);
  * the last season_set_new_game, or the option. */
 RT_WRAP(00828110, create_game)
 {
-    rt_season_year = (uint32_t)new_year;
+    if (season_code_on()) rt_season_year = (uint32_t)new_year;
     rules_now = !season_code_on() ? 0 : new_rules < 0 ? options_bool(OPT_CHANGING_RULES) : new_rules;
     season_change_reset();
     caps_wide_reset();
@@ -566,7 +589,7 @@ RT_WRAP(0082ff40, free_game)
     net_session_game_ends();                    /* 0.7.0 slice 6: the game ends */
     game_on = 0;
     season_dates_forget();
-    rt_season_year = (uint32_t)new_year;
+    if (season_code_on()) rt_season_year = (uint32_t)new_year;   /* a mod's own year stays (other_exe_year) */
     rules_now = 0;
     season_change_reset();
     caps_wide_reset();
