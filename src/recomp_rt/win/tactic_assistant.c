@@ -44,10 +44,13 @@ typedef struct {
     int on;                    /* a dot of this slot is shown */
     int x, y, r;               /* its centre and radius in screen pixels */
     int perfect;
-    char text[700];            /* the box: the player and what is missing */
+    char text[2000];            /* the box: the player and what is missing */
 } Slot;
 
 static Slot slots[11];
+static uint32_t cached_staff[11];      /* the players of the slots, for the instructions dialog */
+int instr_advice(uint32_t staff, uint16_t pos, int hi, uint32_t v, char *out, size_t size);
+void instr_warnings(uint32_t staff, uint16_t pos, uint32_t lo, uint32_t hi, char *out, size_t size);
 static char opt_report[300];         /* the last optimiser result, shown for a while */
 static uint64_t opt_report_until;
 static int shown;
@@ -137,6 +140,18 @@ static void compute(uint32_t obj)
     int n = d ? (int16_t)rd16(g_mem, d + W_COUNT) : 0;
     uint32_t slot_staff[11];
     read_slot_staff(slot_staff);
+    memcpy(cached_staff, slot_staff, sizeof cached_staff);
+    {
+        static int logged16;
+        for (int i = 0; getenv("RECOMP_TACTIC_LOG") && !logged16 && i < n && i < 1200; i++) {
+            uint32_t w = d + W_FIRST + (uint32_t)i * W_SIZE;
+            if ((rd32(g_mem, w + 0x08) & 0xffff) == 0x16)
+                fprintf(stderr, "recomp: tactic id16 data %x rect %d %d %d %d [%.20s]\n", rd32(g_mem, w + 0x48),
+                        (int)rd32(g_mem, w + 0x10), (int)rd32(g_mem, w + 0x14), (int)rd32(g_mem, w + 0x18),
+                        (int)rd32(g_mem, w + 0x1c), (const char *)g_mem + w + 0x80);
+        }
+        logged16 = 1;
+    }
     for (int i = 0; i < n && i < 1200; i++) {
         uint32_t w = d + W_FIRST + (uint32_t)i * W_SIZE;
         if ((rd32(g_mem, w + 0x08) & 0xffff) != 0x1d) continue;
@@ -195,6 +210,12 @@ static void compute(uint32_t obj)
             append(t, sizeof sl->text, "Time sem jogador aberto: -7,5% Sem Bola e Vis\xe3o\n");
             problems++;
         }
+        if (pd) {
+            char warn[1200] = "";
+            instr_warnings(staff, pos[s], rd32(g_mem, block + 0x188bu + 8u * (uint32_t)s),
+                           rd32(g_mem, block + 0x188fu + 8u * (uint32_t)s), warn, sizeof warn);
+            if (warn[0]) { append(t, sizeof sl->text, warn); problems++; }
+        }
         if (!problems) append(t, sizeof sl->text, "Perfeito: nenhuma penalidade do motor\n");
         sl->perfect = !problems;
     }
@@ -205,10 +226,24 @@ static int active(uint32_t *obj)
     return options_bool(OPT_TACTIC_ASSISTANT) && on_tactics(obj);
 }
 
+#define DIALOG_BUILD 0x8a5330u
+/* The player instructions dialog (build 0x8a5330; node slot 0 = the Tactics_Screen, slot 1 = the row, which is
+ * the formation slot outside a match; options are cell buttons id 4, data = the low-word option, and id 7, data
+ * = the high-word option, 0x8a68c0). */
+static int on_dialog(uint32_t *obj, int *slot)
+{
+    uint32_t node = rd32(g_mem, TOP_NODE);
+    if (!options_bool(OPT_TACTIC_ASSISTANT) || !node || rd32(g_mem, node) != DIALOG_BUILD) return 0;
+    *obj = rd32(g_mem, node + 0x14u);
+    *slot = (int)rd32(g_mem, node + 0x1cu);
+    return *obj && *slot >= 0 && *slot <= 10;
+}
+
 int tactic_assistant_active(void)
 {
     uint32_t obj;
-    return active(&obj);
+    int slot;
+    return active(&obj) || on_dialog(&obj, &slot);
 }
 
 /* ---- drawing: one ARGB surface the size of the screen ---- */
@@ -238,12 +273,45 @@ static void box(int x, int y, int w, int h, uint32_t fill, uint32_t edge)
             put(x + i, y + j, (i == 0 || j == 0 || i == w - 1 || j == h - 1) ? edge : fill);
 }
 
-static int paint(void)
+/* A box of text lines next to a point (ax, ay) with a radius ar to keep clear. */
+static void tip(int ax, int ay, int ar, const char *text, int good)
 {
-    uint32_t obj;
-    if (!active(&obj)) return 0;
-    compute(obj);
-    if (!shown) return 0;
+    int sw = layer->w, sh = layer->h;
+    char lines[16][200];
+    int n = 0, w = 0;
+    const char *p = text;
+    while (*p && n < 16) {
+        const char *e = strchr(p, '\n');
+        size_t len = e ? (size_t)(e - p) : strlen(p);
+        if (len > 199) len = 199;
+        memcpy(lines[n], p, len);
+        lines[n][len] = 0;
+        int lw = p2_text_width(lines[n], 0);
+        if (lw > w) w = lw;
+        n++;
+        p += len + (e ? 1 : 0);
+    }
+    int lh = p2_text_height(0) + 2, bw = w + 16, bh = n * lh + 10;
+    int bx = ax + ar + 8, by = ay - bh / 2;
+    if (bx + bw > sw - 4) bx = ax - ar - 8 - bw;
+    if (bx < 4) bx = 4;
+    if (by < 4) by = 4;
+    if (by + bh > sh - 4) by = sh - 4 - bh;
+    box(bx, by, bw, bh, 0xf0181c24u, good == 0 ? 0xffffc832u : good == 2 ? 0xffd05050u : 0xff8090a0u);
+    for (int k = 0; k < n; k++) {
+        int r = 230, g = 230, b = 230;
+        if (k == 0) r = 255, g = 220, b = 80;
+        else if (strstr(lines[k], "Perfeito") || strstr(lines[k], "Bom para")) r = 120, g = 230, b = 120;
+        else if (strstr(lines[k], "(-") || strstr(lines[k], "Mesma") || strstr(lines[k], "sem jogador") ||
+                 strstr(lines[k], "Defensor") || strstr(lines[k], "Instru") || strstr(lines[k], "ADIANTA") ||
+                 strstr(lines[k], "BUG") || strstr(lines[k], "baixo") || strstr(lines[k], "perde"))
+            r = 255, g = 150, b = 140;
+        p2_text(layer, bx + 8, by + 5 + k * lh, lines[k], 0, r, g, b);
+    }
+}
+
+static int make_layer(void)
+{
     int sw = (int)rt_screen_w, sh = (int)rt_screen_h;
     if (!layer || layer->w != sw || layer->h != sh) {
         if (layer) SDL_FreeSurface(layer);
@@ -253,6 +321,59 @@ static int paint(void)
         if (!layer) return 0;
     }
     SDL_FillRect(layer, NULL, 0);
+    return 1;
+}
+
+/* The instructions dialog: the advice of the option under the mouse, for this player. */
+static int paint_dialog(void)
+{
+    uint32_t obj;
+    int slot;
+    if (!on_dialog(&obj, &slot)) return 0;
+    uint32_t staff = cached_staff[slot];
+    uint16_t pos = rd16(g_mem, obj + 0xe44u + 0x12du + 2u * (uint32_t)slot);
+    int mx = (int)rd32(g_mem, MOUSE_X), my = (int)rd32(g_mem, MOUSE_Y);
+    uint32_t d = keys_display;
+    int n = d ? (int16_t)rd16(g_mem, d + W_COUNT) : 0;
+    static int logged;
+    for (int i = 0; i < n && i < 1200; i++) {
+        uint32_t w = d + W_FIRST + (uint32_t)i * W_SIZE;
+        int id = (int)(rd32(g_mem, w + 0x08) & 0xffff);
+        if (id != 4 && id != 7) continue;
+        if (getenv("RECOMP_TACTIC_LOG") && logged < 60) {
+            logged++;
+            fprintf(stderr, "recomp: dialog option id %d data %x rect %d %d %d %d [%.30s]\n", id, rd32(g_mem, w + 0x48),
+                    (int)rd32(g_mem, w + 0x10), (int)rd32(g_mem, w + 0x14), (int)rd32(g_mem, w + 0x18),
+                    (int)rd32(g_mem, w + 0x1c), (const char *)g_mem + w + 0x80);
+        }
+        int x1 = (int)rd32(g_mem, w + 0x10), y1 = (int)rd32(g_mem, w + 0x14), x2 = (int)rd32(g_mem, w + 0x18);
+        int y2 = (int)rd32(g_mem, w + 0x1c);
+        if (mx < x1 || mx > x2 || my < y1 || my > y2) continue;
+        char text[1500], body[1300];
+        int good = instr_advice(staff, pos, id == 7, rd32(g_mem, w + 0x48), body, sizeof body);
+        char name[64] = "";
+        if (staff) {
+            uint32_t common = rd32(g_mem, staff + 0xc), second = rd32(g_mem, staff + 0x8);
+            uint32_t at = common && g_mem[common] ? common : second;
+            if (at) snprintf(name, sizeof name, "%s", win_str(at));
+        }
+        snprintf(text, sizeof text, "%s (%s)\n%s%s", name[0] ? name : "?", engine_position_name(pos), body,
+                 good == 0 ? "Bom para ele.\n" : good == 2 ? "N\xe3o recomendado para ele.\n" : "");
+        if (!make_layer()) return 0;
+        tip((x1 + x2) / 2, (y1 + y2) / 2, (x2 - x1) / 2, text, good);
+        return 1;
+    }
+    return 0;
+}
+
+static int paint(void)
+{
+    uint32_t obj;
+    if (paint_dialog()) return 1;
+    if (!active(&obj)) return 0;
+    compute(obj);
+    if (!shown || !make_layer()) return 0;
+    int sw = layer->w, sh = layer->h;
     for (int s = 0; s < 11; s++)
         if (slots[s].on && slots[s].perfect) {
             ring(slots[s].x, slots[s].y, (float)slots[s].r + 3.0f, 0xffffc832u);
@@ -270,34 +391,7 @@ static int paint(void)
         if (!sl->on) continue;
         int dx = mx - sl->x, dy = my - sl->y;
         if (dx * dx + dy * dy > (sl->r + 4) * (sl->r + 4)) continue;
-        /* the box: lines of the text */
-        char lines[12][160];
-        int n = 0, w = 0;
-        const char *p = sl->text;
-        while (*p && n < 12) {
-            const char *e = strchr(p, '\n');
-            size_t len = e ? (size_t)(e - p) : strlen(p);
-            if (len > 159) len = 159;
-            memcpy(lines[n], p, len);
-            lines[n][len] = 0;
-            int lw = p2_text_width(lines[n], 0);
-            if (lw > w) w = lw;
-            n++;
-            p += len + (e ? 1 : 0);
-        }
-        int lh = p2_text_height(0) + 2, bw = w + 16, bh = n * lh + 10;
-        int bx = sl->x + sl->r + 8, by = sl->y - bh / 2;
-        if (bx + bw > sw - 4) bx = sl->x - sl->r - 8 - bw;
-        if (by < 4) by = 4;
-        if (by + bh > sh - 4) by = sh - 4 - bh;
-        box(bx, by, bw, bh, 0xf0181c24u, sl->perfect ? 0xffffc832u : 0xffd05050u);
-        for (int k = 0; k < n; k++) {
-            int r = 230, g = 230, b = 230;
-            if (k == 0) r = 255, g = 220, b = 80;
-            else if (strstr(lines[k], "Perfeito")) r = 120, g = 230, b = 120;
-            else if (strstr(lines[k], "(-") || strstr(lines[k], "Mesma") || strstr(lines[k], "sem jogador") || strstr(lines[k], "Defensor")) r = 255, g = 150, b = 140;
-            p2_text(layer, bx + 8, by + 5 + k * lh, lines[k], 0, r, g, b);
-        }
+        tip(sl->x, sl->y, sl->r, sl->text, sl->perfect ? 0 : 2);
         break;
     }
     return 1;

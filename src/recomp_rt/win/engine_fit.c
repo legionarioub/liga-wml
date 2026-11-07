@@ -51,7 +51,7 @@ const char *engine_position_name(uint16_t c)
     static char out[48];
     const char *s = (c & 0x80) ? " Esq." : (c & 0x800) ? " Dir." : (c & 0x100) ? " (C-E)" : (c & 0x400) ? " (C-D)" : "";
     if (c & 1) return "Goleiro";
-    const char *line = (c & 2) ? "L\xedbero" : (c & 4) ? (wide(c) ? "Lateral" : "Zagueiro")
+    const char *line = (c & 2) ? "L\xed""bero" : (c & 4) ? (wide(c) ? "Lateral" : "Zagueiro")
                      : (c & 8) ? (wide(c) ? "Ala" : "Volante") : (c & 0x10) ? "Meia"
                      : (c & 0x20) ? (wide(c) ? "Ponta" : "Meia-atacante") : (c & 0x40) ? "Atacante" : "?";
     snprintf(out, sizeof out, "%s%s", line, s);
@@ -69,7 +69,7 @@ __attribute__((unused)) static void add(char *why, size_t size, const char *fmt,
 /* The rating that the line of a code uses in the secondary part (and the primary for SW, D, M, F). */
 static int line_rating(uint32_t pd, uint16_t c, const char **what)
 {
-    if (c & 2) { *what = "L\xedbero"; return rating(pd, R_SW); }
+    if (c & 2) { *what = "L\xed""bero"; return rating(pd, R_SW); }
     if (c & 4) { *what = "Defesa"; return rating(pd, R_D); }
     if (c & 8) { *what = "Volante"; return rating(pd, R_DM); }
     if (c & 0x10) {
