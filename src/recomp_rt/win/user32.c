@@ -393,6 +393,7 @@ static int draw_frame(void)
         SDL_RenderSetScale(renderer, (float)work_k, (float)work_k);
         names_draw(renderer);
         pitch2d_draw(renderer);
+        tactic_assistant_draw(renderer);
         SDL_SetRenderTarget(renderer, NULL);
         SDL_RenderClear(renderer);
         SDL_RenderCopy(renderer, work, NULL, NULL);
@@ -402,6 +403,7 @@ static int draw_frame(void)
         SDL_RenderCopy(renderer, texture, NULL, NULL);
         names_draw(renderer);
         pitch2d_draw(renderer);
+        tactic_assistant_draw(renderer);
     }
     return 1;
 }
@@ -430,6 +432,7 @@ void win_dump_screen(const char *path)
     SDL_Surface *rgb = s ? SDL_ConvertSurfaceFormat(s, SDL_PIXELFORMAT_RGB24, 0) : NULL;
     names_draw_surface(rgb);
     pitch2d_draw_surface(rgb);
+    tactic_assistant_draw_surface(rgb);
     if (!rgb || SDL_SaveBMP(rgb, path)) fprintf(stderr, "recomp: cannot save %s: %s\n", path, SDL_GetError());
     else fprintf(stderr, "recomp: screen saved to %s\n", path);
     SDL_FreeSurface(rgb);
@@ -934,6 +937,7 @@ void win_poll_events(void)
 {
     uint64_t now = SDL_GetTicks64();
     if (pitch2d_active()) win_screen_dirty = 1;                /* the 2D view moves: 60 frames a second */
+    if (tactic_assistant_active()) win_screen_dirty = 1;      /* the assistant follows the mouse (tactic_assistant.c) */
     pitch2d_test_tick();
     if (win_screen_dirty && now - last_present >= 16) present_now();
     if (now - last_poll < 2) return;              /* the game pumps very often; SDL needs less */

@@ -471,6 +471,11 @@ RT_WRAP(00804100, label_create)
         uint32_t colour = text ? condition_label_colour(win_str(text)) : 0;
         if (colour) wr32(g_mem, cpu.esp + 4 + 4 * 7, colour);
     }
+    if (ret == rt_site_profile_value) {   /* the attributes of the best position in green (attr_focus.c) */
+        uint32_t attr_focus_colour(uint32_t esp);
+        uint32_t colour = attr_focus_colour(cpu.esp);
+        if (colour) wr32(g_mem, cpu.esp + 4 + 4 * 7, colour);
+    }
     last.condition = -1;   /* a value colours only the next label */
     last.morale_colour = 0;
     /* RECOMP_COLOUR_LOG=1: the text and the colour of each value label of the profile, for the check that

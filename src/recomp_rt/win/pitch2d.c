@@ -1001,3 +1001,8 @@ void pitch2d_test_tick(void)
         }
     }
 }
+
+/* The view's text for other overlays (tactic_assistant.c). */
+void p2_text(SDL_Surface *s, int x, int y, const char *t, int big, int r, int g, int b) { draw_text(s, x, y, t, big, r, g, b); }
+int p2_text_width(const char *t, int big) { return text_width(t, big); }
+int p2_text_height(int big) { return big ? font17_h : font13_h; }

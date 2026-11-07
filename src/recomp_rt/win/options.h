@@ -40,6 +40,8 @@ typedef enum {
     OPT_MATCH_2D,              /* switch, on: the 2D view of the match, dots on a pitch (pitch2d.c) */
     OPT_NETWORK_CLASSIC,       /* switch, on: network games with the original program, no join check (net_core.c) */
     OPT_NO_AI_OFFERS,          /* switch, on: computer clubs make no offers for the players of human clubs (offers.c) */
+    OPT_ATTRIBUTE_FOCUS,       /* switch, on: the profile shows in green the attributes the engine uses for the player's best position (attr_focus.c) */
+    OPT_TACTIC_ASSISTANT,      /* switch, on: the tactics screen marks perfect slots in gold and explains the others (tactic_assistant.c) */
     OPT_COUNT
 } OptionId;
 

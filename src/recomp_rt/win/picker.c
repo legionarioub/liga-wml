@@ -47,6 +47,7 @@
  * the pick the runtime wraps 0x62c680 and skips it, so the pick only reads what the records hold. A
  * record that no screen has updated today shows the value of its last update. */
 #include "win.h"
+#include "engine_fit.h"
 #include "pick_score.h"
 
 #include <limits.h>
@@ -149,20 +150,7 @@ enum { ACCELERATION = 1, AGGRESSION, AGILITY, ANTICIPATION, BALANCE, BRAVERY, CR
        LONG_SHOTS, MARKING, OFF_THE_BALL, PACE, PASSING, POSITIONING, REFLEXES, SET_PIECES, STAMINA,
        STRENGTH, TACKLING, TEAMWORK, TECHNIQUE, WORK_RATE };
 
-/* The key attributes of each position (spec 2026-10-15-features-0.4.0, Q138 to Q140), ended by 0. A
- * sweeper uses the DC list, a slot without a side (a sub) the centre list, and AML, AMR and DM on a side
- * the AMC and DMC lists. */
-enum { ROLE_GK, ROLE_DC, ROLE_DLR, ROLE_DMC, ROLE_MC, ROLE_MLR, ROLE_AM, ROLE_FC };
-static const uint8_t keys[][7] = {
-    [ROLE_GK] = {HANDLING, REFLEXES, AGILITY, POSITIONING, JUMPING},
-    [ROLE_DC] = {TACKLING, MARKING, HEADING, POSITIONING, STRENGTH, JUMPING},
-    [ROLE_DLR] = {TACKLING, MARKING, PACE, POSITIONING, CROSSING},
-    [ROLE_DMC] = {TACKLING, POSITIONING, PASSING, TEAMWORK, WORK_RATE},
-    [ROLE_MC] = {PASSING, DECISIONS, TEAMWORK, WORK_RATE, TECHNIQUE},
-    [ROLE_MLR] = {CROSSING, DRIBBLING, PACE, PASSING, TECHNIQUE},
-    [ROLE_AM] = {PASSING, CREATIVITY, DECISIONS, TECHNIQUE, FLAIR},
-    [ROLE_FC] = {FINISHING, OFF_THE_BALL, ANTICIPATION, TECHNIQUE, PACE},   /* Q140 */
-};
+/* The key attributes of each position: the engine's (engine_role_attributes, engine_fit.c). */
 
 /* attr[k] is 0 for an attribute that the screen of the viewer hides (0x543280). */
 typedef struct { uint32_t staff, data; int condition, age, ability; uint8_t attr[ATTRIBUTES + 1]; } Candidate;
@@ -176,42 +164,39 @@ static int by_condition(const void *a, const void *b)
     return x->staff < y->staff ? -1 : x->staff > y->staff;
 }
 
-/* The fit of a player for a slot mask, 1 to 20: the lower of the position and the side rating. For D or
- * DM with a side, the wing-back rating (+0x16) counts as a position rating, as in the original's scorer
- * 0x6e2f20. When bit is not NULL it gets the position bit of the mask whose rating gives the fit (the
- * first on a tie; D or DM for the wing-back rating). */
+/* The fit of a player for a slot, 1 to 20, from the match engine's fit (engine_fit.c: the line and side
+ * ratings of both of the slot's codes, scaled by Versatility, 0 = no penalty): 20 + 2 x the engine's fit,
+ * at least 1. So a player with an engine penalty ranks below one without, and fit 10 (ABLE) is an engine
+ * penalty of 5. The secondary code of a slot is that of the tactic (+0x14e), else the slot's own code. */
+static uint16_t cur_mask[SLOTS + MAX_SUBS], cur_sec[SLOTS + MAX_SUBS];
+static int cur_count;
+
+static uint16_t sec_of(uint16_t mask)
+{
+    for (int i = 0; i < cur_count; i++)
+        if (cur_mask[i] == mask) return cur_sec[i];
+    return mask;
+}
+
 static int fit_bit(const Candidate *c, uint16_t mask, uint16_t *bit)
 {
-    int pos = 0, side = 20;
-    if (bit) *bit = 0;
-    for (unsigned i = 0; i < sizeof positions / sizeof *positions; i++)
-        if (mask & positions[i].bit) {
-            int r = rd8(g_mem, c->data + positions[i].at);
-            if (r > pos) { pos = r; if (bit) *bit = positions[i].bit; }
-        }
-    if (!(mask & 1) && (mask & 0x880) && (mask & 0xc)) {
-        int r = rd8(g_mem, c->data + 0x16);
-        if (r > pos) { pos = r; if (bit) *bit = (mask & 0x4) ? 0x4 : 0x8; }
+    if (bit) {
+        *bit = 0;
+        for (unsigned i = 0; i < sizeof positions / sizeof *positions; i++)
+            if (mask & positions[i].bit) { *bit = positions[i].bit; break; }
     }
-    if (!(mask & 1)) {
-        if (mask & 0x80) side = rd8(g_mem, c->data + 0x18);
-        else if (mask & 0x800) side = rd8(g_mem, c->data + 0x17);
-        else if (mask & 0x700) side = rd8(g_mem, c->data + 0x19);
-    }
-    return pos < side ? pos : side;
+    int e = engine_fit(c->data, mask, sec_of(mask), 0, NULL, 0);
+    int f = 20 + 2 * e;
+    return f < 1 ? 1 : f > 20 ? 20 : f;
 }
 
 static int fit(const Candidate *c, uint16_t mask) { return fit_bit(c, mask, NULL); }
 
-/* The key attributes of a slot's position, for a player: the role and the fit, as value() takes them. */
-static int role_of(const Candidate *c, uint16_t mask, int *f)
+/* The attributes the engine uses in a slot's role, and the fit, as value() takes them. */
+static const uint8_t *role_keys(const Candidate *c, uint16_t mask, int *f)
 {
-    uint16_t bit;
-    *f = fit_bit(c, mask, &bit);
-    int wide = (mask & 0x880) != 0;
-    return bit == 0x1 ? ROLE_GK : bit == 0x2 ? ROLE_DC : bit == 0x4 ? (wide ? ROLE_DLR : ROLE_DC)
-         : bit == 0x8 ? ROLE_DMC : bit == 0x10 ? (wide ? ROLE_MLR : ROLE_MC) : bit == 0x20 ? ROLE_AM
-         : ROLE_FC;
+    *f = fit_bit(c, mask, NULL);
+    return engine_role_attributes(engine_role(mask, sec_of(mask)));
 }
 
 /* The value of a player in a slot: the sum of the key attributes of the position times fit times 60
@@ -222,8 +207,9 @@ static int role_of(const Candidate *c, uint16_t mask, int *f)
 static int value(const Candidate *c, uint16_t mask)
 {
     if ((mask & 1) && rd8(g_mem, c->data + 0x0f) < ABLE) return -1;
-    int f, role = role_of(c, mask, &f);
-    return pick_value(c->attr, keys[role], f);
+    int f;
+    const uint8_t *k = role_keys(c, mask, &f);
+    return pick_value(c->attr, k, f);
 }
 
 static int rank_of(int v) { return pick_rank(v); }
@@ -460,6 +446,13 @@ static int compute(uint32_t club, uint32_t team_index, int kind, const uint16_t 
     for (int s = 0; s < slots; s++)
         masks[s] = s >= SLOTS ? sub_masks[s - SLOTS]
                  : formation ? formation[s] : (uint16_t)rd16(g_mem, tactic + 0x12d + 2 * (uint32_t)s);
+
+    cur_count = slots;
+    for (int s = 0; s < slots; s++) {
+        cur_mask[s] = masks[s];
+        cur_sec[s] = s < SLOTS && tactic ? (uint16_t)rd16(g_mem, tactic + 0x14e + 2 * (uint32_t)s) : masks[s];
+        if (!cur_sec[s]) cur_sec[s] = masks[s];
+    }
 
     Candidate c[50];
     int n = load(club, fixture, viewer, c, NULL);

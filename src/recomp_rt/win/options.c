@@ -73,6 +73,10 @@ static const OptionDef defs[OPT_COUNT] = {
         "network_classic = on joins and hosts network games of the original program (also a patched cm0102.exe, such as a mod): no Bosman join check, so no game password, ping or kick. off: Bosman Edition network games only."},
     [OPT_NO_AI_OFFERS] = {"no_ai_offers", KIND_SWITCH, "on", NULL,
         "no_ai_offers = on: computer clubs make no transfer or loan offers for the players of human managers' clubs (no news, no unsettled players). Offers between human managers stay. off: as the original."},
+    [OPT_ATTRIBUTE_FOCUS] = {"attribute_focus", KIND_SWITCH, "on", NULL,
+        "attribute_focus = on shows in green, on the player profile, the attributes that the match engine uses for the player's best position (the one with no position penalty)."},
+    [OPT_TACTIC_ASSISTANT] = {"tactic_assistant", KIND_SWITCH, "on", NULL,
+        "tactic_assistant = on: on the tactics screen a gold ring marks each position where the player has no engine penalty, and the mouse over a position shows what is missing."},
 };
 
 #define TEXT_MAX 1100
