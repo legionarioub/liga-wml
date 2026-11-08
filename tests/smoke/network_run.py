@@ -60,6 +60,11 @@ checks 7 and 10 and:
    11  each joiner joined through the relay and the host held one relay connection; the relay lines of the
        host's log give the frames that it sent (batches of about 50 ms)
 
+--pure runs a pure build (CMake RECOMP_PURE, docs/research/2026-11-08-pure-build-result.md) of a mod's exe such as
+GS Mod: the game shows no settings box at its first start, so the run opens Game Settings from Setup Game (8 items)
+for Background Changes Off, then Network Play at (277, 389).
+The LAN run only (no lobby, no relay).
+
 --game-name <word> names the host's game (default Bosman). --remote n (with --relay and --lobby-url) runs the host only and waits --remote-wait seconds (default 1800) at
 its Enter Name for n joiners on other computers, for example the GitHub machines of
 .github/workflows/online-join.yml (tests/smoke/relay_join_remote.py). The checks are 1, 4 (the host's side, n
@@ -102,6 +107,18 @@ START = [
     "8500 click 662 524",                   # settings: Ok
     "wait setup",
     "1000 click 277 346",                   # Network Play
+]
+# --pure: a pure build of GS Mod. No settings box at the first start, so Game Settings (the item at (612, 389)) turns
+# Background Changes off, then Network Play is the item at (277, 389).
+START_PURE = [
+    smoke_run.INTRO_CLICK,
+    "wait setup",
+    "1000 click 612 389",                   # Game Settings
+    "wait screen:0x823950",
+    "3200 click 522 272",                   # Background Changes Off
+    "4000 click 662 524",                   # Ok
+    "wait setup",
+    "1000 click 277 389",                   # Network Play
 ]
 GAME_NAME = "Bosman"                        # --game-name: one word, for a run on the public lobby
 NAME_BUILD = "0x820f50"                     # Enter Name of a new human manager (setup_add_human_manager)
@@ -342,6 +359,9 @@ def main(argv):
     rest = args[2:]
     while rest:
         k = rest.pop(0)
+        if k == "--pure":
+            START[:] = START_PURE
+            continue
         if k in ("--lobby", "--relay"):
             lobby, relay = True, relay or k == "--relay"
             continue
