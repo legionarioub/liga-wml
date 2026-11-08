@@ -360,9 +360,11 @@ SDL_Scancode SDL_GetScancodeFromKey(SDL_Keycode k)
 
 /* Events from the page's ring. */
 void web_user_import_pending(void);
+void web_user_poll(int force);
 
 int SDL_PollEvent(SDL_Event *e)
 {
+    web_user_poll(0);                      /* the game's writes into IndexedDB (web_user.c) */
     static int32_t imports_seen;
     int32_t imports = __atomic_load_n(&shared.imports, __ATOMIC_SEQ_CST);
     if (imports != imports_seen) {         /* "Enviar save": a file for /user while the game runs */

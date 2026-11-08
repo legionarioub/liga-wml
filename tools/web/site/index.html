@@ -318,6 +318,7 @@ function wire(slot, ptr, url, onText) {
   return k;
 }
 M.webNet = {
+  ip: w => [w & 255, (w >>> 8) & 255, (w >>> 16) & 255, w >>> 24].join('.'),
   connect(slot, addr, port, me, ptr) {
     const url = relayUrl + '?c=' + addr + ':' + port + '&from=' + me;
     console.log('page: net: connect ' + addr + ':' + port);

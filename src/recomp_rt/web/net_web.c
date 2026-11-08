@@ -204,11 +204,10 @@ int hn_listen(hn_sock s, int backlog)
     atomic_store(&k->state, ST_LISTEN);
     /* Reachable from other browsers: register this address and port at the relay. */
     if (!k->baddr || k->baddr == my_addr) {
-        char a[16];
-        ip_text(my_addr, a);
         k->ws = 1;
-        MAIN_THREAD_ASYNC_EM_ASM({ Module.webNet && Module.webNet.listen($0, UTF8ToString($1), $2, $3); },
-                                 (int)s, a, (int)k->bport, k);
+        /* An async call: no pointer to this stack; the address goes as its number (network order). */
+        MAIN_THREAD_ASYNC_EM_ASM({ Module.webNet && Module.webNet.listen($0, Module.webNet.ip($1), $2, $3); },
+                                 (int)s, (int)my_addr, (int)k->bport, k);
     }
     return 0;
 }
@@ -272,13 +271,12 @@ int hn_connect(hn_sock s, uint32_t addr, uint16_t port, int timeout_ms)
         }
         return fail(10061);         /* WSAECONNREFUSED */
     }
-    char a[16], me[16];
+    char a[16];
     ip_text(addr, a);
-    ip_text(my_addr, me);
     k->ws = 1;
     atomic_store(&k->state, ST_CONNECTING);
-    MAIN_THREAD_ASYNC_EM_ASM({ Module.webNet && Module.webNet.connect($0, UTF8ToString($1), $2, UTF8ToString($3), $4); },
-                             (int)s, a, (int)port, me, k);
+    MAIN_THREAD_ASYNC_EM_ASM({ Module.webNet && Module.webNet.connect($0, Module.webNet.ip($1), $2, Module.webNet.ip($3), $4); },
+                             (int)s, (int)addr, (int)port, (int)my_addr, k);
     uint64_t until = hn_ms() + (uint64_t)(timeout_ms > 0 ? timeout_ms : 10000);
     while (atomic_load(&k->state) == ST_CONNECTING && hn_ms() < until) usleep(2000);
     int st = atomic_load(&k->state);

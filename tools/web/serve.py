@@ -4,6 +4,7 @@
     python3 -I tools/web/serve.py <site folder> [--port 8080] [--game <game folder>]
 
 - Cross-Origin-Opener-Policy and Cross-Origin-Embedder-Policy, so the page may use SharedArrayBuffer (threads);
+- Content-Encoding: gzip for /game/...gz (the gzip copies of make_manifest.py);
 - byte ranges (Accept-Ranges, 206 Partial Content), which the lazy game files need; python -m http.server has none;
 - /game/... from --game when given (so the 900 MB folder need not be copied into the site), "//" merged as Apache does.
 """
@@ -23,6 +24,8 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         self.send_header('Cross-Origin-Resource-Policy', 'same-origin')
         self.send_header('Accept-Ranges', 'bytes')
         self.send_header('Cache-Control', 'no-cache')
+        if self.path.split('?', 1)[0].startswith('/game/') and self.path.split('?', 1)[0].endswith('.gz'):
+            self.send_header('Content-Encoding', 'gzip')     # as game.htaccess: the browser inflates it
         super().end_headers()
 
     def log_message(self, fmt, *args):

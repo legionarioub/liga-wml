@@ -1,12 +1,25 @@
-# The game folder of the web build (copy as game\.htaccess, e.g. C:\xampp\htdocs\cm0102\game\.htaccess).
-# The game reads its files in 1 MB pieces with HTTP range requests (WasmFS fetch backend): no compression here,
-# which would turn a range into a whole-file download, and a long cache, since a release puts its data in a new
-# folder (game-<version>) rather than changing files in place.
+# The game folder of the web build (copy as .htaccess into the game folder of the site, for example
+# C:\xampp\htdocs\cm0102\game\.htaccess). Design: docs/research/2026-11-08-web-gs-mvp.md.
+#
+# - The game reads its files in 1 MB pieces with HTTP range requests: no compression of those (it would turn a
+#   range into a whole-file download).
+# - The gzip copies that make_manifest.py writes (*.gz, e.g. Data\language.ldb.gz: 200 MB packed to 4 MB) go out
+#   as they are with "Content-Encoding: gzip": the browser unpacks them.
+# - Cross-origin isolation headers also here: the page's worker fetches these files.
 <IfModule mod_deflate.c>
     SetEnv no-gzip 1
 </IfModule>
+<IfModule mod_mime.c>
+    RemoveEncoding .gz
+    RemoveType .gz
+</IfModule>
 <IfModule mod_headers.c>
-    Header set Cache-Control "public, max-age=604800"
+    Header always set Cross-Origin-Resource-Policy "same-origin"
+    Header set Cache-Control "public, max-age=86400"
     Header set Accept-Ranges bytes
+    <FilesMatch "\.gz$">
+        ForceType application/octet-stream
+        Header set Content-Encoding gzip
+    </FilesMatch>
 </IfModule>
 Options -Indexes

@@ -13,6 +13,7 @@ Each page's console goes to <work>/<NAME>.log. The driver reads new lines of <wo
     A shot NAME          saves the canvas as <work>/NAME.png
     A upload PATH        "Enviar save" with that file
     A download NAME      selects the save NAME (e.g. wml.sav) and "Baixar save"; the file goes to <work>/dl-NAME
+    A reload             reloads the page (the saves stay in IndexedDB)
     A eval JS            evaluates JS in the page, prints the result to <work>/drive.log
     wait SECONDS
     quit
@@ -116,6 +117,8 @@ def main(argv):
                     with page.expect_download(timeout=120000) as d:
                         page.click('#download')
                     d.value.save_as(os.path.join(work, 'dl-' + arg))
+                elif cmd == 'reload':
+                    page.reload()
                 elif cmd == 'eval':
                     log('eval -> %r' % (page.evaluate(arg),))
                 else:

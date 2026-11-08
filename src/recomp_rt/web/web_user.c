@@ -6,11 +6,10 @@
  *   - At the start, and when the player sends a save from the PC ("Enviar save"), the page gives a file as a Blob
  *     URL. web_user_import reads it here, in the game's worker, with a synchronous XMLHttpRequest for the Blob and
  *     FileReaderSync on 4 MB slices, so a 154 MB save never sits whole in JavaScript memory.
- *   - When the game closed a file it wrote, or renamed or deleted one (host/posix.c calls the hooks below), the
- *     file's bytes go to the page in 8 MB pieces (synchronous calls to the main thread, which copies each piece
- *     before the call returns), and the page stores them as one Blob in IndexedDB.
- *
- * Files written through stdio (host_fopen: settings.txt) are noted and sent at the next close or after 5 s. */
+ *   - When the game wrote a file (host/posix.c calls the hooks below at open, close, rename and delete) and then
+ *     left it alone for QUIET_MS, the file's bytes go to the page in 8 MB pieces (synchronous calls to the main
+ *     thread, which copies each piece before the call returns), and the page stores them as one Blob in IndexedDB.
+ *     Renames and deletes go to the page as such. The game's work files (temp/, *.tmp) are not kept. */
 #include <emscripten.h>
 #include <emscripten/threading.h>
 #include <fcntl.h>
@@ -129,15 +128,18 @@ static void sync_file(const char *path)
     close(fd);
 }
 
-static void sync_dirty(void)
+/* A file is sent when the game left it alone for QUIET_MS: the game opens and closes a save about 130 times while
+ * it writes it, so a send at each close would copy the 150 MB again and again. Sends run on the game's thread (from
+ * SDL_PollEvent, web_sdl.c), between the game's own file calls, so a file never changes while it is read. */
+#define QUIET_MS 1500
+
+static double dirty_at[MAX_DIRTY];
+
+static int open_for_write(const char *path)
 {
-    pthread_mutex_lock(&lock);
-    int n = ndirty;
-    char list[MAX_DIRTY][512];
-    memcpy(list, dirty, sizeof(list[0]) * (size_t)n);
-    ndirty = 0;
-    pthread_mutex_unlock(&lock);
-    for (int i = 0; i < n; i++) sync_file(list[i]);
+    for (int i = 0; i < MAX_FD; i++)
+        if (fd_path[i] && !strcmp(fd_path[i], path)) return 1;
+    return 0;
 }
 
 static void note_dirty(const char *path)
@@ -146,7 +148,41 @@ static void note_dirty(const char *path)
     int i;
     for (i = 0; i < ndirty && strcmp(dirty[i], path); i++) {}
     if (i == ndirty && ndirty < MAX_DIRTY) snprintf(dirty[ndirty++], sizeof dirty[0], "%s", path);
+    if (i < MAX_DIRTY) dirty_at[i] = emscripten_get_now();
     pthread_mutex_unlock(&lock);
+}
+
+static int forget_dirty(const char *path)
+{
+    int found = 0;
+    pthread_mutex_lock(&lock);
+    for (int i = 0; i < ndirty; i++)
+        if (!strcmp(dirty[i], path)) {
+            memmove(dirty[i], dirty[i + 1], sizeof dirty[0] * (size_t)(ndirty - i - 1));
+            memmove(&dirty_at[i], &dirty_at[i + 1], sizeof dirty_at[0] * (size_t)(ndirty - i - 1));
+            ndirty--, i--, found = 1;
+        }
+    pthread_mutex_unlock(&lock);
+    return found;
+}
+
+/* The game's thread, often (SDL_PollEvent). force: every dirty file now. */
+void web_user_poll(int force)
+{
+    double now = emscripten_get_now();
+    for (;;) {
+        char path[512] = "";
+        pthread_mutex_lock(&lock);
+        for (int i = 0; i < ndirty; i++)
+            if ((force || now - dirty_at[i] >= QUIET_MS) && !open_for_write(dirty[i])) {
+                snprintf(path, sizeof path, "%s", dirty[i]);
+                break;
+            }
+        pthread_mutex_unlock(&lock);
+        if (!path[0]) return;
+        forget_dirty(path);
+        sync_file(path);
+    }
 }
 
 void web_user_opened(int fd, const char *path, int flags)
@@ -162,10 +198,9 @@ void web_user_closed(int fd)
     if (fd >= 0 && fd < MAX_FD && fd_path[fd]) {
         char *p = fd_path[fd];
         fd_path[fd] = NULL;
-        sync_file(p);
+        note_dirty(p);
         free(p);
     }
-    sync_dirty();
 }
 
 void web_user_fopened(const char *path, const char *mode)
@@ -173,20 +208,21 @@ void web_user_fopened(const char *path, const char *mode)
     if (kept(path) && strpbrk(mode, "wa+")) note_dirty(path);
 }
 
-void web_user_deleted(const char *path);
+void web_user_deleted(const char *path)
+{
+    if (!kept(path)) return;
+    forget_dirty(path);
+    MAIN_THREAD_EM_ASM({ Module.webUser && Module.webUser.remove(UTF8ToString($0)); }, path);
+}
 
 void web_user_renamed(const char *from, const char *to)
 {
-    if (kept(from) && kept(to))
+    if (kept(from) && forget_dirty(from)) {            /* not sent yet: send it under its new name */
+        MAIN_THREAD_EM_ASM({ Module.webUser && Module.webUser.remove(UTF8ToString($0)); }, from);
+        if (kept(to)) note_dirty(to);
+    } else if (kept(from) && kept(to)) {
+        forget_dirty(to);
         MAIN_THREAD_EM_ASM({ Module.webUser && Module.webUser.rename(UTF8ToString($0), UTF8ToString($1)); }, from, to);
-    else if (kept(to)) sync_file(to);
+    } else if (kept(to)) note_dirty(to);
     else if (kept(from)) web_user_deleted(from);
 }
-
-void web_user_deleted(const char *path)
-{
-    if (kept(path)) MAIN_THREAD_EM_ASM({ Module.webUser && Module.webUser.remove(UTF8ToString($0)); }, path);
-}
-
-/* Called every few seconds from the helper thread of web_host.c. */
-void web_user_tick(void) { sync_dirty(); }

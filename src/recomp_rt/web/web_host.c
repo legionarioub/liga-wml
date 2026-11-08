@@ -55,10 +55,10 @@ static void make_dirs(const char *path)
 }
 
 void web_user_import_pending(void);                              /* web_user.c */
-void web_user_tick(void);
 
 backend_t web_http_fs_create(const char *url);                   /* web_http_fs.cpp */
 void web_http_fs_file(const char *path, double size);
+void web_http_fs_gzip(const char *path);
 void web_http_fs_stats(uint64_t *requests, uint64_t *bytes, uint32_t *cached_blocks);
 
 /* A line on the console when the game folder was read again (the design doc's measurements of the traffic). */
@@ -68,7 +68,6 @@ static void *log_traffic(void *arg)
     uint64_t last = 0;
     for (;;) {
         sleep(5);
-        web_user_tick();
         uint64_t req, bytes;
         uint32_t cached;
         web_http_fs_stats(&req, &bytes, &cached);
@@ -105,6 +104,7 @@ int main(int argc, char **argv)
         if (end) *end = 0;
         char *name = line[0] == 'f' && line[1] == ' ' ? strchr(line + 2, ' ') : NULL;
         if (name) web_http_fs_file(name + 1, strtod(line + 2, NULL));
+        if (line[0] == 'g' && line[1] == ' ') web_http_fs_gzip(line + 2);
         if (!end) break;
         *end = '\n';
         line = end + 1;
@@ -131,6 +131,15 @@ int main(int argc, char **argv)
             int fd = open(path, O_CREAT | O_RDONLY, 0444);
             if (fd < 0) fprintf(stderr, "web: cannot make %s: %s\n", path, strerror(errno));
             else { close(fd); files++; }
+        } else if (line[0] == 'l' && line[1] == ' ') {
+            /* "l <path> <target>": a folder that is another one (GS Mod reads Data023, which is its Data) */
+            char *target = strchr(line + 2, ' ');
+            if (!target) continue;
+            *target++ = 0;
+            snprintf(path, sizeof path, "/game/%s", line + 2);
+            char to[1024];
+            snprintf(to, sizeof to, "/game/%s", target);
+            if (symlink(to, path)) fprintf(stderr, "web: cannot link %s: %s\n", path, strerror(errno));
         }
     }
 #ifdef CM0102_IMAGE_NAME

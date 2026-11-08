@@ -52,6 +52,24 @@ EM_JS(int, web_http_get, (const char *url, double start, int len, uint8_t *dst),
     return b.length;
 });
 
+/* The whole of url (a gzip file that the server sends with Content-Encoding: gzip, so the browser inflates it) into
+ * dst, which holds size bytes. The bytes read, or -status. */
+EM_JS(int, web_http_get_whole, (const char *url, double size, uint8_t *dst), {
+    var x = new XMLHttpRequest();
+    x.open('GET', UTF8ToString(url).split('%').join('%25').split('#').join('%23').split('?').join('%3F'), false);
+    x.responseType = 'arraybuffer';
+    try {
+        x.send(null);
+    } catch (e) {
+        return -1;
+    }
+    if (x.status != 200) return -(x.status || 1);
+    var b = new Uint8Array(x.response);
+    if (b.length != size) return -2;
+    HEAPU8.set(b, dst);
+    return b.length;
+});
+
 namespace {
 
 const size_t BLOCK = 1u << 20;
@@ -60,10 +78,12 @@ const size_t RUN_MAX = 8;            /* blocks in one request at most */
 std::mutex cache_mutex;
 size_t cache_max_blocks = 192;       /* WEB_HTTP_CACHE_MB */
 std::unordered_map<std::string, off_t> sizes;   /* path below the folder -> size, from the manifest */
+std::unordered_map<std::string, bool> gzipped;  /* files with a <path>.gz beside them ("g" lines of the manifest) */
 std::string base_url;
 uint64_t stat_requests, stat_bytes;
 
 class HttpFile;
+HttpFile *kept_whole;                /* the last gz file closed keeps its bytes until another one is closed */
 struct Key {
     HttpFile *file;
     uint32_t block;
@@ -80,11 +100,29 @@ std::list<Key> lru;                  /* the front: used last */
 std::unordered_map<Key, Entry, KeyHash> blocks;
 
 class HttpFile : public DataFile {
+    friend class HttpDirectory;
     std::string url;
     off_t size;
+    bool gz;                         /* read whole from url + ".gz" on first read, kept while the file is open */
+    std::vector<uint8_t> whole;
+    int opens = 0;
 
-    int open(oflags_t flags) override { return (flags & O_ACCMODE) == O_RDONLY ? 0 : -EACCES; }
-    int close() override { return 0; }
+    int open(oflags_t flags) override
+    {
+        if ((flags & O_ACCMODE) != O_RDONLY) return -EACCES;
+        opens++;
+        return 0;
+    }
+    int close() override
+    {
+        std::lock_guard<std::mutex> lock(cache_mutex);
+        if (opens > 0 && --opens == 0 && !whole.empty() && kept_whole != this) {
+            if (kept_whole) kept_whole->drop_whole();
+            kept_whole = this;       /* GS Mod opens language.ldb twice at the start */
+        }
+        return 0;
+    }
+    void drop_whole() { if (!opens) std::vector<uint8_t>().swap(whole); }
     int flush() override { return 0; }
     off_t getSize() override { return size; }
     int setSize(off_t) override { return -EACCES; }
@@ -127,6 +165,24 @@ class HttpFile : public DataFile {
         if (offset >= size || !len) return 0;
         if ((off_t)len > size - offset) len = (size_t)(size - offset);
         std::lock_guard<std::mutex> lock(cache_mutex);
+        if (gz) {
+            if (whole.empty()) {
+                whole.resize((size_t)size);
+                int n = web_http_get_whole((url + ".gz").c_str(), (double)size, whole.data());
+                if (n != (int)size) {
+                    fprintf(stderr, "web: %s.gz: HTTP %d, reading by ranges\n", url.c_str(), -n);
+                    std::vector<uint8_t>().swap(whole);
+                    gz = false;
+                } else {
+                    stat_requests++;
+                    stat_bytes += (uint64_t)size;
+                }
+            }
+            if (gz) {
+                memcpy(buf, whole.data() + offset, len);
+                return (ssize_t)len;
+            }
+        }
         uint32_t first = (uint32_t)(offset / BLOCK), last = (uint32_t)((offset + (off_t)len - 1) / BLOCK);
         /* Fetch the missing blocks, consecutive ones together. */
         for (uint32_t b = first; b <= last;) {
@@ -153,8 +209,8 @@ class HttpFile : public DataFile {
     }
 
 public:
-    HttpFile(const std::string &url, off_t size, mode_t mode, backend_t backend)
-        : DataFile(mode, backend), url(url), size(size) {}
+    HttpFile(const std::string &url, off_t size, bool gz, mode_t mode, backend_t backend)
+        : DataFile(mode, backend), url(url), size(size), gz(gz) {}
 };
 
 class HttpDirectory : public MemoryDirectory {
@@ -166,7 +222,8 @@ class HttpDirectory : public MemoryDirectory {
     {
         std::shared_ptr<DataFile> f;
         auto it = sizes.find(child(name));
-        if (it != sizes.end()) f = std::make_shared<HttpFile>(base_url + "/" + child(name), it->second, 0444, getBackend());
+        if (it != sizes.end()) f = std::make_shared<HttpFile>(base_url + "/" + child(name), it->second,
+                                                               gzipped.count(child(name)) > 0, 0444, getBackend());
         else f = std::make_shared<MemoryDataFile>(mode, getBackend());
         insertChild(name, f);
         return f;
@@ -212,6 +269,8 @@ backend_t web_http_fs_create(const char *url)
 
 /* A file of the manifest: its path below the folder ('/') and its size. */
 void web_http_fs_file(const char *path, double size) { sizes[path] = (off_t)size; }
+/* A file of the manifest whose gzip copy <path>.gz lies beside it on the server. */
+void web_http_fs_gzip(const char *path) { gzipped[path] = true; }
 
 /* Requests and bytes so far (the design doc's measurements). */
 void web_http_fs_stats(uint64_t *requests, uint64_t *bytes, uint32_t *cached_blocks)
