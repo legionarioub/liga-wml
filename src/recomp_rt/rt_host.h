@@ -6,7 +6,30 @@
 
 #include "rt.h"
 
+#if defined(RECOMP_WEB) && !defined(RECOMP_COMPACT_MAP)
+#define RECOMP_COMPACT_MAP 1
+#endif
+
+#ifdef RECOMP_COMPACT_MAP
+/* The compact map of the web build (docs/research/2026-11-08-web-port-design.md): every region that is memory lies
+ * below RT_GUEST_SPAN, so that the guest is one block of wasm32 memory beside emscripten's own heap. The values that
+ * are only names (the return address of the runtime, the host functions, the kernel32 and standard handles) stay
+ * above the span, where no block of memory can have them. The image of cm0102.exe keeps 0x400000. A native build
+ * can use the map too (-DRECOMP_COMPACT_MAP), to check a game with it against the normal map. */
+#define RT_GUEST_SPAN 0x70000000u
+#define RT_GAME_STACK_BASE 0x01000000u   /* main.c: 16 MB */
+#define RT_STACK_BASE 0x02000000u
+#define RT_STACK_SIZE 0x100000u
+#define RT_STACK_TOP (RT_STACK_BASE + RT_STACK_SIZE - 0x1000u)
+#define RT_STATIC_BASE 0x02200000u       /* kernel32.c: 32 MB */
+#define RT_RETURN_ADDR 0x7F000000u
+#define RT_HEAP_BASE 0x18000000u
+#define RT_HEAP_SIZE 0x40000000u
+#define RT_HEAP_ARENA (RT_GUEST_SPAN - RT_HEAP_BASE)   /* 1408 MB */
+#define RT_HOST_FN_BASE 0x73000000u
+#else
 /* The same layout as the Unicorn run of tests/recomp/reference.py. */
+#define RT_GUEST_SPAN 0x100000000ull
 #define RT_STACK_BASE 0x20000000u
 #define RT_STACK_SIZE 0x100000u
 #define RT_STACK_TOP (RT_STACK_BASE + RT_STACK_SIZE - 0x1000u)
@@ -18,6 +41,7 @@
 #define RT_HEAP_ARENA 0x7F000000u
 /* Host functions (COM methods, GetProcAddress results) get addresses from here up; see rt_host_fn. */
 #define RT_HOST_FN_BASE 0x63000000u
+#endif
 
 typedef struct { uint32_t iat, stub; } RtIat;
 extern const RtIat rt_iat[];
@@ -48,7 +72,11 @@ void rt_heap_set_arena(uint32_t bytes);
 uint32_t rt_heap_arena_bytes(void);       /* the arena: RT_HEAP_ARENA, or RECOMP_HEAP_ARENA_MB */
 /* The zone (heap.c): while rt_heap_zone returns 1, new blocks come from RT_ZONE_BASE up (the player search,
  * playersearch.c). NULL: no zone. rt_heap_zone_top: the top of the zone, for the test. */
+#ifdef RECOMP_COMPACT_MAP
+#define RT_ZONE_BASE 0x08000000u
+#else
 #define RT_ZONE_BASE 0x50000000u
+#endif
 #define RT_ZONE_SIZE 0x10000000u
 extern int (*rt_heap_zone)(void);
 uint32_t rt_heap_zone_top(void);

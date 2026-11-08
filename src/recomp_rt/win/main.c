@@ -30,7 +30,11 @@ char win_command_line[1024];
 int win_trace;
 
 /* The game's stack: 16 MB below the runtime's memory. */
+#ifdef RT_GAME_STACK_BASE
+#define GAME_STACK_BASE RT_GAME_STACK_BASE      /* the compact map (rt_host.h) */
+#else
 #define GAME_STACK_BASE 0x10000000u
+#endif
 #define GAME_STACK_SIZE 0x01000000u
 #define GAME_STACK_TOP (GAME_STACK_BASE + GAME_STACK_SIZE - 0x100u)
 

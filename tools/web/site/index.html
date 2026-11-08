@@ -1,0 +1,152 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CM 01/02 Bosman Edition</title>
+<style>
+  :root { --bg: #10141a; --fg: #d8dee6; --muted: #8a94a3; --accent: #3a8f5c; }
+  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--fg);
+               font: 14px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  #wrap { display: flex; flex-direction: column; align-items: center; justify-content: center; min-height: 100%;
+          padding: 16px; box-sizing: border-box; gap: 8px; }
+  canvas { background: #000; width: min(100%, calc((100vh - 64px) * 4 / 3)); image-rendering: auto;
+           outline: none; touch-action: none; }
+  #status { color: var(--muted); font-size: 13px; min-height: 1.4em; text-align: center; }
+  #bar { display: flex; gap: 8px; }
+  button { background: #1d2530; color: var(--fg); border: 1px solid #2c3746; border-radius: 4px; padding: 4px 10px;
+           font: inherit; cursor: pointer; }
+</style>
+</head>
+<body>
+<div id="wrap">
+  <canvas id="screen" width="800" height="600" tabindex="0"></canvas>
+  <div id="status">Loading…</div>
+  <div id="bar"><button id="full" type="button">Full screen</button></div>
+</div>
+<script src="cm0102.js"></script>
+<script>
+'use strict';
+// The page of the web build (docs/research/2026-11-08-web-port-design.md). The game runs in a worker; this page
+// draws the newest frame that the game published (src/recomp_rt/web/web_sdl.c) and writes input into its ring.
+const canvas = document.getElementById('screen');
+const status = document.getElementById('status');
+const ctx = canvas.getContext('2d');
+const say = t => { status.textContent = t; };
+if (!self.crossOriginIsolated) say('This page needs the COOP/COEP headers (see tools/web/apache/.htaccess).');
+
+// The words of the shared block (web_sdl.c, WebShared).
+const W = { magic: 0, seq: 1, index: 2, w: 3, h: 4, frame0: 5, frame1: 6, head: 7, tail: 8, cap: 9, ring: 10,
+            cursor: 11, quit: 12 };
+let shared = null, i32 = null, u8 = null, lastSeq = -1, image = null, frames = 0;
+
+function views() {
+  const buf = shared.memory.buffer;      // the memory grows: take new views when it did
+  if (!i32 || i32.buffer.byteLength !== buf.byteLength) { i32 = new Int32Array(buf); u8 = new Uint8ClampedArray(buf); }
+}
+function word(k) { return Atomics.load(i32, (shared.addr >> 2) + W[k]); }
+
+const cursors = ['default', 'text', 'wait', 'crosshair', 'progress', 'nwse-resize', 'nesw-resize', 'ew-resize',
+                 'ns-resize', 'move', 'not-allowed', 'pointer'];
+function draw() {
+  if (shared) {
+    views();
+    const seq = word('seq');
+    if (seq !== lastSeq) {
+      lastSeq = seq;
+      const w = word('w'), h = word('h'), at = word(word('index') ? 'frame1' : 'frame0');
+      if (w && h && at) {
+        if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
+        if (!image || image.width !== w || image.height !== h) image = ctx.createImageData(w, h);
+        image.data.set(u8.subarray(at, at + w * h * 4));
+        ctx.putImageData(image, 0, 0);
+        if (++frames === 1) say('Running.');
+      }
+    }
+    const c = word('cursor');
+    canvas.style.cursor = c < 0 ? 'none' : (cursors[c] || 'default');
+  }
+  requestAnimationFrame(draw);
+}
+requestAnimationFrame(draw);
+
+// Input: 8 words an event (web_sdl.c, WEB_EV_*).
+function send(type, a = 0, b = 0, c = 0, d = 0, e = 0, f = 0, g = 0) {
+  if (!shared) return;
+  views();
+  const base = shared.addr >> 2, head = Atomics.load(i32, base + W.head), tail = Atomics.load(i32, base + W.tail);
+  const cap = i32[base + W.cap];
+  if (head - tail >= cap) return;        // the game is not reading: drop
+  const at = (i32[base + W.ring] >> 2) + (head % cap) * 8;
+  i32.set([type, a, b, c, d, e, f, g], at);
+  Atomics.store(i32, base + W.head, head + 1);
+}
+function gamePoint(ev) {
+  const r = canvas.getBoundingClientRect();
+  return [Math.floor((ev.clientX - r.left) * canvas.width / r.width),
+          Math.floor((ev.clientY - r.top) * canvas.height / r.height)];
+}
+canvas.addEventListener('mousemove', ev => send(1, ...gamePoint(ev)));
+canvas.addEventListener('mousedown', ev => { canvas.focus(); send(2, ...gamePoint(ev), [1, 2, 3, 4, 5][ev.button], 1); ev.preventDefault(); });
+canvas.addEventListener('mouseup', ev => send(2, ...gamePoint(ev), [1, 2, 3, 4, 5][ev.button], 0));
+canvas.addEventListener('contextmenu', ev => ev.preventDefault());
+canvas.addEventListener('wheel', ev => { send(3, ev.deltaY < 0 ? 1 : -1); ev.preventDefault(); }, { passive: false });
+window.addEventListener('blur', () => send(7, 0));
+window.addEventListener('focus', () => send(7, 1));
+
+// SDL key codes: characters are themselves, the others are scancode | 1 << 30 (SDL_keycode.h).
+const K = 1 << 30;
+const named = { Enter: 13, Escape: 27, Backspace: 8, Tab: 9, ' ': 32, Delete: 127,
+  ArrowRight: K | 79, ArrowLeft: K | 80, ArrowDown: K | 81, ArrowUp: K | 82, Insert: K | 73, Home: K | 74,
+  PageUp: K | 75, End: K | 77, PageDown: K | 78, Shift: K | 225, Control: K | 224, Alt: K | 226, Meta: K | 227,
+  BrowserBack: K | 270 };
+function keyCode(ev) {
+  if (named[ev.key] !== undefined) return named[ev.key];
+  const f = /^F(\d+)$/.exec(ev.key);
+  if (f && +f[1] >= 1 && +f[1] <= 12) return K | (57 + +f[1]);
+  if (ev.code.startsWith('Key')) return ev.code.charCodeAt(3) + 32;      // the letter, by its place
+  if (ev.code.startsWith('Digit')) return ev.code.charCodeAt(5);
+  return ev.key.length === 1 ? ev.key.toLowerCase().charCodeAt(0) : 0;
+}
+function mods(ev) {     // KMOD_SHIFT 0x3, KMOD_CTRL 0xc0, KMOD_ALT 0x300, KMOD_GUI 0xc00
+  return (ev.shiftKey ? 1 : 0) | (ev.ctrlKey ? 0x40 : 0) | (ev.altKey ? 0x100 : 0) | (ev.metaKey ? 0x400 : 0);
+}
+canvas.addEventListener('keydown', ev => {
+  const k = keyCode(ev);
+  if (k) send(4, k, mods(ev), 1, ev.repeat ? 1 : 0);
+  if (ev.key.length === 1 && !ev.ctrlKey && !ev.metaKey) {
+    const b = new TextEncoder().encode(ev.key), w = new Int32Array(4);
+    new Uint8Array(w.buffer).set(b.subarray(0, 15));
+    send(5, ...w);
+  }
+  if (k) ev.preventDefault();
+});
+canvas.addEventListener('keyup', ev => { const k = keyCode(ev); if (k) send(4, k, mods(ev), 0, 0); });
+document.getElementById('full').addEventListener('click', () => canvas.requestFullscreen && canvas.requestFullscreen());
+
+// Start: the manifest of the game folder, then the module (its main runs in a worker).
+(async () => {
+  try {
+    const gameUrl = new URL('game', location.href).href;
+    const res = await fetch('manifest.txt');
+    if (!res.ok) throw new Error('manifest.txt: ' + res.status);
+    const manifest = await res.text();
+    say('Starting…');
+    const t0 = performance.now();
+    window.cm0102 = await CM0102({
+      onRuntimeInitialized: () => console.log('page: runtime ready after ' + Math.round(performance.now() - t0) + ' ms'),
+      webGameUrl: gameUrl,
+      webManifest: manifest,
+      webEnv: new URLSearchParams(location.search).getAll('env').join('\n'),   // runtime settings, for tests
+      onWebShared: s => { shared = s; },
+      print: t => console.log(t),
+      printErr: t => console.log(t),
+    });
+  } catch (e) {
+    say('Cannot start: ' + e);
+    console.error(e);
+  }
+})();
+</script>
+</body>
+</html>

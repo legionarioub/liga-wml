@@ -71,7 +71,11 @@ RT_IMPORT(GlobalFree)
 }
 
 /* Memory that the runtime owns and never frees (command line, environment, COM objects, surfaces). */
+#ifdef RT_STATIC_BASE
+#define STATIC_BASE RT_STATIC_BASE              /* the compact map (rt_host.h) */
+#else
 #define STATIC_BASE 0x60000000u
+#endif
 #define STATIC_SIZE 0x02000000u
 static uint32_t static_top = STATIC_BASE;
 
