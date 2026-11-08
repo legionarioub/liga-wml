@@ -24,10 +24,11 @@ static uint16_t u16_at(const uint8_t *p) { uint16_t v; memcpy(&v, p, 2); return 
 
 void rt_init(const char *exe_path)
 {
-    /* 4 GB and a page, so that an access at the top of the 32-bit space stays inside. */
-    size_t span = (size_t)1 << 32;
-    void *m = host_reserve(span + 0x10000);
-    if (!m) rt_fatal("cannot reserve 4 GB of address space");
+    /* 4 GB and a page, so that an access at the top of the 32-bit space stays inside. The compact map of the web
+     * build (rt_host.h) needs only RT_GUEST_SPAN. */
+    uint64_t span = RT_GUEST_SPAN;
+    void *m = host_reserve((size_t)(span + 0x10000));
+    if (!m) rt_fatal("cannot reserve %u MB of address space", (unsigned)(span >> 20));
     g_mem = m;
 
     FILE *f = host_fopen(exe_path, "rb");

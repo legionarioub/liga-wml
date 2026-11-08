@@ -1,0 +1,43 @@
+# The web build on Apache (XAMPP on Windows Server): copy this file next to index.html, cm0102.js and cm0102.wasm
+# (for example C:\xampp\htdocs\cm0102\.htaccess). Design: docs/research/2026-11-08-web-port-design.md.
+# Needs mod_headers (on in XAMPP), AllowOverride All for htdocs (XAMPP's default) and HTTPS: the browser gives
+# SharedArrayBuffer (the game's threads) only to a secure, cross-origin isolated page.
+
+<IfModule mod_headers.c>
+    # Cross-origin isolation: without both headers the page has no SharedArrayBuffer and cannot start.
+    Header always set Cross-Origin-Opener-Policy "same-origin"
+    Header always set Cross-Origin-Embedder-Policy "require-corp"
+    Header always set Cross-Origin-Resource-Policy "same-origin"
+</IfModule>
+
+AddType application/wasm .wasm
+AddType text/javascript .js .mjs
+AddType text/plain .txt
+
+# The page, the script and the manifest change with each release: check each time. The wasm file is large:
+# deliver it compressed (cm0102.wasm.br / .gz made by the release script) when the browser takes that.
+<FilesMatch "\.(html|js|txt)$">
+    Header set Cache-Control "no-cache"
+</FilesMatch>
+<IfModule mod_rewrite.c>
+    RewriteEngine On
+    RewriteCond %{HTTP:Accept-Encoding} br
+    RewriteCond %{REQUEST_FILENAME}.br -f
+    RewriteRule ^(cm0102\.wasm)$ $1.br [L]
+    RewriteCond %{HTTP:Accept-Encoding} gzip
+    RewriteCond %{REQUEST_FILENAME}.gz -f
+    RewriteRule ^(cm0102\.wasm)$ $1.gz [L]
+</IfModule>
+<FilesMatch "\.wasm\.br$">
+    ForceType application/wasm
+    Header set Content-Encoding br
+    Header append Vary Accept-Encoding
+</FilesMatch>
+<FilesMatch "\.wasm\.gz$">
+    ForceType application/wasm
+    Header set Content-Encoding gzip
+    Header append Vary Accept-Encoding
+</FilesMatch>
+<IfModule mod_deflate.c>
+    AddOutputFilterByType DEFLATE text/html text/javascript text/plain
+</IfModule>

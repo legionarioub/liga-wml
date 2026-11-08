@@ -24,11 +24,13 @@
 #define CM0102_USER_FOLDER "cm0102"
 #endif
 
+#ifndef RECOMP_WEB      /* the web build's is in web/web_host.c */
 void *host_reserve(size_t size)
 {
     void *m = mmap(NULL, size, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANON | MAP_NORESERVE, -1, 0);
     return m == MAP_FAILED ? NULL : m;
 }
+#endif
 
 int host_open(const char *path, int flags, int mode) { return open(path, flags, mode); }
 long host_read(int fd, void *buf, uint32_t n) { return (long)read(fd, buf, n); }

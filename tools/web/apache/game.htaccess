@@ -1,0 +1,12 @@
+# The game folder of the web build (copy as game\.htaccess, e.g. C:\xampp\htdocs\cm0102\game\.htaccess).
+# The game reads its files in 1 MB pieces with HTTP range requests (WasmFS fetch backend): no compression here,
+# which would turn a range into a whole-file download, and a long cache, since a release puts its data in a new
+# folder (game-<version>) rather than changing files in place.
+<IfModule mod_deflate.c>
+    SetEnv no-gzip 1
+</IfModule>
+<IfModule mod_headers.c>
+    Header set Cache-Control "public, max-age=604800"
+    Header set Accept-Ranges bytes
+</IfModule>
+Options -Indexes
