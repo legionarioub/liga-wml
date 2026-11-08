@@ -17,10 +17,12 @@
  * (+0x108 of the row), after the name of each row and in the unused rows, which the open of a part 0x9326e0 leaves as they were in
  * the heap (docs/research/2026-10-15-attribute-groups.md). */
 #include "win.h"
+#ifndef RECOMP_PURE
 #include "season.h"
 #include "season_dates.h"
 #include "season_history.h"
 #include "season_rules.h"
+#endif
 
 #include <SDL.h>
 #include <stdio.h>
@@ -63,8 +65,11 @@ static void date_log_turn(void)
 /* The human turn, cdecl (short *last date): 1 while the turn goes on. */
 RT_WRAP(005cde40, human_turn)
 {
+#ifndef RECOMP_PURE
     progress_log_end();            /* RECOMP_PROGRESS_LOG (display.c): the time of the last progress text */
+#endif
     date_log_turn();
+#ifndef RECOMP_PURE                /* the pure build: no feature runs at the human turn */
     holiday_next_turn();
     net_session_turn();
     season_log_turn();
@@ -77,6 +82,7 @@ RT_WRAP(005cde40, human_turn)
         SDL_Quit();
         exit(0);
     }
+#endif
     if (save_after == -2) {
         const char *v = getenv("RECOMP_SAVE_AFTER_DAYS");
         save_after = v && *v ? atoi(v) : -1;

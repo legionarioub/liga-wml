@@ -61,3 +61,9 @@ GUARDS = {
     0x8C3CAD: ("inc word ptr [eax + 4]", "eax == 0", "goto L_8c3cb1;"),
     0x8C3E16: ("inc word ptr [eax + 6]", "eax == 0", "goto L_8c3e1a;"),
 }
+
+# The pure build (RECOMP_PURE): no guard, the exe's own code runs as it is (docs/research/2026-11-08-pure-build-plan.md).
+import os as _os  # noqa: E402
+
+if _os.environ.get("RECOMP_PURE"):
+    GUARDS.clear()

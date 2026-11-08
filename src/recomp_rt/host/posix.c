@@ -19,6 +19,11 @@
 #include <sys/wait.h>
 #include <unistd.h>
 
+/* The name of the user folder: cm0102, or cm0102-pure for the pure build (CMake RECOMP_PURE). */
+#ifndef CM0102_USER_FOLDER
+#define CM0102_USER_FOLDER "cm0102"
+#endif
+
 void *host_reserve(size_t size)
 {
     void *m = mmap(NULL, size, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANON | MAP_NORESERVE, -1, 0);
@@ -105,11 +110,11 @@ int host_user_dir(char *out, size_t room)
         return 0;
     }
 #ifdef __APPLE__
-    return (size_t)snprintf(out, room, "%s/Library/Application Support/cm0102", home) < room;
+    return (size_t)snprintf(out, room, "%s/Library/Application Support/" CM0102_USER_FOLDER, home) < room;
 #else
     const char *xdg = getenv("XDG_DATA_HOME");
-    if (xdg && *xdg) return (size_t)snprintf(out, room, "%s/cm0102", xdg) < room;
-    return (size_t)snprintf(out, room, "%s/.local/share/cm0102", home) < room;
+    if (xdg && *xdg) return (size_t)snprintf(out, room, "%s/" CM0102_USER_FOLDER, xdg) < room;
+    return (size_t)snprintf(out, room, "%s/.local/share/" CM0102_USER_FOLDER, home) < room;
 #endif
 }
 

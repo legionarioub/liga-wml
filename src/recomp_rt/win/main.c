@@ -13,12 +13,14 @@
 #include "win.h"
 #include "qsort6.h"
 #include "host.h"
+#ifndef RECOMP_PURE
 #include "season.h"
 #include "season_rules.h"
 #include "season_names.h"
 #include "season_clubs.h"
 #include "season_records.h"
 #include "invite.h"
+#endif
 
 #include <SDL.h>
 #include <stdlib.h>
@@ -127,6 +129,7 @@ int main(int argc, char **argv)
             return 2;
         }
     }
+#ifndef RECOMP_PURE
     /* One copy takes the cm0102:// links of this user folder (Q41): a copy that starts with a link gives it to the
      * copy that runs and ends here, before it reads the settings or opens a window. Else this copy listens, when
      * no other copy does (host/link_pass.c). */
@@ -135,8 +138,10 @@ int main(int argc, char **argv)
         return 0;
     }
     host_link_listen(win_user_dir);
+#endif
     win_trace = getenv("RECOMP_TRACE") && *getenv("RECOMP_TRACE");
-    win_read_settings();
+    win_read_settings();      /* the pure build: src/recomp_rt/pure/settings.c */
+#ifndef RECOMP_PURE
     season_init();                       /* RECOMP_START_SEASON (season.c) */
     season_rules_init(win_game_dir);     /* Seasons/rules.tsv (season_rules.c) */
     season_names_init(win_game_dir);     /* Seasons/names.tsv (season_names.c) */
@@ -151,6 +156,7 @@ int main(int argc, char **argv)
         invite_open(argv[first]);
         first = argc;
     }
+#endif
 
     /* The command line as Windows gives it: the quoted program path, then the options. */
     char exe_win[1100];
@@ -186,7 +192,9 @@ int main(int argc, char **argv)
     cpu.esp = GAME_STACK_TOP;
     cpu.esp -= 4;
     wr32(g_mem, cpu.esp, RT_RETURN_ADDR);
-    if (getenv("RECOMP_QSORT_TEST")) return qsort6_self_test();     /* crt.c */
+#if !defined(RECOMP_PURE) || defined(RECOMP_PURE_FAST)
+    if (getenv("RECOMP_QSORT_TEST")) return qsort6_self_test();     /* crt_fast.c */
+#endif
     f_00947a13();
     fprintf(stderr, "cm0102_recomp: the entry point returned %u\n", cpu.eax);
     at_end();

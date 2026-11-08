@@ -41,7 +41,9 @@ static void put_addr(uint32_t p, uint32_t len_p, uint32_t addr, uint16_t port)
 RT_IMPORT(WSOCK32_ord115)                                                         /* WSAStartup */
 {
     uint32_t data = rt_arg(1);
+#ifndef RECOMP_PURE
     net_lobby_install();
+#endif
     if (nc_start() < 0) rt_ret_stdcall(HN_SYSNOTREADY, 2);
     else {
         /* WSADATA: wVersion, wHighVersion, then text the game does not read. The game keeps 398 bytes for
@@ -212,8 +214,16 @@ RT_REPLACE(008aee20, scan_adapter_addresses)
  * returns "returned != 0"), so the default of Print To is Printer, which the game shows as PDF. */
 RT_IMPORT(EnumPrintersA)
 {
+#ifdef RECOMP_PURE
+    /* The pure build has no PDF writer: the print function 0x84c830 is recompiled, and there is no printer, as
+     * on a computer with none. */
+    if (rt_arg(6)) wr32(g_mem, rt_arg(6), 0);
+    if (rt_arg(5)) wr32(g_mem, rt_arg(5), 0);       /* needed: no bytes */
+    rt_ret_stdcall(1, 7);
+#else
     if (rt_arg(6)) wr32(g_mem, rt_arg(6), 1);       /* returned: the number of printers */
     rt_ret_stdcall(1, 7);
+#endif
 }
 RT_IMPORT(PrintDlgA) { rt_ret_stdcall(0, 1); }
 RT_IMPORT(GetDeviceCaps) { rt_ret_stdcall(0, 2); }

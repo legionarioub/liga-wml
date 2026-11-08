@@ -24,7 +24,9 @@
 #include "win.h"
 #include "host.h"
 #include "options.h"
+#ifndef RECOMP_PURE
 #include "dbfolders.h"
+#endif
 #include "cp1252.h"
 #include "folder_names.h"
 
@@ -377,6 +379,9 @@ static void data_dir_find(void)
     }
     int set = options_enum(OPT_DATABASE);
     if (set == DATABASE_3968) return;
+#ifdef RECOMP_PURE
+    return;                        /* the pure build reads the game's own Data (database is fixed at 3.9.68) */
+#else
     if (set == DATABASE_CUSTOM) {
         const char *folder = options_string(OPT_DATABASE) + 7;
         char found_path[1100];
@@ -397,6 +402,7 @@ static void data_dir_find(void)
                 options_string(OPT_DATABASE), path);
         data_dir[0] = 0;
     }
+#endif
 }
 
 /* The host folder of the data set that a load reads, or "" for the game's own Data (season_dates.c). */
@@ -419,6 +425,10 @@ int win_data_set_has(const char *name)
 
 static void data_dir_swap(char *h, size_t room)
 {
+#ifdef RECOMP_PURE
+    (void)h, (void)room;           /* the pure build: no data set, not even RECOMP_DATA_DIR */
+    return;
+#endif
     if (!data_dir_known) data_dir_find();
     if (!data_dir[0]) return;
     size_t gl = strlen(win_game_dir);
@@ -439,6 +449,10 @@ static void data_dir_swap(char *h, size_t room)
  * allocates the same memory. Without the file the game shows its own logo. */
 static void intro_logo_swap(char *h, size_t room)
 {
+#ifdef RECOMP_PURE
+    (void)h, (void)room;           /* the pure build: the game's own intro pictures */
+    return;
+#endif
     size_t gl = strlen(win_game_dir);
     if (!in_game_dir(h, gl) || strncasecmp(h + gl, "/Data/", 6) || strcasecmp(h + gl + 6, "logo.rgn")) return;
     char dir[1100], found[256], alt[2048];
@@ -634,42 +648,15 @@ static int keep_take(const char *path, int flags)
     return -1;
 }
 
-void o_007c1350(void);
-
-/* PlayerStats::end_season_for_key_nation 0x7c1350, thiscall (key nation), ret 4. */
-RT_WRAP(007c1350, keep_files_archive)
+/* The scope of the kept files: files_keep.c calls these around 0x7c1350, 0x5aff00 and 0x7bfd50. Without
+ * files_keep.c (the pure build) no scope runs and every close closes its host file. */
+void win_keep_files_begin(void)
 {
     if (!keep_depth++) keep_esp = cpu.esp;
-    o_007c1350();
-    if (--keep_depth == 0 || rt_unwinding) {
-        keep_depth = 0;
-        keep_drop(NULL);
-    }
 }
 
-void o_007bfd50(void);
-
-void o_005aff00(void);
-
-/* FOG_OF_WAR_MAP::FOG_OF_WAR_MAP 0x5aff00 (item 151): the last "Initialising game data" of a new game reads the
- * history of each player through PlayerStats::build_career_history 0x7c3e40 and FILE_LLIST::get_nodes 0x58f120,
- * which opens the file for read (access 0x80000000, OPEN_EXISTING) 14,706 times in a 2025/26 start with four
- * nations. */
-RT_WRAP(005aff00, keep_files_fog)
+void win_keep_files_end(void)
 {
-    if (!keep_depth++) keep_esp = cpu.esp;
-    o_005aff00();
-    if (--keep_depth == 0 || rt_unwinding) {
-        keep_depth = 0;
-        keep_drop(NULL);
-    }
-}
-
-/* PlayerStats::PlayerStats 0x7bfd50, thiscall, the "Player histories" step of a new game (item 151). */
-RT_WRAP(007bfd50, keep_files_histories)
-{
-    if (!keep_depth++) keep_esp = cpu.esp;
-    o_007bfd50();
     if (--keep_depth == 0 || rt_unwinding) {
         keep_depth = 0;
         keep_drop(NULL);

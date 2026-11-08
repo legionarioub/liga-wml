@@ -21,6 +21,11 @@
 #include <sys/stat.h>
 #include <wchar.h>
 
+/* The name of the user folder: cm0102, or cm0102-pure for the pure build (CMake RECOMP_PURE). */
+#ifndef CM0102_USER_FOLDER
+#define CM0102_USER_FOLDER "cm0102"
+#endif
+
 /* Memory. */
 static uint8_t *block;
 static size_t block_size;
@@ -239,7 +244,7 @@ int host_user_dir(char *out, size_t room)
         fprintf(stderr, "cm0102_recomp: Windows gives no AppData folder, so the user folder is unknown.\n");
         return 0;
     }
-    return (size_t)snprintf(out, room, "%s/cm0102", base) < room;
+    return (size_t)snprintf(out, room, "%s/" CM0102_USER_FOLDER, base) < room;
 }
 
 int host_home_dir(char *out, size_t room)

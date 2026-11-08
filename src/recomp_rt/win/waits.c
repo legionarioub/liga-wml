@@ -44,7 +44,9 @@
  * RECOMP_SCREEN_LOG=1 prints each change of the state, with the build function of the top screen.
  * Use it to find the address for screen:ADDR. */
 #include "win.h"
+#ifndef RECOMP_PURE
 #include "season_screen.h"
+#endif
 
 #include <SDL.h>
 #include <stdio.h>
@@ -101,9 +103,11 @@ int waits_parse(const char *name, int *kind, uint32_t *value)
     }
     unsigned long a;
     if (sscanf(name, "screen:%lx", &a) == 1 && a) { *kind = W_SCREEN; *value = (uint32_t)a; return 1; }
+#ifndef RECOMP_PURE                /* screens of Bosman Edition */
     if (!strcmp(name, "options")) { *kind = W_SCREEN; *value = options_screen_build_fn(); return 1; }
     if (!strcmp(name, "seasons")) { *kind = W_SCREEN; *value = season_screen_build_fn(); return 1; }
     if (!strcmp(name, "extras")) { *kind = W_SCREEN; *value = setup_extras_build_fn(); return 1; }
+#endif
     if (!strncmp(name, "label:", 6) && name[6] && strlen(name + 6) < sizeof labels[0] &&
         label_count < (int)(sizeof labels / sizeof *labels)) {
         snprintf(labels[label_count], sizeof labels[0], "%s", name + 6);
@@ -193,11 +197,13 @@ extern const uint32_t rt_site_cd_box_new, rt_site_cd_box_load, rt_site_lng_count
  * shows only this box: its title is langlib_sprintf 0x66f4e0 of the text 0xa81384 just before the call
  * (0x82a95a, 0x82e3d1), so the return address alone finds it. The title is in the language of the game,
  * "CD Non Richiesto" in Italian, so a check of the English title missed the other languages. */
+#ifndef RECOMP_PURE
 static int cd_box(void)
 {
     uint32_t back = rd32(g_mem, cpu.esp);
     return back == rt_site_cd_box_new || back == rt_site_cd_box_load;
 }
+#endif
 
 /* The box "Database..cpp 7784" (call 0x5358b7 in database_load_language_names 0x5339a0). In a language
  * other than English, the function reads the names of CM3_TEMP\<lang>.lng and first compares the counts
@@ -208,13 +214,16 @@ static int cd_box(void)
  * call also shows "Database..cpp 7752" when the .lng file does not open (0x533c74, jump 0x533caa to
  * 0x535897). That box still shows: the skip tests the line number, the last argument of 0x90d130 (0x1e68
  * pushed at 0x535890, 0x1e48 at 0x533ca4), which is still on the stack at the call (argument 8). */
+#ifndef RECOMP_PURE
 static int lng_count_box(void) { return rd32(g_mem, cpu.esp) == rt_site_lng_count_box && rt_arg(8) == 0x1e68; }
+#endif
 
 /* The message box of the game: its own loop draws it and waits for Ok. */
 /* A build from a mod's cm0102.exe (GS Mod and the like): its saves trip many of the original's checks ("v3.9.68T
  * den_prm..cpp 87", "Unable to find the ... index"), and an Ok on some of them can end the game. The checks
  * only report, so in a mod build the boxes titled "Error" with such a text are not shown; the game goes on as
  * after Ok. A box of the game with another title (a full disk, a question) shows as before. */
+#if !defined(RECOMP_PURE) || defined(RECOMP_PURE_MOD_GUARDS)
 static int mod_error_box(void)
 {
     if (rd8(g_mem, 0x413385u) != 0x68u || rd32(g_mem, 0x413386u) == 2001u) return 0;     /* the original */
@@ -227,23 +236,32 @@ static int mod_error_box(void)
     if (count++ < 200) fprintf(stderr, "recomp: mod build: skipped the box %.120s\n", x);
     return 1;
 }
+#endif
 
+/* The pure build (RECOMP_PURE) shows every box as the exe does: no skip of CD Not Required or Database..cpp
+ * 7784. It skips the mod's error boxes only with RECOMP_PURE_MOD_GUARDS (mod error handling, on by default). */
 RT_WRAP(005e8290, message_box)
 {
+#ifndef RECOMP_PURE
     if (cd_box()) {
         fprintf(stderr, "recomp: skipped the box CD Not Required\n");
         rt_ret_cdecl(0);
         return;
     }
+#endif
+#if !defined(RECOMP_PURE) || defined(RECOMP_PURE_MOD_GUARDS)
     if (mod_error_box()) {
         rt_ret_cdecl(0);
         return;
     }
+#endif
+#ifndef RECOMP_PURE
     if (lng_count_box()) {
         fprintf(stderr, "recomp: skipped the box Database..cpp 7784 (the .lng counts differ from the database)\n");
         rt_ret_cdecl(0);
         return;
     }
+#endif
     if (getenv("RECOMP_SCREEN_LOG")) {     /* the box waits for a click: say which box (test runs) */
         /* Every 32-bit address lies inside g_mem (rt_init maps 4 GB and a page), so the reads stay inside;
          * the precision stops at 200 bytes when a text has no end. */

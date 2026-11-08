@@ -357,7 +357,11 @@ void win_video_init(void)
             else { w = FALLBACK_W; h = FALLBACK_H; }          /* off every screen: 1280x800 in the middle */
         }
     }
+#ifdef CM0102_WINDOW_TITLE
+    window = SDL_CreateWindow(CM0102_WINDOW_TITLE, x, y, w, h,
+#else
     window = SDL_CreateWindow("CM 01/02: Bosman Edition " CM0102_VERSION, x, y, w, h,
+#endif
                               SDL_WINDOW_RESIZABLE | SDL_WINDOW_ALLOW_HIGHDPI | (remembered ? 0 : SDL_WINDOW_HIDDEN));
     if (!window) rt_fatal("SDL_CreateWindow: %s", SDL_GetError());
     if (!remembered) fit_new_window(w, h);
@@ -532,6 +536,13 @@ static int shortcut_key(SDL_Keycode k, Uint16 mod)
         full = k == SDLK_f && (mod & KMOD_GUI);
     }
     int plain = !(mod & (KMOD_CTRL | KMOD_ALT | KMOD_GUI | KMOD_SHIFT));
+#ifdef RECOMP_PURE
+    /* The pure build: one host key, full screen (F11, Cmd+F on a Mac), never posted to the game. Every other key
+     * goes to the game as it is. */
+    (void)back, (void)plain, (void)x, (void)y;
+    if (full) { fprintf(stderr, "recomp: key full screen\n"); toggle_full_screen(); return 1; }
+    return 0;
+#endif
     if (k == SDLK_F2 && plain && pitch2d_on_match()) {
         pitch2d_toggle();
         win_screen_dirty = 1;

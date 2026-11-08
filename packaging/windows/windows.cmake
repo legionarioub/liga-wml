@@ -10,7 +10,11 @@ endif()
 enable_language(RC)
 
 # The exe properties carry the one version number of the project.
-set(CM0102_PRODUCT "CM 01/02: Bosman Edition")
+if(RECOMP_PURE)
+    set(CM0102_PRODUCT "CM 01/02 (pure build)")
+else()
+    set(CM0102_PRODUCT "CM 01/02: Bosman Edition")
+endif()
 # The icon is the original's ball, taken from the player's own cm0102.exe at build time (not in git).
 set(CM0102_ICO "${CMAKE_BINARY_DIR}/icons/cm0102.ico")
 add_custom_command(OUTPUT "${CM0102_ICO}"

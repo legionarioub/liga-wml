@@ -241,3 +241,11 @@ if _os.environ.get("RECOMP_ANY_EXE"):
         for _a in _mod:
             PATCHES.pop(_a, None)
     INSNS.pop(0x905A4C, None)
+
+# The pure build (RECOMP_PURE, docs/research/2026-11-08-pure-build-plan.md section 2): the exe's own game with the
+# platform layer only. It draws at 800x600, so no screen size patch, no circle rows, no player search and no
+# attribute groups (their runtime files are not in that build). TRUE_WIDTH stays: it only writes a table that no
+# file of the pure build reads.
+if _os.environ.get("RECOMP_PURE"):
+    PATCHES.clear()
+    INSNS.clear()

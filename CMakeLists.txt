@@ -5,6 +5,17 @@ set(CMAKE_C_STANDARD 11)
 
 find_package(SDL2 REQUIRED)
 
+# The pure build (docs/research/2026-11-08-pure-build-plan.md, docs/research/2026-11-08-pure-build-result.md): the
+# exe's own game (for example GS Mod's) with the platform layer only, at 800x600, with no Bosman Edition feature and
+# no fix that changes the game. Opt in with -DRECOMP_PURE=ON in a build folder of its own; the default build is not
+# changed by these options.
+option(RECOMP_PURE "Pure build: the exe's own game with the platform layer only" OFF)
+option(RECOMP_PURE_MOD_GUARDS "Pure build: skip a mod's assert boxes (other_exe_guards.c, waits.c mod_error_box)" ON)
+option(RECOMP_PURE_FAST "Pure build: the speed wraps with the same results (hot loops, qsort, ftol, kept files)" OFF)
+set(RECOMP_ANY_EXE "" CACHE STRING "Pure build: 1 for a mod's exe (passed to the generator)")
+set(RECOMP_EXTRA_ENTRIES "" CACHE STRING "Pure build: entries of a mod's code, for example 0x602762")
+
+if(NOT RECOMP_PURE)
 # The secure connection of online play (0.7.0 slice 5, src/recomp_rt/win/secure.c): mbedTLS 3.6, the LTS branch
 # (Apache-2.0), built from its release with the settings of src/recomp_rt/win/tls_config.h. For a build with
 # no download, unpack the release and pass -DFETCHCONTENT_SOURCE_DIR_MBEDTLS=<its folder>.
@@ -26,6 +37,7 @@ FetchContent_Declare(mbedtls
     URL_HASH SHA256=a7e8bcbec0e6f761b4af24f25677626b35f762f68eef79c08677a363212d11f6
     ${MBEDTLS_FETCH_EXTRA})
 FetchContent_MakeAvailable(mbedtls)
+endif()
 
 add_executable(cm0102
     src/main.c
@@ -122,7 +134,8 @@ if(APPLE)
 endif()
 
 # Test of the settings file reader of the recompiled game: ctest, or build and run options_test.
-if(NOT WIN32)
+# (Not in the pure build: several tests need mbedTLS and the feature files.)
+if(NOT WIN32 AND NOT RECOMP_PURE)
     enable_testing()
     add_executable(options_test tests/options/test_options.c src/recomp_rt/win/options.c
         src/recomp_rt/host/posix.c)
@@ -474,7 +487,30 @@ if(EXISTS "${CM0102_EXE}")
         endif()
         list(APPEND RECOMP_GEN "${RECOMP_OUT}/gen/fn_${i}.c")
     endforeach()
-    file(GLOB RECOMP_WIN CONFIGURE_DEPENDS "${CMAKE_SOURCE_DIR}/src/recomp_rt/win/*.c")
+    if(RECOMP_PURE)
+        # The pure build takes a list in place of the glob: the platform files of src/recomp_rt/win and the stubs of
+        # src/recomp_rt/pure. The generator sees only their wraps (it reads wrap lines without the preprocessor).
+        set(RECOMP_PURE_FILES advapi32 com crt ddraw dsound files folder_names kernel32 keys locale main net net_core
+            options seh testrun user32 waits)
+        if(RECOMP_PURE_MOD_GUARDS)
+            list(APPEND RECOMP_PURE_FILES other_exe_guards)
+        endif()
+        if(RECOMP_PURE_FAST)
+            list(APPEND RECOMP_PURE_FILES crt_fast files_keep hot_loops qsort6 qsort6_insert)
+        endif()
+        set(RECOMP_WIN "")
+        foreach(f ${RECOMP_PURE_FILES})
+            list(APPEND RECOMP_WIN "${CMAKE_SOURCE_DIR}/src/recomp_rt/win/${f}.c")
+        endforeach()
+        list(APPEND RECOMP_WIN "${CMAKE_SOURCE_DIR}/src/recomp_rt/pure/settings.c"
+            "${CMAKE_SOURCE_DIR}/src/recomp_rt/pure/stubs.c")
+        # The switches of the generator are part of the build, not of the shell that runs make.
+        set(RECOMP_GEN_ENV "${CMAKE_COMMAND}" -E env RECOMP_PURE=1 "RECOMP_ANY_EXE=${RECOMP_ANY_EXE}"
+            "RECOMP_EXTRA_ENTRIES=${RECOMP_EXTRA_ENTRIES}")
+    else()
+        file(GLOB RECOMP_WIN CONFIGURE_DEPENDS "${CMAKE_SOURCE_DIR}/src/recomp_rt/win/*.c")
+        set(RECOMP_GEN_ENV "")
+    endif()
     file(GLOB RECOMP_TOOL CONFIGURE_DEPENDS "${CMAKE_SOURCE_DIR}/tools/recomp/*.py")
     set(RECOMP_RUNTIME_ARGS "")
     foreach(f ${RECOMP_WIN})
@@ -483,7 +519,7 @@ if(EXISTS "${CM0102_EXE}")
     add_custom_command(
         OUTPUT "${RECOMP_OUT}/recomp.stamp"
         BYPRODUCTS ${RECOMP_GEN}
-        COMMAND "${RECOMP_PYTHON}" -I "${CMAKE_SOURCE_DIR}/tools/recomp/recomp.py"
+        COMMAND ${RECOMP_GEN_ENV} "${RECOMP_PYTHON}" -I "${CMAKE_SOURCE_DIR}/tools/recomp/recomp.py"
             --exe "${CM0102_EXE}" --out "${RECOMP_OUT}"
             --functions "${CMAKE_SOURCE_DIR}/tools/recomp/functions.txt" --all --entries 0x947a13
             --shards ${RECOMP_SHARDS} ${RECOMP_RUNTIME_ARGS} --stamp "${RECOMP_OUT}/recomp.stamp"
@@ -499,6 +535,14 @@ if(EXISTS "${CM0102_EXE}")
     else()
         set(RECOMP_HOST src/recomp_rt/host/posix.c src/recomp_rt/host/net_posix.c)
     endif()
+    if(RECOMP_PURE)
+        add_executable(cm0102_recomp ${RECOMP_GEN}
+            src/recomp_rt/rt.c
+            src/recomp_rt/heap.c
+            ${RECOMP_HOST}
+            ${RECOMP_WIN}
+        )
+    else()
     add_executable(cm0102_recomp ${RECOMP_GEN}
         src/recomp_rt/rt.c
         src/recomp_rt/heap.c
@@ -512,11 +556,13 @@ if(EXISTS "${CM0102_EXE}")
     # The key table of set_key_ids for the load check (season_load_check.c): the port's headers for these two only.
     set_source_files_properties(src/cm3/key_comp_names.c src/cm3/key_ids_table.c TARGET_DIRECTORY cm0102_recomp
         PROPERTIES INCLUDE_DIRECTORIES "${CMAKE_SOURCE_DIR}/include")
+    endif()
     add_dependencies(cm0102_recomp recomp_gen)
+    get_filename_component(CM0102_EXE_DIR "${CM0102_EXE}" DIRECTORY)
+    if(NOT RECOMP_PURE)
     # The host qsort of the player history lists (qsort6.c) sorts as the recompiled qsort 0x945333 does,
     # rows and eax, so "Player histories" is faster and the game stays the same (rule Q152). The same run
     # checks the host _ftol (crt.c) and the cache of calls through an address (rt.c) (0.6.2 item 110).
-    get_filename_component(CM0102_EXE_DIR "${CM0102_EXE}" DIRECTORY)
     add_test(NAME qsort6 COMMAND cm0102_recomp --game "${CM0102_EXE_DIR}")
     set_tests_properties(qsort6 PROPERTIES ENVIRONMENT
         "RECOMP_QSORT_TEST=1;SDL_VIDEODRIVER=dummy;SDL_AUDIODRIVER=dummy;RECOMP_NO_BOX=1;RECOMP_USER_DIR=${CMAKE_BINARY_DIR}/qsort6-user")
@@ -592,6 +638,11 @@ if(EXISTS "${CM0102_EXE}")
     # Cup lists (0.6.2 item 64): every cup list of the original starts cleared in a season game.
     add_test(NAME cup_list_clear COMMAND "${RECOMP_PYTHON}" -I "${CMAKE_SOURCE_DIR}/tests/seasons/cup_list_clear_check.py"
         --exe "${CM0102_EXE}")
+    elseif(RECOMP_PURE_FAST)
+        add_test(NAME qsort6 COMMAND cm0102_recomp --game "${CM0102_EXE_DIR}")
+        set_tests_properties(qsort6 PROPERTIES ENVIRONMENT
+            "RECOMP_QSORT_TEST=1;SDL_VIDEODRIVER=dummy;SDL_AUDIODRIVER=dummy;RECOMP_NO_BOX=1;RECOMP_USER_DIR=${CMAKE_BINARY_DIR}/qsort6-user")
+    endif()
     target_include_directories(cm0102_recomp PRIVATE src/recomp_rt src/recomp_rt/win "${RECOMP_OUT}/gen"
         ${SDL2_INCLUDE_DIRS})
     # The exe in the game folder whose image the program runs: a mod build names the exe it was made from
@@ -599,6 +650,24 @@ if(EXISTS "${CM0102_EXE}")
     set(CM0102_IMAGE_NAME "cm0102.exe" CACHE STRING "the exe of the game folder that gives the image")
     target_compile_definitions(cm0102_recomp PRIVATE CM0102_DEFAULT_EXE="${CM0102_EXE}"
         CM0102_VERSION="${PROJECT_VERSION}" CM0102_IMAGE_NAME="${CM0102_IMAGE_NAME}")
+    if(RECOMP_PURE)
+        # Its own user folder (saves, settings.txt, window.txt), so that nothing mixes with Bosman Edition.
+        if(RECOMP_ANY_EXE)
+            set(CM0102_WINDOW_TITLE_DEFAULT "CM 01/02 (${CM0102_IMAGE_NAME}, pure)")
+        else()
+            set(CM0102_WINDOW_TITLE_DEFAULT "CM 01/02 (pure)")
+        endif()
+        set(CM0102_WINDOW_TITLE "${CM0102_WINDOW_TITLE_DEFAULT}" CACHE STRING "Pure build: the window title")
+        target_compile_definitions(cm0102_recomp PRIVATE RECOMP_PURE=1 CM0102_USER_FOLDER="cm0102-pure"
+            CM0102_WINDOW_TITLE="${CM0102_WINDOW_TITLE}")
+        if(RECOMP_PURE_MOD_GUARDS)
+            target_compile_definitions(cm0102_recomp PRIVATE RECOMP_PURE_MOD_GUARDS=1)
+        endif()
+        if(RECOMP_PURE_FAST)
+            target_compile_definitions(cm0102_recomp PRIVATE RECOMP_PURE_FAST=1)
+        endif()
+        target_include_directories(cm0102_recomp PRIVATE src/recomp_rt/pure)
+    endif()
     # The generated C: exact integer wrap, no strict aliasing, no warnings (it is not read by people).
     set_source_files_properties(${RECOMP_GEN} PROPERTIES GENERATED TRUE COMPILE_OPTIONS "-O1;-w")
     target_compile_options(cm0102_recomp PRIVATE -fno-strict-aliasing -fwrapv -O1)
@@ -623,7 +692,9 @@ if(EXISTS "${CM0102_EXE}")
         target_link_libraries(cm0102_recomp PRIVATE ${SDL2_LIBRARIES} m Threads::Threads)
     endif()
     # The secure connection of online play (src/recomp_rt/win/secure.c).
-    target_link_libraries(cm0102_recomp PRIVATE mbedtls)
+    if(NOT RECOMP_PURE)
+        target_link_libraries(cm0102_recomp PRIVATE mbedtls)
+    endif()
 else()
     message(STATUS "cm0102_recomp: ${CM0102_EXE} not found, so the recompiled game is not built")
 endif()

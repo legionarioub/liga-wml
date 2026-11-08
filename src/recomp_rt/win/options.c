@@ -79,6 +79,28 @@ static const OptionDef defs[OPT_COUNT] = {
         "tactic_assistant = on: on the tactics screen a gold ring marks each position where the player has no engine penalty, and the mouse over a position shows what is missing."},
 };
 
+#ifdef RECOMP_PURE
+/* The pure build (docs/research/2026-11-08-pure-build-plan.md section 3): the file holds the host options only
+ * (sound, sharp_picture, remember_window, save_folder). Every other option has the fixed value below, which the
+ * file cannot change and which is never written to it: classic display, the game's own Data, the season of the
+ * exe, the network games of the original, and every Bosman Edition feature off. */
+static const char *const pure_value[OPT_COUNT] = {
+    [OPT_DISPLAY] = "classic", [OPT_SPACE_TO_CONTINUE] = "off", [OPT_SHORTCUTS] = "off",
+    [OPT_CLICKABLE_NAMES] = "off", [OPT_ATTRIBUTE_COLOURS] = "off", [OPT_FASTER_DAYS] = "off",
+    [OPT_MATCH_COLUMNS] = "off", [OPT_SAVE_BACKUPS] = "off", [OPT_CONDITION_COLOURS] = "off",
+    [OPT_DATABASE] = "3.9.68", [OPT_SQUAD_VIEWS] = "off", [OPT_ATTRIBUTE_GROUPS] = "off",
+    [OPT_FOREIGN_COLOURS] = "off", [OPT_FULL_PLAYER_SEARCH] = "off", [OPT_CHANGING_RULES] = "off",
+    [OPT_SEASON] = "2001/02", [OPT_ONLINE_PLAY] = "off", [OPT_GAME_PASSWORD] = "", [OPT_MATCH_2D] = "off",
+    [OPT_NETWORK_CLASSIC] = "on", [OPT_NO_AI_OFFERS] = "off", [OPT_ATTRIBUTE_FOCUS] = "off",
+    [OPT_TACTIC_ASSISTANT] = "off",
+};
+
+static int host_option(int id)
+{
+    return id == OPT_SOUND || id == OPT_SHARP_PICTURE || id == OPT_REMEMBER_WINDOW || id == OPT_SAVE_FOLDER;
+}
+#endif
+
 #define TEXT_MAX 1100
 static char text_value[OPT_COUNT][TEXT_MAX];   /* the current text of each option */
 static int present[OPT_COUNT];                 /* the file has a line for the option */
@@ -119,6 +141,9 @@ static void reset(void)
 {
     for (int id = 0; id < OPT_COUNT; id++) {
         snprintf(text_value[id], TEXT_MAX, "%s", defs[id].def);
+#ifdef RECOMP_PURE
+        if (!host_option(id)) snprintf(text_value[id], TEXT_MAX, "%s", pure_value[id] ? pure_value[id] : "");
+#endif
         present[id] = 0;
     }
     loaded = 1;
@@ -177,6 +202,9 @@ static void read_line(const char *path, char *line)
     *end = 0;
     for (int id = 0; id < OPT_COUNT; id++) {
         if (strcmp(key, defs[id].name)) continue;
+#ifdef RECOMP_PURE
+        if (!host_option(id)) return;      /* a fixed option: the line has no effect */
+#endif
         present[id] = 1;
         set_value(path, id, p);
         return;
@@ -229,6 +257,9 @@ void options_load(const char *path)
     int no_season_line = season_code && !strcmp(season_code, "off") && !present[OPT_SEASON];
     if (no_season_line) present[OPT_SEASON] = 1;
     int missing = 0;
+#ifdef RECOMP_PURE
+    for (int id = 0; id < OPT_COUNT; id++) present[id] |= !host_option(id);    /* never written */
+#endif
     for (int id = 0; id < OPT_COUNT; id++) missing += !present[id];
     if (no_season_line) present[OPT_SEASON] = 0;
     if (!missing) return;
@@ -237,7 +268,11 @@ void options_load(const char *path)
     f = host_fopen(path, missing_file ? "w" : "a");
     if (!f) return;
     if (missing_file) {
+#ifdef RECOMP_PURE
+        fputs("# CM 01/02 settings of the program (pure build): sound, picture, window and save folder only.\n"
+#else
         fputs("# CM 01/02: Bosman Edition settings.\n"
+#endif
               "# Each option has one line: name = value. A switch takes on or off. Yes, no, true and false work too.\n",
               f);
     } else if (!ends_with_newline) {
@@ -442,6 +477,9 @@ int options_set(OptionId id, const char *value)
 {
     if (!loaded) reset();
     char word[TEXT_MAX];
+#ifdef RECOMP_PURE
+    if (id < OPT_COUNT && !host_option((int)id)) return 0;
+#endif
     if (id >= OPT_COUNT || !normalise((int)id, value, word)) return 0;
     snprintf(text_value[id], TEXT_MAX, "%s", word);       /* the running game has the value now */
     int saved = write_option((int)id, word);
