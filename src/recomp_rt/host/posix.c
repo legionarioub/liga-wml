@@ -2,6 +2,7 @@
 #include "../host.h"
 
 #include <dirent.h>
+#include <errno.h>
 #include <fcntl.h>
 #include <limits.h>
 #include <spawn.h>
@@ -32,12 +33,33 @@ void *host_reserve(size_t size)
 }
 #endif
 
+#ifdef RECOMP_WEB
+/* The web build keeps /user in IndexedDB: the page hears of each file the game wrote (web/web_user.c). */
+void web_user_opened(int fd, const char *path, int flags);
+void web_user_closed(int fd);
+void web_user_fopened(const char *path, const char *mode);
+void web_user_renamed(const char *from, const char *to);
+void web_user_deleted(const char *path);
+int host_open(const char *path, int flags, int mode)
+{
+    int fd = open(path, flags, mode);
+    web_user_opened(fd, path, flags);
+    return fd;
+}
+int host_close(int fd)
+{
+    int r = close(fd);
+    web_user_closed(fd);
+    return r;
+}
+#else
 int host_open(const char *path, int flags, int mode) { return open(path, flags, mode); }
+int host_close(int fd) { return close(fd); }
+#endif
 long host_read(int fd, void *buf, uint32_t n) { return (long)read(fd, buf, n); }
 long host_write(int fd, const void *buf, uint32_t n) { return (long)write(fd, buf, n); }
 int64_t host_seek(int fd, int64_t off, int whence) { return (int64_t)lseek(fd, (off_t)off, whence); }
 int host_truncate(int fd, int64_t size) { return ftruncate(fd, (off_t)size); }
-int host_close(int fd) { return close(fd); }
 
 int host_stat(const char *path, HostStat *out)
 {
@@ -60,8 +82,29 @@ int host_stat(const char *path, HostStat *out)
 }
 
 int host_mkdir(const char *path) { return mkdir(path, 0755); }
-int host_unlink(const char *path) { return unlink(path); }
 int host_rmdir(const char *path) { return rmdir(path); }
+#ifdef RECOMP_WEB
+int host_unlink(const char *path)
+{
+    int r = unlink(path);
+    if (r == 0) web_user_deleted(path);
+    return r;
+}
+int host_rename(const char *from, const char *to)
+{
+    int r = rename(from, to);
+    if (r == 0) web_user_renamed(from, to);
+    return r;
+}
+int host_replace(const char *from, const char *to) { return host_rename(from, to); }
+int host_rename_new(const char *from, const char *to)
+{
+    struct stat st;                               /* WasmFS has no link(): test, then rename (one thread) */
+    if (stat(to, &st) == 0) { errno = EEXIST; return -1; }
+    return host_rename(from, to);
+}
+#else
+int host_unlink(const char *path) { return unlink(path); }
 int host_rename(const char *from, const char *to) { return rename(from, to); }
 int host_replace(const char *from, const char *to) { return rename(from, to); }
 int host_rename_new(const char *from, const char *to)
@@ -69,6 +112,7 @@ int host_rename_new(const char *from, const char *to)
     if (link(from, to)) return -1;                /* fails with EEXIST: the file there is never replaced */
     return unlink(from);
 }
+#endif
 int host_sync(FILE *f) { return fsync(fileno(f)); }
 
 HostDir *host_opendir(const char *path) { return (HostDir *)opendir(path); }
@@ -149,6 +193,9 @@ uint64_t host_unix_time_us(void)
 
 FILE *host_fopen(const char *utf8_path, const char *mode)
 {
+#ifdef RECOMP_WEB
+    web_user_fopened(utf8_path, mode);
+#endif
     return fopen(utf8_path, mode);
 }
 

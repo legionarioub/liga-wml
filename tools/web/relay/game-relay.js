@@ -1,0 +1,172 @@
+#!/usr/bin/env node
+// The meeting point of the web build's network games (docs/research/2026-11-08-web-gs-mvp.md, "Network").
+//
+// A browser cannot accept TCP connections, so the game's LAN network game meets here. Each browser has a network
+// address of its own in 10.66.0.0/16 (its "code", chosen and shown by the page). The game's socket layer
+// (src/recomp_rt/web/net_web.c and Module.webNet in index.html) uses three kinds of WebSocket, all on /net:
+//
+//   /net?l=<code>:<port>                 the host's game listens: registers code:port. Text frames to the host:
+//                                        "in <id> <joiner code>" for each joiner. Closed with 4409 when another
+//                                        browser holds code:port.
+//   /net?c=<code>:<port>&from=<code>     a joiner's game connects to code:port. The relay sends the text frame "ok"
+//                                        when the host's game accepted it; closes with 4404 when no game listens
+//                                        there, 4504 when the host does not accept within 20 s.
+//   /net?a=<id>                          the host's game accepts joiner <id>.
+//
+// After "ok" every binary frame of one side goes to the other unchanged (pieces of the game's TCP stream). Either
+// side closing closes the other. Bytes of the joiner that come before the accept wait here.
+//
+// No dependencies (Node 18+). Apache forwards wss://<site>/cm0102/net to it (tools/web/apache/httpd-cm0102.conf);
+// it listens on 127.0.0.1 only.
+//
+//   node game-relay.js [--port 8090] [--host 127.0.0.1] [--max 400]
+'use strict';
+const http = require('http');
+const crypto = require('crypto');
+
+const args = process.argv.slice(2);
+const opt = (name, def) => { const i = args.indexOf(name); return i >= 0 && i + 1 < args.length ? args[i + 1] : def; };
+const PORT = +opt('--port', process.env.CM0102_NET_PORT || 8090);
+const HOST = opt('--host', process.env.CM0102_NET_HOST || '127.0.0.1');
+const MAX = +opt('--max', 400);
+const MAX_FRAME = 1 << 20;
+const MAX_WAITING = 8 << 20;        // bytes of a joiner that wait for the accept
+const CODE = /^10\.66\.\d{1,3}\.\d{1,3}$/;
+const log = (...a) => console.log(new Date().toISOString(), ...a);
+
+function frame(op, payload) {       // server to client: not masked
+  const n = payload.length;
+  const head = n < 126 ? Buffer.from([0x80 | op, n])
+    : n < 65536 ? Buffer.from([0x80 | op, 126, n >> 8, n & 255])
+    : (() => { const b = Buffer.alloc(10); b[0] = 0x80 | op; b[1] = 127; b.writeBigUInt64BE(BigInt(n), 2); return b; })();
+  return Buffer.concat([head, payload]);
+}
+function closeFrame(code, reason) {
+  const r = Buffer.from(String(reason || '').slice(0, 100));
+  const b = Buffer.alloc(2 + r.length); b.writeUInt16BE(code, 0); r.copy(b, 2);
+  return frame(8, b);
+}
+
+// One WebSocket connection: .send(buf), .text(str), .close(code, why), .onData(buf), .onClose().
+class Ws {
+  constructor(sock) {
+    this.sock = sock; this.done = false; this.onData = () => {}; this.onClose = () => {};
+    let buf = Buffer.alloc(0), parts = [];
+    sock.setNoDelay(true);
+    sock.on('data', d => {
+      buf = buf.length ? Buffer.concat([buf, d]) : d;
+      for (;;) {
+        if (buf.length < 2) return;
+        const fin = buf[0] & 0x80, op = buf[0] & 15, masked = buf[1] & 0x80;
+        let n = buf[1] & 127, at = 2;
+        if (n === 126) { if (buf.length < 4) return; n = buf.readUInt16BE(2); at = 4; }
+        else if (n === 127) { if (buf.length < 10) return; n = Number(buf.readBigUInt64BE(2)); at = 10; }
+        if (!masked || n > MAX_FRAME) { this.close(1002, 'bad frame'); return; }
+        if (buf.length < at + 4 + n) return;
+        const mask = buf.subarray(at, at + 4), p = Buffer.from(buf.subarray(at + 4, at + 4 + n));
+        for (let k = 0; k < n; k++) p[k] ^= mask[k & 3];
+        buf = buf.subarray(at + 4 + n);
+        if (op === 8) { this.close(1000, 'bye'); return; }
+        if (op === 9) { this.raw(frame(10, p)); continue; }
+        if (op === 10) continue;
+        parts.push(p);
+        if (!fin) continue;
+        const data = Buffer.concat(parts); parts = [];
+        this.onData(data);
+      }
+    });
+    const gone = () => { if (this.done) return; this.done = true; clearInterval(this.ping); this.onClose(); };
+    sock.on('error', gone);
+    sock.on('close', gone);
+    // Pings keep proxies (Apache's mod_proxy_wstunnel) from closing a quiet connection.
+    this.ping = setInterval(() => this.raw(frame(9, Buffer.alloc(0))), 20000);
+  }
+  raw(b) { if (!this.done) try { this.sock.write(b); } catch (_) { /* gone */ } }
+  send(data) { for (let o = 0; o < data.length; o += MAX_FRAME) this.raw(frame(2, data.subarray(o, o + MAX_FRAME))); }
+  text(s) { this.raw(frame(1, Buffer.from(s))); }
+  close(code, why) {
+    if (this.done) return;
+    try { this.sock.end(closeFrame(code, why)); } catch (_) { /* gone */ }
+    setTimeout(() => this.sock.destroy(), 1000);
+    this.done = true; clearInterval(this.ping); this.onClose();
+  }
+}
+
+const listeners = new Map();        // "code:port" -> Ws of the host's listen
+const joins = new Map();            // id -> { joiner: Ws, waiting: [Buffer], bytes, host: Ws|null, timer }
+let nextId = 1, open = 0;
+
+function pipe(a, b) {
+  a.onData = d => b.send(d);
+  b.onData = d => a.send(d);
+  a.onClose = () => b.close(1000, 'peer closed');
+  b.onClose = () => a.close(1000, 'peer closed');
+}
+
+function onListen(ws, target) {
+  if (listeners.has(target)) return ws.close(4409, 'address in use');
+  listeners.set(target, ws);
+  log('listen', target);
+  ws.onClose = () => { if (listeners.get(target) === ws) listeners.delete(target); log('unlisten', target); };
+}
+
+function onConnect(ws, target, from) {
+  const host = listeners.get(target);
+  if (!host) { log('connect', target, 'from', from, ': no game'); return ws.close(4404, 'no game at ' + target); }
+  const id = nextId++;
+  const j = { joiner: ws, waiting: [], bytes: 0, host: null };
+  joins.set(id, j);
+  ws.onData = d => {
+    j.bytes += d.length;
+    if (j.bytes > MAX_WAITING) return ws.close(4413, 'too much before accept');
+    j.waiting.push(d);
+  };
+  ws.onClose = () => joins.delete(id);
+  j.timer = setTimeout(() => { if (joins.get(id) === j) { joins.delete(id); ws.close(4504, 'host did not accept'); } }, 20000);
+  host.text(`in ${id} ${from}`);
+  log('connect', target, 'from', from, 'id', id);
+}
+
+function onAccept(ws, id) {
+  const j = joins.get(id);
+  if (!j) return ws.close(4404, 'no such joiner');
+  joins.delete(id);
+  clearTimeout(j.timer);
+  for (const d of j.waiting) ws.send(d);
+  pipe(j.joiner, ws);
+  j.joiner.text('ok');
+  log('accept', id);
+}
+
+const server = http.createServer((req, res) => {
+  res.writeHead(200, { 'Content-Type': 'text/plain' });
+  res.end(`cm0102 game relay: ${listeners.size} games, ${joins.size} joining, ${open} connections\n`);
+});
+
+server.on('upgrade', (req, sock) => {
+  const url = new URL(req.url, 'http://x');
+  const key = req.headers['sec-websocket-key'];
+  if (!/\/net$/.test(url.pathname) || !key || String(req.headers.upgrade).toLowerCase() !== 'websocket') {
+    sock.destroy(); return;
+  }
+  const accept = crypto.createHash('sha1').update(key + '258EAFA5-E914-47DA-95CA-C5AB0DC85B11').digest('base64');
+  sock.write('HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n' +
+             `Sec-WebSocket-Accept: ${accept}\r\n\r\n`);
+  const ws = new Ws(sock);
+  open++;
+  sock.on('close', () => open--);
+  if (open > MAX) return ws.close(4429, 'busy');
+  const q = url.searchParams;
+  const target = q.get('l') || q.get('c') || '';
+  const [code, port] = target.split(':');
+  const goodTarget = CODE.test(code || '') && +port > 0 && +port < 65536;
+  if (q.has('l')) return goodTarget ? onListen(ws, target) : ws.close(4400, 'bad address');
+  if (q.has('c')) {
+    const from = q.get('from') || '';
+    return goodTarget && CODE.test(from) ? onConnect(ws, target, from) : ws.close(4400, 'bad address');
+  }
+  if (q.has('a')) return onAccept(ws, +q.get('a'));
+  ws.close(4400, 'bad request');
+});
+
+server.listen(PORT, HOST, () => log(`game-relay: ws://${HOST}:${PORT}/net`));

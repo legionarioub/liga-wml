@@ -1,48 +1,70 @@
 <!doctype html>
-<html lang="en">
+<html lang="pt-BR">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>CM 01/02 Bosman Edition</title>
+<title>CM 01/02 GS Mod</title>
 <style>
-  :root { --bg: #10141a; --fg: #d8dee6; --muted: #8a94a3; --accent: #3a8f5c; }
-  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--fg);
+  :root { --bg: #10141a; --fg: #d8dee6; --muted: #8a94a3; --accent: #3a8f5c; --line: #2c3746; --panel: #1d2530; }
+  html, body { margin: 0; min-height: 100%; background: var(--bg); color: var(--fg);
                font: 14px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif; }
-  #wrap { display: flex; flex-direction: column; align-items: center; justify-content: center; min-height: 100%;
-          padding: 16px; box-sizing: border-box; gap: 8px; }
-  canvas { background: #000; width: min(100%, calc((100vh - 64px) * 4 / 3)); image-rendering: auto;
-           outline: none; touch-action: none; }
+  #wrap { display: flex; flex-direction: column; align-items: center; min-height: 100vh;
+          padding: 12px 16px; box-sizing: border-box; gap: 8px; }
+  canvas { background: #000; width: min(100%, calc((100vh - 120px) * 4 / 3)); max-width: 1600px;
+           image-rendering: auto; outline: none; touch-action: none; }
   #status { color: var(--muted); font-size: 13px; min-height: 1.4em; text-align: center; }
-  #bar { display: flex; gap: 8px; }
-  button { background: #1d2530; color: var(--fg); border: 1px solid #2c3746; border-radius: 4px; padding: 4px 10px;
-           font: inherit; cursor: pointer; }
+  .bar { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; justify-content: center; }
+  button, select, input[type=text] { background: var(--panel); color: var(--fg); border: 1px solid var(--line);
+           border-radius: 4px; padding: 4px 10px; font: inherit; }
+  button { cursor: pointer; }
+  button:hover { border-color: var(--accent); }
+  #netaddr { font-family: ui-monospace, Consolas, monospace; width: 9.5em; }
+  .code { font-family: ui-monospace, Consolas, monospace; color: #e8d26a; }
+  .muted { color: var(--muted); font-size: 12px; }
 </style>
 </head>
 <body>
 <div id="wrap">
   <canvas id="screen" width="800" height="600" tabindex="0"></canvas>
-  <div id="status">Loading…</div>
-  <div id="bar"><button id="full" type="button">Full screen</button></div>
+  <div id="status">Carregando…</div>
+  <div class="bar">
+    <button id="full" type="button">Tela cheia</button>
+    <button id="upload" type="button">Enviar save</button>
+    <input id="file" type="file" accept=".sav" multiple hidden>
+    <select id="saves" aria-label="Saves"></select>
+    <button id="download" type="button">Baixar save</button>
+  </div>
+  <div class="bar">
+    <span>Endereço de rede deste navegador: <span id="mycode" class="code">…</span></span>
+    <input id="netaddr" type="text" aria-label="Novo endereço" placeholder="10.66.x.y">
+    <button id="setaddr" type="button">Trocar</button>
+  </div>
+  <div class="muted">Jogo em rede: quem cria o jogo informa o endereço acima; quem entra digita esse endereço no campo
+    de endereço da tela de entrar em jogo de rede.</div>
 </div>
 <script src="cm0102.js"></script>
 <script>
 'use strict';
-// The page of the web build (docs/research/2026-11-08-web-port-design.md). The game runs in a worker; this page
-// draws the newest frame that the game published (src/recomp_rt/web/web_sdl.c) and writes input into its ring.
+// The page of the web build (docs/research/2026-11-08-web-gs-mvp.md). The game runs in a worker; this page draws
+// the newest frame that the game published (src/recomp_rt/web/web_sdl.c), writes input into its ring, keeps the
+// user folder in IndexedDB (web_user.c) and holds the game's WebSockets to the relay (net_web.c).
 const canvas = document.getElementById('screen');
 const status = document.getElementById('status');
 const ctx = canvas.getContext('2d');
 const say = t => { status.textContent = t; };
-if (!self.crossOriginIsolated) say('This page needs the COOP/COEP headers (see tools/web/apache/.htaccess).');
+const params = new URLSearchParams(location.search);
+if (!self.crossOriginIsolated) say('Esta página precisa dos cabeçalhos COOP/COEP e de HTTPS (veja o README).');
 
 // The words of the shared block (web_sdl.c, WebShared).
 const W = { magic: 0, seq: 1, index: 2, w: 3, h: 4, frame0: 5, frame1: 6, head: 7, tail: 8, cap: 9, ring: 10,
-            cursor: 11, quit: 12 };
+            cursor: 11, quit: 12, imports: 13 };
 let shared = null, i32 = null, u8 = null, lastSeq = -1, image = null, frames = 0;
+const M = {};            // the module's object (Module inside cm0102.js)
 
+function memory() { return M.webMemory || (shared && shared.memory); }
 function views() {
-  const buf = shared.memory.buffer;      // the memory grows: take new views when it did
-  if (!i32 || i32.buffer.byteLength !== buf.byteLength) { i32 = new Int32Array(buf); u8 = new Uint8ClampedArray(buf); }
+  const buf = memory().buffer;          // the memory grows: take new views when it did
+  if (!i32 || i32.buffer.byteLength !== buf.byteLength) { i32 = new Int32Array(buf); u8 = new Uint8Array(buf); }
 }
 function word(k) { return Atomics.load(i32, (shared.addr >> 2) + W[k]); }
 
@@ -60,7 +82,7 @@ function draw() {
         if (!image || image.width !== w || image.height !== h) image = ctx.createImageData(w, h);
         image.data.set(u8.subarray(at, at + w * h * 4));
         ctx.putImageData(image, 0, 0);
-        if (++frames === 1) say('Running.');
+        if (++frames === 1) say('Rodando.');
       }
     }
     const c = word('cursor');
@@ -106,6 +128,8 @@ function keyCode(ev) {
   if (f && +f[1] >= 1 && +f[1] <= 12) return K | (57 + +f[1]);
   if (ev.code.startsWith('Key')) return ev.code.charCodeAt(3) + 32;      // the letter, by its place
   if (ev.code.startsWith('Digit')) return ev.code.charCodeAt(5);
+  if (ev.code === 'Period' || ev.code === 'NumpadDecimal') return 46;
+  if (ev.code.startsWith('Numpad') && /^\d$/.test(ev.key)) return ev.key.charCodeAt(0);
   return ev.key.length === 1 ? ev.key.toLowerCase().charCodeAt(0) : 0;
 }
 function mods(ev) {     // KMOD_SHIFT 0x3, KMOD_CTRL 0xc0, KMOD_ALT 0x300, KMOD_GUI 0xc00
@@ -124,26 +148,255 @@ canvas.addEventListener('keydown', ev => {
 canvas.addEventListener('keyup', ev => { const k = keyCode(ev); if (k) send(4, k, mods(ev), 0, 0); });
 document.getElementById('full').addEventListener('click', () => canvas.requestFullscreen && canvas.requestFullscreen());
 
-// Start: the manifest of the game folder, then the module (its main runs in a worker).
+// ---- The user folder in IndexedDB (web_user.c) ---------------------------------------------------------------
+// One store "files": key = the path in the game ("/user/name.sav"), value = { blob, time }.
+const idb = new Promise((ok, bad) => {
+  const r = indexedDB.open('cm0102-gs', 1);
+  r.onupgradeneeded = () => r.result.createObjectStore('files');
+  r.onsuccess = () => ok(r.result);
+  r.onerror = () => bad(r.error);
+});
+function tx(mode, fn) {
+  return idb.then(db => new Promise((ok, bad) => {
+    const t = db.transaction('files', mode), s = t.objectStore('files');
+    let out;
+    Promise.resolve(fn(s, v => { out = v; })).catch(bad);
+    t.oncomplete = () => ok(out);
+    t.onerror = () => bad(t.error);
+    t.onabort = () => bad(t.error);
+  }));
+}
+const req = r => new Promise((ok, bad) => { r.onsuccess = () => ok(r.result); r.onerror = () => bad(r.error); });
+const dbPut = (path, blob) => tx('readwrite', s => { s.put({ blob, time: Date.now() }, path); });
+const dbDel = path => tx('readwrite', s => { s.delete(path); });
+const dbGet = path => tx('readonly', (s, out) => req(s.get(path)).then(out));
+const dbKeys = () => tx('readonly', (s, out) => req(s.getAllKeys()).then(out));
+let dbQueue = Promise.resolve();      // the game's changes, in order
+const queue = fn => { dbQueue = dbQueue.then(fn).catch(e => console.log('page: IndexedDB: ' + e)); return dbQueue; };
+
+const savesSel = document.getElementById('saves');
+async function listSaves() {
+  const keys = (await dbKeys()).filter(k => /\.sav$/i.test(k) && !/temp_save_file\.sav$/i.test(k)).sort();
+  savesSel.innerHTML = '';
+  for (const k of keys) {
+    const o = document.createElement('option');
+    o.value = k; o.textContent = k.replace(/^\/user\//, '');
+    savesSel.appendChild(o);
+  }
+  if (!keys.length) { const o = document.createElement('option'); o.textContent = '(nenhum save)'; o.value = ''; savesSel.appendChild(o); }
+}
+
+let imports = [];                     // { path, url } for the game to read (web_user_import_pending)
+let writing = null;                   // the file the game is sending: { path, parts }
+M.webUser = {
+  takeImports() { const s = imports.map(i => i.path + '\n' + i.url + '\n').join(''); imports = []; return s; },
+  imported(url) { URL.revokeObjectURL(url); },
+  begin(path, size) { writing = { path, size, parts: [] }; },
+  piece(bytes) { if (writing) writing.parts.push(bytes); },
+  end() {
+    const w = writing; writing = null;
+    if (!w) return;
+    const blob = new Blob(w.parts);
+    console.log('page: saved ' + w.path + ' (' + blob.size + ' bytes)');
+    queue(() => dbPut(w.path, blob)).then(() => /\.sav$/i.test(w.path) && listSaves());
+  },
+  rename(from, to) {
+    queue(async () => { const v = await dbGet(from); if (v) { await dbPut(to, v.blob); await dbDel(from); } })
+      .then(listSaves);
+    console.log('page: renamed ' + from + ' -> ' + to);
+  },
+  remove(path) { queue(() => dbDel(path)).then(listSaves); console.log('page: deleted ' + path); },
+};
+
+const fileInput = document.getElementById('file');
+document.getElementById('upload').addEventListener('click', () => fileInput.click());
+fileInput.addEventListener('change', async () => {
+  for (const f of fileInput.files) {
+    const name = f.name.replace(/[\\/]/g, '_');
+    say('Enviando ' + name + '…');
+    await queue(() => dbPut('/user/' + name, f));
+    // The stored copy (Chrome keeps a Blob of IndexedDB on disk): the game reads it in 4 MB slices.
+    const v = await dbGet('/user/' + name);
+    imports.push({ path: '/user/' + name, url: URL.createObjectURL(v.blob) });
+    if (shared) { views(); Atomics.add(i32, (shared.addr >> 2) + W.imports, 1); }
+    say(name + ' enviado (' + Math.round(f.size / 1048576) + ' MB). No jogo: Retomar Jogo Gravado.');
+  }
+  fileInput.value = '';
+  listSaves();
+});
+document.getElementById('download').addEventListener('click', async () => {
+  const path = savesSel.value;
+  if (!path) return;
+  const v = await dbGet(path);
+  if (!v) return;
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(v.blob);
+  a.download = path.replace(/^.*\//, '');
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+});
+
+// ---- The network (net_web.c) ----------------------------------------------------------------------------------
+// The browser's network address: 10.66.x.y, kept in this browser; ?addr= overrides it (tests).
+function randomAddr() { return '10.66.' + (1 + Math.floor(Math.random() * 254)) + '.' + (1 + Math.floor(Math.random() * 254)); }
+const addrOk = a => /^10\.66\.(\d{1,3})\.(\d{1,3})$/.test(a) && a.split('.').every(n => +n <= 255);
+let myAddr = params.get('addr');
+try { if (!myAddr) myAddr = localStorage.getItem('cm0102-netaddr'); } catch (_) { /* no storage */ }
+if (!myAddr || !addrOk(myAddr)) { myAddr = randomAddr(); try { localStorage.setItem('cm0102-netaddr', myAddr); } catch (_) { /* no storage */ } }
+document.getElementById('mycode').textContent = myAddr;
+document.getElementById('setaddr').addEventListener('click', () => {
+  const a = document.getElementById('netaddr').value.trim();
+  if (!addrOk(a)) { say('Endereço inválido: use 10.66.x.y (x e y de 0 a 255).'); return; }
+  try { localStorage.setItem('cm0102-netaddr', a); } catch (_) { /* no storage */ }
+  say('Endereço trocado para ' + a + '. Recarregue a página para usar.');
+});
+const relayUrl = params.get('relay') || new URL('net', location.href).href.replace(/^http/, 'ws');
+M.webNetAddr = myAddr;
+
+const NS = { state: 0, err: 1, rxHead: 2, rxTail: 3, txHead: 4, txTail: 5, rxBuf: 6, txBuf: 7, rxCap: 8, txCap: 9,
+             accHead: 10, accTail: 11, acc: 12, accAddr: 28, released: 44 };
+const ST = { CONNECTING: 2, OPEN: 3, EOF: 4, FAILED: 5 };
+const ipWord = a => a.split('.').reduce((w, n, i) => w | (+n << (8 * i)), 0);
+const socks = new Map();             // slot -> { ws, p (word index), pending: [Uint8Array], closed }
+function sw(k, f) { views(); return k.p + NS[f]; }
+function pump(slot) {
+  const k = socks.get(slot);
+  if (!k) return;
+  views();
+  const cap = i32[sw(k, 'rxCap')], buf = i32[sw(k, 'rxBuf')];
+  while (k.pending.length) {
+    const head = Atomics.load(i32, sw(k, 'rxHead')) >>> 0, tail = Atomics.load(i32, sw(k, 'rxTail')) >>> 0;
+    const room = cap - ((head - tail) >>> 0);
+    if (room <= 0) { setTimeout(() => pump(slot), 5); return; }
+    let d = k.pending[0];
+    const n = Math.min(room, d.length);
+    for (let i = 0; i < n;) {
+      const at = (head + i) % cap, part = Math.min(cap - at, n - i);
+      u8.set(d.subarray(i, i + part), buf + at);
+      i += part;
+    }
+    Atomics.store(i32, sw(k, 'rxHead'), (head + n) | 0);
+    if (n < d.length) k.pending[0] = d.subarray(n); else k.pending.shift();
+  }
+  if (k.closed) Atomics.compareExchange(i32, sw(k, 'state'), ST.OPEN, ST.EOF);
+}
+function flush(slot) {
+  const k = socks.get(slot);
+  if (!k || !k.ws || k.ws.readyState !== 1 || !k.ready) return;
+  views();
+  const cap = i32[sw(k, 'txCap')], buf = i32[sw(k, 'txBuf')];
+  const head = Atomics.load(i32, sw(k, 'txHead')) >>> 0, tail = Atomics.load(i32, sw(k, 'txTail')) >>> 0;
+  let n = (head - tail) >>> 0;
+  if (!n) return;
+  const out = new Uint8Array(n);
+  for (let i = 0; i < n;) {
+    const at = (tail + i) % cap, part = Math.min(cap - at, n - i);
+    out.set(u8.subarray(buf + at, buf + at + part), i);
+    i += part;
+  }
+  Atomics.store(i32, sw(k, 'txTail'), (tail + n) | 0);
+  k.ws.send(out);
+}
+function wire(slot, ptr, url, onText) {
+  const k = { p: ptr >> 2, pending: [], closed: false, ready: false, ws: new WebSocket(url) };
+  socks.set(slot, k);
+  k.ws.binaryType = 'arraybuffer';
+  k.ws.onmessage = ev => {
+    if (typeof ev.data === 'string') { onText && onText(k, ev.data); return; }
+    k.pending.push(new Uint8Array(ev.data));
+    pump(slot);
+  };
+  k.ws.onclose = ev => {
+    if (socks.get(slot) !== k) return;
+    views();
+    k.closed = true;
+    i32[sw(k, 'err')] = ev.code;
+    if (Atomics.compareExchange(i32, sw(k, 'state'), ST.CONNECTING, ST.FAILED) === ST.CONNECTING)
+      console.log('page: net: ' + url + ' refused (' + ev.code + ' ' + ev.reason + ')');
+    pump(slot);
+  };
+  return k;
+}
+M.webNet = {
+  connect(slot, addr, port, me, ptr) {
+    const url = relayUrl + '?c=' + addr + ':' + port + '&from=' + me;
+    console.log('page: net: connect ' + addr + ':' + port);
+    wire(slot, ptr, url, (k, t) => {
+      if (t !== 'ok') return;
+      k.ready = true;
+      views();
+      Atomics.compareExchange(i32, sw(k, 'state'), ST.CONNECTING, ST.OPEN);
+      flush(slot);
+    });
+  },
+  listen(slot, addr, port, ptr) {
+    const url = relayUrl + '?l=' + addr + ':' + port;
+    console.log('page: net: listen ' + addr + ':' + port);
+    const k = wire(slot, ptr, url, (k, t) => {
+      const m = /^in (\d+) (\S+)$/.exec(t);
+      if (!m) return;
+      views();
+      const head = Atomics.load(i32, sw(k, 'accHead')) >>> 0, tail = Atomics.load(i32, sw(k, 'accTail')) >>> 0;
+      if (head - tail >= 16) return;
+      i32[sw(k, 'acc') + head % 16] = +m[1];
+      i32[sw(k, 'accAddr') + head % 16] = ipWord(m[2]);
+      Atomics.store(i32, sw(k, 'accHead'), (head + 1) | 0);
+      console.log('page: net: joiner ' + m[2] + ' (' + m[1] + ')');
+    });
+    k.ws.onopen = () => say('Jogo em rede aberto: o outro jogador digita ' + addr + ' para entrar.');
+    const was = k.ws.onclose;
+    k.ws.onclose = ev => {
+      if (ev.code === 4409) say('O endereço ' + addr + ' já está em uso por outro navegador: troque o endereço.');
+      else if (ev.code !== 1000 && ev.code !== 1005) say('Sem conexão com o servidor de rede (' + ev.code + ').');
+      was(ev);
+    };
+  },
+  accept(slot, id, ptr) {
+    const k = wire(slot, ptr, relayUrl + '?a=' + id, null);
+    k.ready = true;
+    k.ws.onopen = () => flush(slot);
+  },
+  flush,
+  shutdown(slot) { flush(slot); const k = socks.get(slot); if (k) k.ws.close(); },
+  close(slot) {
+    const k = socks.get(slot);
+    socks.delete(slot);
+    if (k) {
+      try { k.ws.close(); } catch (_) { /* closed */ }
+      views();
+      Atomics.store(i32, k.p + NS.released, 1);
+    }
+  },
+};
+
+// ---- Start: the manifest of the game folder and the saved files, then the module -----------------------------
 (async () => {
   try {
-    const gameUrl = new URL('game', location.href).href;
-    const res = await fetch('manifest.txt');
-    if (!res.ok) throw new Error('manifest.txt: ' + res.status);
+    try { navigator.storage && navigator.storage.persist && navigator.storage.persist(); } catch (_) { /* fine */ }
+    const gameUrl = decodeURI(new URL(params.get('game') || 'game', location.href).href);
+    const res = await fetch('manifest.txt', { cache: 'no-cache' });
+    if (!res.ok) throw new Error('manifest.txt: ' + res.status + ' (rode make_manifest, veja o README)');
     const manifest = await res.text();
-    say('Starting…');
+    const keys = await dbKeys();
+    for (const k of keys) {
+      const v = await dbGet(k);
+      if (v && v.blob) imports.push({ path: k, url: URL.createObjectURL(v.blob) });
+    }
+    listSaves();
+    say('Iniciando…');
     const t0 = performance.now();
-    window.cm0102 = await CM0102({
+    Object.assign(M, {
       onRuntimeInitialized: () => console.log('page: runtime ready after ' + Math.round(performance.now() - t0) + ' ms'),
       webGameUrl: gameUrl,
       webManifest: manifest,
-      webEnv: new URLSearchParams(location.search).getAll('env').join('\n'),   // runtime settings, for tests
+      webEnv: params.getAll('env').join('\n'),   // runtime settings, for tests
       onWebShared: s => { shared = s; },
       print: t => console.log(t),
       printErr: t => console.log(t),
     });
+    window.cm0102 = await CM0102(M);
   } catch (e) {
-    say('Cannot start: ' + e);
+    say('Não foi possível iniciar: ' + e);
     console.error(e);
   }
 })();

@@ -35,6 +35,10 @@ void *host_reserve(size_t size)
 
 int recomp_main(int argc, char **argv);
 
+#ifndef WEB_IMAGE_SIZE
+#define WEB_IMAGE_SIZE 7389184      /* GS Mod v8's cm0102 - DB 2002-03.exe */
+#endif
+
 /* Folders and files below /game come from mkdir and open: the fetch backend names each by its path below /game
  * (its URL: the game URL, "/", the path), which wasmfs_create_file would not give it. */
 static void make_dirs(const char *path)
@@ -50,6 +54,9 @@ static void make_dirs(const char *path)
     mkdir(tmp, 0777);
 }
 
+void web_user_import_pending(void);                              /* web_user.c */
+void web_user_tick(void);
+
 backend_t web_http_fs_create(const char *url);                   /* web_http_fs.cpp */
 void web_http_fs_file(const char *path, double size);
 void web_http_fs_stats(uint64_t *requests, uint64_t *bytes, uint32_t *cached_blocks);
@@ -61,6 +68,7 @@ static void *log_traffic(void *arg)
     uint64_t last = 0;
     for (;;) {
         sleep(5);
+        web_user_tick();
         uint64_t req, bytes;
         uint32_t cached;
         web_http_fs_stats(&req, &bytes, &cached);
@@ -76,6 +84,7 @@ int main(int argc, char **argv)
 {
     (void)argc; (void)argv;
     /* The page (index.html) fetched the manifest before the start and gives the URL of the game folder. */
+    MAIN_THREAD_EM_ASM({ Module.webMemory = wasmMemory; });    /* the page's view of the shared memory */
     char *url = (char *)MAIN_THREAD_EM_ASM_INT({ return stringToNewUTF8(Module.webGameUrl || ''); });
     char *manifest = (char *)MAIN_THREAD_EM_ASM_INT({ return stringToNewUTF8(Module.webManifest || ''); });
     /* Settings of the runtime from the page's address: index.html?env=RECOMP_TRACE=1&env=... */
@@ -124,6 +133,26 @@ int main(int argc, char **argv)
             else { close(fd); files++; }
         }
     }
+#ifdef CM0102_IMAGE_NAME
+    /* The image the build was made from: a mod's folder may hold it under another name (GS Mod: cm0102_2002.exe
+     * or "cm0102 - DB 2002-03.exe"). Any exe of the folder's top with the same size stands in for it. */
+    {
+        struct stat st;
+        char want[512];
+        snprintf(want, sizeof want, "/game/%s", CM0102_IMAGE_NAME);
+        if (stat(want, &st) != 0) {
+            const char *names[] = {"cm0102_2002.exe", "cm0102 - DB 2002-03.exe", "cm0102.exe", "cm0102_GS.exe"};
+            for (unsigned i = 0; i < sizeof names / sizeof names[0]; i++) {
+                char alt[512];
+                snprintf(alt, sizeof alt, "/game/%s", names[i]);
+                if (stat(alt, &st) == 0 && st.st_size == WEB_IMAGE_SIZE && symlink(alt, want) == 0) {
+                    fprintf(stderr, "web: the image %s is %s\n", CM0102_IMAGE_NAME, names[i]);
+                    break;
+                }
+            }
+        }
+    }
+#endif
     free(manifest);
     free(url);
     mkdir("/user", 0777);
@@ -137,6 +166,7 @@ int main(int argc, char **argv)
     setenv("RECOMP_USER_DIR", "/user", 0);
     setenv("HOME", "/user", 0);
     fprintf(stderr, "web: game folder: %d folders, %d files\n", dirs, files);
+    web_user_import_pending();          /* the saves and settings that the page keeps in IndexedDB */
     pthread_t logger;
     if (!pthread_create(&logger, NULL, log_traffic, NULL)) pthread_detach(logger);
 

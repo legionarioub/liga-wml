@@ -27,7 +27,7 @@ def main(argv):
             return 2
     lines = []
     total = 0
-    for here, dirs, files in os.walk(root):
+    for here, dirs, files in os.walk(root, followlinks=True):
         dirs[:] = sorted(d for d in dirs if d not in skip)
         rel = os.path.relpath(here, root).replace(os.sep, '/')
         if rel != '.':

@@ -36,7 +36,7 @@ using namespace wasmfs;
 /* Reads [start, start + len) of url into dst; the bytes read, or -status when the server refused. */
 EM_JS(int, web_http_get, (const char *url, double start, int len, uint8_t *dst), {
     var x = new XMLHttpRequest();
-    x.open('GET', UTF8ToString(url), false);
+    x.open('GET', UTF8ToString(url).split('%').join('%25').split('#').join('%23').split('?').join('%3F'), false);
     x.responseType = 'arraybuffer';
     x.setRequestHeader('Range', 'bytes=' + start + '-' + (start + len - 1));
     try {

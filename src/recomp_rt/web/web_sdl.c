@@ -7,7 +7,7 @@
  *
  * The shared block (WebShared, int32 words, read by the page through Module.webShared):
  *   magic, frame_seq, frame_index, w, h, frame[0], frame[1], ev_head (page writes), ev_tail (game writes),
- *   ev_cap, ev ring address, cursor, quit.
+ *   ev_cap, ev ring address, cursor, quit, imports (the page counts files it gives to /user, web_user.c).
  * Each event is 8 words: type, then the fields below (WEB_EV_*). */
 #include <SDL.h>
 
@@ -28,6 +28,7 @@ typedef struct {
     int32_t magic, frame_seq, frame_index, w, h, frame[2];
     int32_t ev_head, ev_tail, ev_cap, ev_ring;
     int32_t cursor, quit;
+    int32_t imports;
 } WebShared;
 
 static WebShared shared;
@@ -358,8 +359,16 @@ SDL_Scancode SDL_GetScancodeFromKey(SDL_Keycode k)
 }
 
 /* Events from the page's ring. */
+void web_user_import_pending(void);
+
 int SDL_PollEvent(SDL_Event *e)
 {
+    static int32_t imports_seen;
+    int32_t imports = __atomic_load_n(&shared.imports, __ATOMIC_SEQ_CST);
+    if (imports != imports_seen) {         /* "Enviar save": a file for /user while the game runs */
+        imports_seen = imports;
+        web_user_import_pending();
+    }
     int32_t tail = shared.ev_tail, head = __atomic_load_n(&shared.ev_head, __ATOMIC_SEQ_CST);
     if (tail == head) return 0;
     const int32_t *v = ev_ring + (size_t)(tail % WEB_EV_CAP) * 8;
