@@ -23,6 +23,16 @@ function db(): PDO
     $opt = [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION, PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC];
     if (str_starts_with($dsn, 'mysql:')) {
         try {
+            $probe = preg_match('/host=([^;]+)/', $dsn, $hm) ? $hm[1] : '127.0.0.1';
+            $pp = preg_match('/port=(\d+)/', $dsn, $pm) ? (int)$pm[1] : 3306;
+            $fp = @fsockopen($probe, $pp, $en, $es, 2);
+            if (!$fp) {
+                http_response_code(503);
+                exit('<meta charset="utf-8"><body style="font:16px system-ui;padding:40px;max-width:640px">' .
+                     '<h2>O MySQL está desligado</h2><p>Abra o painel do XAMPP e clique em <b>Start</b> na linha do <b>MySQL</b>. ' .
+                     'Depois recarregue esta página.</p></body>');
+            }
+            fclose($fp);
             $pdo = new PDO($dsn, cfg('db_user'), cfg('db_pass'), $opt);
         } catch (PDOException $e) {
             /* O banco ainda não existe: cria e tenta de novo. */

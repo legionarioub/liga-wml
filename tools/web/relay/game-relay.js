@@ -19,9 +19,16 @@
 // No dependencies (Node 18+). Apache forwards wss://<site>/cm0102/net to it (tools/web/apache/httpd-cm0102.conf);
 // it listens on 127.0.0.1 only.
 //
-//   node game-relay.js [--port 8090] [--host 127.0.0.1] [--max 400]
+// Bridge to a real game (the league's mediator): with --bridge 10.66.0.1=26.10.20.30 a browser that joins
+// 10.66.0.1:<port> is connected over real TCP to 26.10.20.30:<port>, for example the native game hosting on the
+// VPS, where the players of the desktop game join through Radmin VPN. Browsers and desktops then meet in the same
+// game. The native host does not listen on 127.0.0.1 (docs/research/2026-10-27-network-code-reading.md, section 3),
+// so the target is one of the VPS's own adapter addresses. Several bridges: repeat --bridge.
+//
+//   node game-relay.js [--port 8090] [--host 127.0.0.1] [--max 400] [--bridge CODE=IP[:PORT]]...
 'use strict';
 const http = require('http');
+const net = require('net');
 const crypto = require('crypto');
 
 const args = process.argv.slice(2);
@@ -33,6 +40,18 @@ const MAX_FRAME = 1 << 20;
 const MAX_WAITING = 8 << 20;        // bytes of a joiner that wait for the accept
 const CODE = /^10\.66\.\d{1,3}\.\d{1,3}$/;
 const log = (...a) => console.log(new Date().toISOString(), ...a);
+const bridges = new Map();          // code -> { ip, port|null }
+args.forEach((a, i) => {
+  if (a !== '--bridge' || i + 1 >= args.length) return;
+  const m = /^(10\.66\.\d{1,3}\.\d{1,3})=([\d.]+)(?::(\d+))?$/.exec(args[i + 1]);
+  if (!m) { console.error('bad --bridge ' + args[i + 1] + ' (want 10.66.x.y=IP[:PORT])'); process.exit(2); }
+  bridges.set(m[1], { ip: m[2], port: m[3] ? +m[3] : null });
+});
+(process.env.CM0102_NET_BRIDGE || '').split(/[,\s]+/).filter(Boolean).forEach(b => {
+  const [code, to] = b.split('=');
+  const [ip, port] = (to || '').split(':');
+  if (code && ip) bridges.set(code, { ip, port: port ? +port : null });
+});
 
 function frame(op, payload) {       // server to client: not masked
   const n = payload.length;
@@ -114,7 +133,39 @@ function onListen(ws, target) {
   ws.onClose = () => { if (listeners.get(target) === ws) listeners.delete(target); log('unlisten', target); };
 }
 
+// A joiner of a bridged address: one real TCP connection to the game behind it.
+function onBridge(ws, target, from, b) {
+  const port = b.port || +target.split(':')[1];
+  const id = nextId++;
+  const tcp = net.connect({ host: b.ip, port });
+  const waiting = [];
+  let up = false, ab = 0, ba = 0;
+  tcp.setNoDelay(true);
+  ws.onData = d => { ab += d.length; if (up) tcp.write(d); else waiting.push(d); };
+  tcp.on('connect', () => {
+    up = true;
+    for (const d of waiting) tcp.write(d);
+    waiting.length = 0;
+    ws.text('ok');
+    pairs.set(id, { ab: () => ab, ba: () => ba });
+    log('bridge', id, target, '->', b.ip + ':' + port, 'from', from);
+  });
+  tcp.on('data', d => { ba += d.length; ws.send(d); });
+  const end = why => {
+    if (pairs.delete(id)) log('closed', id, 'joiner->host', ab, 'bytes, host->joiner', ba, 'bytes', why || '');
+    if (!ws.done) ws.close(up ? 1000 : 4404, up ? 'peer closed' : 'no game at ' + target);
+    tcp.destroy();
+  };
+  tcp.setTimeout(20000, () => { if (!up) end('timeout'); });
+  tcp.on('timeout', () => {});
+  tcp.on('error', e => end(e.code));
+  tcp.on('close', () => end());
+  ws.onClose = () => { tcp.destroy(); if (pairs.delete(id)) log('closed', id, 'joiner->host', ab, 'bytes, host->joiner', ba, 'bytes'); };
+}
+
 function onConnect(ws, target, from) {
+  const b = bridges.get(target.split(':')[0]);
+  if (b) return onBridge(ws, target, from, b);
   const host = listeners.get(target);
   if (!host) { log('connect', target, 'from', from, ': no game'); return ws.close(4404, 'no game at ' + target); }
   const id = nextId++;
@@ -174,4 +225,7 @@ server.on('upgrade', (req, sock) => {
   ws.close(4400, 'bad request');
 });
 
-server.listen(PORT, HOST, () => log(`game-relay: ws://${HOST}:${PORT}/net`));
+server.listen(PORT, HOST, () => {
+  log(`game-relay: ws://${HOST}:${PORT}/net`);
+  for (const [code, b] of bridges) log(`bridge: ${code} -> ${b.ip}${b.port ? ':' + b.port : ''}`);
+});
