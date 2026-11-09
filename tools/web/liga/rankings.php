@@ -60,6 +60,16 @@ function rank_list(array $rows, array $tb, string $unit, string $empty): void
     <?php if (!$any): ?><li class="muted">Ninguém suspenso.</li><?php endif ?>
     </ul>
   </div>
+  <div class="card"><h2>Pendurados</h2>
+    <p class="muted">Mais um amarelo e o jogador cumpre suspensão (<?= (int)comp_settings($comp)['yellow_limit'] ?> amarelos = 1 jogo).</p>
+    <ul class="list">
+    <?php $lim = (int)comp_settings($comp)['yellow_limit']; $any = false;
+      foreach ($sus as $tid => $x) foreach ($x['yellows'] ?? [] as $p): if ($p['yellow'] + 1 < $lim) continue; $any = true; ?>
+      <li><?= team_logo($tb[$tid] ?? null, 28) ?><span class="grow"><?= h($p['player']) ?><br><small><?= h($tb[$tid]['name'] ?? '') ?></small></span><span class="badge amber"><?= (int)$p['yellow'] ?> 🟨</span></li>
+    <?php endforeach ?>
+    <?php if (!$any): ?><li class="muted">Ninguém pendurado.</li><?php endif ?>
+    </ul>
+  </div>
   <div class="card"><h2>Artilharia</h2><?php rank_list($scorers, $tb, 'gols', 'Sem gols registrados ainda.') ?></div>
   <div class="card"><h2>Assistências</h2><?php rank_list($assists, $tb, 'assist.', 'Sem assistências registradas.') ?></div>
   <div class="card"><h2>Cartões amarelos</h2><?php rank_list($yellows, $tb, '🟨', 'Sem cartões.') ?></div>
