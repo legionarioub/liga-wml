@@ -94,13 +94,17 @@ class Ws {
 
 const listeners = new Map();        // "code:port" -> Ws of the host's listen
 const joins = new Map();            // id -> { joiner: Ws, waiting: [Buffer], bytes, host: Ws|null, timer }
+const pairs = new Map();            // id -> byte counters of a joined pair (GET /stats)
 let nextId = 1, open = 0;
 
-function pipe(a, b) {
-  a.onData = d => b.send(d);
-  b.onData = d => a.send(d);
-  a.onClose = () => b.close(1000, 'peer closed');
-  b.onClose = () => a.close(1000, 'peer closed');
+function pipe(a, b, id) {
+  let ab = 0, ba = 0;
+  pairs.set(id, { ab: () => ab, ba: () => ba });
+  a.onData = d => { ab += d.length; b.send(d); };
+  b.onData = d => { ba += d.length; a.send(d); };
+  const end = () => pairs.delete(id) && log('closed', id, 'joiner->host', ab, 'bytes, host->joiner', ba, 'bytes');
+  a.onClose = () => { if (!b.done) end(); b.close(1000, 'peer closed'); };
+  b.onClose = () => { if (!a.done) end(); a.close(1000, 'peer closed'); };
 }
 
 function onListen(ws, target) {
@@ -133,14 +137,15 @@ function onAccept(ws, id) {
   joins.delete(id);
   clearTimeout(j.timer);
   for (const d of j.waiting) ws.send(d);
-  pipe(j.joiner, ws);
+  pipe(j.joiner, ws, id);
   j.joiner.text('ok');
   log('accept', id);
 }
 
 const server = http.createServer((req, res) => {
   res.writeHead(200, { 'Content-Type': 'text/plain' });
-  res.end(`cm0102 game relay: ${listeners.size} games, ${joins.size} joining, ${open} connections\n`);
+  res.end(`cm0102 game relay: ${listeners.size} games, ${joins.size} joining, ${open} connections\n` +
+          (req.url === '/stats' ? [...pairs].map(([id, p]) => `${id}: joiner->host ${p.ab()} host->joiner ${p.ba()}\n`).join('') : ''));
 });
 
 server.on('upgrade', (req, sock) => {

@@ -48,7 +48,7 @@ EM_JS(int, web_http_get, (const char *url, double start, int len, uint8_t *dst),
     var b = new Uint8Array(x.response);
     if (x.status == 200) b = b.subarray(start, start + len);    /* a server without ranges: the whole file came */
     if (b.length > len) b = b.subarray(0, len);
-    HEAPU8.set(b, dst);
+    HEAPU8.set(b, dst >>> 0);
     return b.length;
 });
 
@@ -66,7 +66,7 @@ EM_JS(int, web_http_get_whole, (const char *url, double size, uint8_t *dst), {
     if (x.status != 200) return -(x.status || 1);
     var b = new Uint8Array(x.response);
     if (b.length != size) return -2;
-    HEAPU8.set(b, dst);
+    HEAPU8.set(b, dst >>> 0);
     return b.length;
 });
 

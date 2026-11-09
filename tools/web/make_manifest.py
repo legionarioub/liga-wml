@@ -84,7 +84,7 @@ def main(argv):
         if rel != '.':
             lines.append('d %s' % rel)
         for f in sorted(files):
-            if f in skip or f.endswith('.gz') or f.endswith('.gz.part') or f == 'manifest.txt':
+            if f in skip or f.endswith('.gz') or f.endswith('.gz.part') or f in ('manifest.txt', '.htaccess'):
                 continue
             full = os.path.join(here, f)
             size = os.path.getsize(full)

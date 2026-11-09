@@ -69,17 +69,28 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         self.range_left = end - start + 1
         return f
 
+    sent = 0                       # bytes of file bodies sent (SERVE_BYTES=1 prints the sum after each request)
+
     def copyfile(self, source, outputfile):
         left = getattr(self, 'range_left', None)
         if left is None:
-            return super().copyfile(source, outputfile)
+            at = source.tell() if hasattr(source, 'tell') else 0
+            super().copyfile(source, outputfile)
+            if hasattr(source, 'tell'):
+                Handler.sent += source.tell() - at
+            if os.environ.get('SERVE_BYTES'):
+                sys.stderr.write('serve.py: sent %d KB\n' % (Handler.sent >> 10))
+            return
         while left > 0:
             buf = source.read(min(left, 1 << 20))
             if not buf:
                 break
             outputfile.write(buf)
             left -= len(buf)
+            Handler.sent += len(buf)
         self.range_left = None
+        if os.environ.get('SERVE_BYTES'):
+            sys.stderr.write('serve.py: sent %d KB\n' % (Handler.sent >> 10))
 
 
 def main(argv):

@@ -56,7 +56,7 @@ EM_JS(double, web_blob_open, (const char *url), {
 EM_JS(int, web_blob_read, (double at, int n, uint8_t *dst), {
     var b = Module.webImportBlob.slice(at, at + n);
     var a = new Uint8Array(Module.webImportReader.readAsArrayBuffer(b));
-    HEAPU8.set(a, dst);
+    HEAPU8.set(a, dst >>> 0);              /* addresses above 2 GB: unsigned */
     return a.length;
 });
 EM_JS(void, web_blob_close, (void), { Module.webImportBlob = null; Module.webImportReader = null; });
@@ -122,7 +122,7 @@ static void sync_file(const char *path)
     MAIN_THREAD_EM_ASM({ Module.webUser && Module.webUser.begin(UTF8ToString($0), $1); }, path, (double)st.st_size);
     long n;
     while ((n = read(fd, buf, CHUNK)) > 0)
-        MAIN_THREAD_EM_ASM({ Module.webUser && Module.webUser.piece(HEAPU8.slice($0, $0 + $1)); }, buf, (int)n);
+        MAIN_THREAD_EM_ASM({ Module.webUser && Module.webUser.piece(HEAPU8.slice($0 >>> 0, ($0 >>> 0) + $1)); }, buf, (int)n);
     MAIN_THREAD_EM_ASM({ Module.webUser && Module.webUser.end(); });
     free(buf);
     close(fd);
