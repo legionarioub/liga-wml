@@ -757,6 +757,21 @@ static void report_screens(uint64_t now)
     step_at = now + (s->kind == 'c' ? 1800 : 600);
 }
 
+/* The friendly is finished in today's match day: MATCH_DAY [0xb67a50], entries at [+0x19], 0x69 bytes, count [+0x21],
+ * entry +0 the Fixture, +0x67 the engine state, 2 or 8 = finished (docs/research/2026-11-09-liga-match-result.md). */
+static int match_finished(void)
+{
+    uint32_t md = rd32(g_mem, 0xb67a50u);
+    if (!md) return 0;
+    uint32_t arr = rd32(g_mem, md + 0x19);
+    int n = (int32_t)rd32(g_mem, md + 0x21);
+    for (int i = 0; arr && i < n && i < 2000; i++) {
+        uint32_t e = arr + (uint32_t)i * 0x69u;
+        if (is_our(rd32(g_mem, e))) return g_mem[e + 0x67] == 2 || g_mem[e + 0x67] == 8;
+    }
+    return 0;
+}
+
 /* ---------- each input poll of the host ---------- */
 
 static void liga_poll(void)
@@ -864,6 +879,19 @@ static void liga_poll(void)
                     if (st && g_mem[st + STAFF_STATE] == 1) holiday(st, 1);
                 }
         }
+        /* The match is over but the day waits for the humans (their full-time screens, or players who left with the
+         * connection still open): after 90 s on Latest Scores with the match finished, every channel is marked
+         * ready (record 0 +0x1e), so the monitor returns and the result is recorded (0x6b481a..0x6b48bc). */
+        static uint64_t over_since;
+        if (build == 0x71b300u && match_finished()) {
+            if (!over_since) over_since = now;
+            else if (now - over_since > 90000) {
+                for (uint32_t ch = 0; ch < 16; ch++)
+                    if ((int16_t)rd16(g_mem, CHANNEL_COUNTS + ch * 2) > 0) g_mem[CHANNEL_RECORDS + ch * 0x300u + 0x1e] = 1;
+                over_since = now;
+                fprintf(stderr, "recomp: liga: match over, the waiting players are marked ready\n");
+            }
+        } else over_since = 0;
         static int ticks;
         if (++ticks % 10 == 0) {
             char present[64];
