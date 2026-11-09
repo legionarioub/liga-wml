@@ -85,6 +85,15 @@ function findFile(dir, name) {
   return null;
 }
 
+// The season's save named on the site (Painel → Temporadas): a file in the game folder (or a full path); else the
+// mediador.json save.
+function seasonSave(name) {
+  for (const p of name ? [path.resolve(conf.game, name), path.resolve(name)] : [])
+    if (fs.existsSync(p)) return p;
+  if (name) log('aviso: save da temporada nao encontrado:', name, '- uso', conf.save);
+  return conf.save;
+}
+
 function runGame(dir, user, jobLines, script) {
   const jobFile = path.join(dir, 'job.txt');
   fs.writeFileSync(jobFile, jobLines.join('\n') + '\n', 'utf8');
@@ -95,12 +104,12 @@ function runGame(dir, user, jobLines, script) {
 
 // Preparation: the save goes to the day before the match (27/12) with nobody joined and no offer for the two clubs,
 // so that the players join on the eve and one Continue brings the match day. Returns the save to use.
-function prepare(j, dir, base) {
+function prepare(j, dir, base, official) {
   return new Promise(resolve => {
     const user = path.join(dir, 'prep-user'), out = path.join(dir, 'prep-out');
     fs.mkdirSync(user, { recursive: true });
     fs.mkdirSync(out, { recursive: true });
-    fs.copyFileSync(conf.save, path.join(user, path.basename(conf.save)));
+    fs.copyFileSync(official, path.join(user, path.basename(official)));
     log('jogo', j.match, 'preparando o save (indo para a vespera do jogo)...');
     const proc = runGame(dir, user, [...base, `out=${out}`, 'prep=1'], restoreScript(conf.gameName || 'LigaWML'));
     const timer = setTimeout(() => { try { proc.kill(); } catch (_) {} }, (conf.prepMinutes || 15) * 60e3);
@@ -110,7 +119,7 @@ function prepare(j, dir, base) {
       const skip = fs.existsSync(path.join(out, 'prep.txt')) && /skip/.test(fs.readFileSync(path.join(out, 'prep.txt'), 'utf8'));
       if (saved) log('jogo', j.match, 'save preparado:', saved);
       else log('jogo', j.match, skip ? 'o save ja esta na vespera' : `preparo falhou (codigo ${code}): uso o save oficial`);
-      resolve(saved || conf.save);
+      resolve(saved || official);
     });
   });
 }
@@ -122,10 +131,11 @@ async function startJob(j) {
   fs.mkdirSync(out, { recursive: true });
   const base = [`home=${j.home.game_name}`, `away=${j.away.game_name}`, `date=${j.game_date || '28/12/2002'}`];
   job = { match: j.match, dir, out, proc: null, sent: new Set(), resultSent: false, info: j, started: Date.now(), lastPresence: 0, preparing: true };
-  const save = conf.prepare === false ? conf.save : await prepare(j, dir, base);
+  const official = seasonSave(j.save);
+  const save = conf.prepare === false ? official : await prepare(j, dir, base, official);
   if (!job || job.match !== j.match) return;
   job.preparing = false;
-  fs.copyFileSync(save, path.join(user, path.basename(conf.save)));
+  fs.copyFileSync(save, path.join(user, path.basename(official)));
   const lines = [...base, `out=${out}`];
   for (const p of j.home.suspended) lines.push(`suspend=home;${p}`);
   for (const p of j.away.suspended) lines.push(`suspend=away;${p}`);
@@ -188,6 +198,39 @@ function resultJson(r) {
   return out;
 }
 
+// stats.txt (liga_host.c write_stats): the team blocks, every player who played and the commentary.
+const TEAM_KEYS = ['shots', 'on_target', 'off_target', 'corners', 'free_kicks', 'throw_ins', 'fouls', 'offsides', 'yellow', 'red',
+  'pass_pct', 'tackle_pct', 'header_pct', 'possession'];
+const PLAYER_KEYS = ['slot', 'shirt', 'name', 'captain', 'rating', 'goals', 'assists', 'shots', 'on_target', 'passes', 'passes_completed',
+  'key_passes', 'tackles', 'tackles_won', 'key_tackles', 'headers', 'headers_won', 'key_headers', 'interceptions', 'runs', 'fouls',
+  'fouled', 'offsides', 'condition', 'yellow', 'red', 'sub_on', 'sub_off', 'injury_min', 'red_min'];
+function statsJson(file) {
+  const teams = {}, players = [], lines = [];
+  for (const raw of fs.readFileSync(file, 'utf8').split(/\r?\n/)) {
+    const i = raw.indexOf('=');
+    if (i < 0) continue;
+    const k = raw.slice(0, i), v = raw.slice(i + 1);
+    if (k === 'team') {
+      const f = v.split(';'), t = {};
+      TEAM_KEYS.forEach((key, n) => { t[key] = +f[n + 1]; });
+      teams[f[0]] = t;
+    } else if (k === 'player') {
+      const f = v.split(';');
+      // the name may hold no ';' but keep it safe: the 30 numbers after the side are fixed, the name is field 3
+      const extra = f.length - 31;
+      const name = f.slice(3, 4 + extra).join(';');
+      const vals = [...f.slice(1, 3), name, ...f.slice(4 + extra)];
+      const p = { side: f[0] };
+      PLAYER_KEYS.forEach((key, n) => { p[key] = key === 'name' ? vals[n] : +vals[n]; });
+      players.push(p);
+    } else if (k === 'line') {
+      const a = v.indexOf(';'), b = v.indexOf(';', a + 1);
+      lines.push([+v.slice(0, a), +v.slice(a + 1, b), v.slice(b + 1).trim()]);
+    }
+  }
+  return { m: job.match, teams, players, lines };
+}
+
 const LABELS = {
   '01': 'Panorama Jogo', '02': 'Estatísticas Jogo', '03': 'Zonas de Ação', '04': 'Relatório Jogo', '05': 'Dados {home}',
   '06': 'Classificações Jogadores', '07': 'Dados {away}', '08': 'Tática {home}', '09': 'Tática {away}',
@@ -210,6 +253,13 @@ async function pump() {
     job.resultSent = true;
     log('jogo', job.match, 'resultado enviado', body.slice(0, 120));
   }
+  if (job.resultSent && !job.statsSent && fs.existsSync(path.join(out, 'stats.txt'))) {
+    job.statsSent = true;
+    const s = statsJson(path.join(out, 'stats.txt'));
+    await api('stats.php', { method: 'POST', body: JSON.stringify(s), headers: { 'Content-Type': 'application/json' } })
+      .then(() => log('jogo', job.match, `estatisticas enviadas (${s.players.length} jogadores, ${s.lines.length} lances)`))
+      .catch(e => log('jogo', job.match, 'estatisticas:', e.message));
+  }
   for (const f of fs.readdirSync(out)) {
     if (job.sent.has(f)) continue;
     const full = path.join(out, f);
@@ -229,6 +279,50 @@ async function pump() {
   }
 }
 
+// Squads of the season's save for the team pages (Painel → Temporadas → Atualizar elencos), when no match runs.
+let rosterRun = null, rosterFailed = 0;
+function startRoster(r) {
+  const dir = path.join(conf.work, `elencos-${r.season}-${Date.now()}`);
+  const user = path.join(dir, 'user'), out = path.join(dir, 'out');
+  fs.mkdirSync(user, { recursive: true });
+  fs.mkdirSync(out, { recursive: true });
+  const save = seasonSave(r.save);
+  fs.copyFileSync(save, path.join(user, path.basename(save)));
+  log('elencos: lendo', r.teams.length, 'times do save', save);
+  const lines = ['roster=1', `out=${out}`, ...r.teams.map(t => `team=${t.game_name}`)];
+  const proc = runGame(dir, user, lines, loadScript());
+  rosterRun = { proc, started: Date.now() };
+  const timer = setTimeout(() => { try { proc.kill(); } catch (_) {} }, 10 * 60e3);
+  proc.on('exit', async code => {
+    clearTimeout(timer);
+    try {
+      const file = path.join(out, 'roster.txt');
+      if (!fs.existsSync(file)) throw new Error(`o jogo terminou (codigo ${code}) sem roster.txt`);
+      const clubs = [];
+      let cur = null;
+      for (const raw of fs.readFileSync(file, 'utf8').split(/\r?\n/)) {
+        if (raw.startsWith('club=')) {
+          const [site, game] = raw.slice(5).split(';');
+          const t = r.teams.find(x => x.game_name === site);
+          cur = t ? { team_id: t.id, game, players: [] } : null;
+          if (cur) clubs.push(cur);
+          if (!game) log('elencos: clube nao encontrado no save:', site);
+        } else if (raw.startsWith('p=') && cur) {
+          const v = raw.slice(2), i = v.lastIndexOf(';');
+          cur.players.push([v.slice(0, i), v.slice(i + 1)]);
+        }
+      }
+      const res = await api('roster.php', { method: 'POST', body: JSON.stringify({ season: r.season, clubs: clubs.filter(c => c.game) }),
+        headers: { 'Content-Type': 'application/json' } });
+      log('elencos enviados:', res.clubs, 'times');
+    } catch (e) {
+      log('elencos: erro:', e.message, '(tento de novo em 10 min)');
+      rosterFailed = Date.now();
+    }
+    rosterRun = null;
+  });
+}
+
 async function tick() {
   try {
     if (job) {
@@ -243,8 +337,10 @@ async function tick() {
       if ((!still && !job.resultSent) || tooLong || job.exited) stopJob(!still ? 'o jogo saiu da sala no site' : tooLong ? 'tempo esgotado' : 'o jogo fechou');
       return;
     }
-    const { jobs } = await api('jobs.php');
+    if (rosterRun) return;
+    const { jobs, roster } = await api('jobs.php');
     if (jobs.length) await startJob(jobs[0]);
+    else if (roster && roster.teams && roster.teams.length && Date.now() - rosterFailed > 10 * 60e3) startRoster(roster);
   } catch (e) {
     log('erro:', e.message);
   }
@@ -253,4 +349,4 @@ async function tick() {
 log('mediador da liga: site', SITE, 'jogo', conf.exe);
 setInterval(tick, 20000);
 tick();
-process.on('SIGINT', () => { stopJob('mediador fechado'); process.exit(0); });
+process.on('SIGINT', () => { stopJob('mediador fechado'); if (rosterRun) try { rosterRun.proc.kill(); } catch (_) {} process.exit(0); });

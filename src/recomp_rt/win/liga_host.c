@@ -28,6 +28,7 @@
  * 0x7293f0 from the engine (engine + 0x91e2 + side * 0x18e3), in the .tct layout of Formation::save_to_disk
  * 0x5b6900, for the moderator's VAR check. Yellow-card minutes come from the engine log there too. */
 #include "win.h"
+#include "engine_fit.h"
 
 #include <ctype.h>
 #include <stdio.h>
@@ -75,7 +76,9 @@
 enum { P_OFF, P_WAIT_PLAYERS, P_START, P_RUN, P_REPORT, P_DONE };
 static const char *phase_name[] = {"off", "esperando", "iniciando", "jogando", "relatorio", "fim"};
 
-static int phase = P_OFF, test_mode, prep_mode, report_mode, report_record = -1;
+static int phase = P_OFF, test_mode, prep_mode, report_mode, report_record = -1, roster_mode;
+static char roster_team[64][128];
+static int roster_n;
 static char job_home[128], job_away[128], out_dir[1024];
 static int job_day = -1, job_year = -1;              /* day of year from 0 */
 static char suspend_side[32][8], suspend_name[32][128], suspend_why[32][16];
@@ -242,6 +245,8 @@ static void load_job(void)
         else if (!strcmp(k, "test")) test_mode = atoi(v);
         else if (!strcmp(k, "prep")) prep_mode = atoi(v);
         else if (!strcmp(k, "report")) report_mode = atoi(v);
+        else if (!strcmp(k, "roster")) roster_mode = atoi(v);
+        else if (!strcmp(k, "team") && roster_n < 64) snprintf(roster_team[roster_n++], sizeof roster_team[0], "%s", v);
         else if (!strcmp(k, "record")) report_record = atoi(v);
         else if (!strcmp(k, "date")) {
             int d, m, y = 0;
@@ -263,6 +268,7 @@ static void load_job(void)
         }
     }
     fclose(f);
+    if (roster_mode) { phase = P_WAIT_PLAYERS; return; }
     if (!job_home[0] || !job_away[0]) { fprintf(stderr, "recomp: liga: the job has no home or away club\n"); return; }
     phase = P_WAIT_PLAYERS;
     fprintf(stderr, "recomp: liga: job %s x %s, out %s%s\n", job_home, job_away, out_dir, test_mode ? " (test)" : "");
@@ -559,6 +565,76 @@ static int is_our(uint32_t fixture)
     return clubs && day == fr_day && year == fr_year;
 }
 
+/* The full statistics of the match for the site (docs/research/2026-11-09-liga-match-stats.md): the team blocks
+ * (Estatisticas Jogo 0x71e750, Zonas Accao 0x720a32), the player rows (Dados <club> 0x721cd0) and the commentary,
+ * each logged entry through its own text function 0x6d8d10 (thiscall, entry, record, fixture id, line; ret 0x10). */
+#define FN_EVENT_TEXT 0x6d8d10u
+
+static uint32_t row_of(uint32_t rec, int side, int slot);
+static uint32_t row_staff(uint32_t row);
+
+static int pct(uint32_t tb, uint32_t won, uint32_t all)
+{
+    int a = (int16_t)rd16(g_mem, tb + all), w = (int16_t)rd16(g_mem, tb + won);
+    return a > 0 ? w * 100 / a : -1;
+}
+
+static void write_stats(uint32_t eng, uint32_t rec, uint32_t fix)
+{
+    char path[1100];
+    out_path(path, sizeof path, "stats.txt");
+    FILE *f = fopen(path, "w");
+    if (!f) return;
+    int home_first = rd32(g_mem, fix + 0x1c) == club_home;
+    const char *side_name[2] = {home_first ? "home" : "away", home_first ? "away" : "home"};
+    uint32_t tb0 = rec + 0x11f, tb1 = rec + 0x11f + 0x625;
+    int ph = g_mem[tb0 + 0x22], pa = g_mem[tb1 + 0x22];
+    int poss = ph && pa ? ph : 50;
+    for (int sd = 0; sd < 2; sd++) {
+        uint32_t tb = sd ? tb1 : tb0;
+        int shots = g_mem[tb + 8], on = g_mem[tb + 9];
+        int head = pct(tb, 0x1b, 0x19);
+        if (sd) head = pct(tb0, 0x1b, 0x19) < 0 ? -1 : 100 - pct(tb0, 0x1b, 0x19);   /* as the panel shows it (0x71eed1) */
+        fprintf(f, "team=%s;%d;%d;%d;%d;%d;%d;%d;%d;%d;%d;%d;%d;%d;%d\n", side_name[sd], shots, on, shots - on,
+                g_mem[tb + 0xa], g_mem[tb + 0xb], g_mem[tb + 0xc], g_mem[tb + 0xd], g_mem[tb + 0xe], g_mem[tb + 0xf],
+                g_mem[tb + 0x10], pct(tb, 0x13, 0x11), pct(tb, 0x17, 0x15), head, sd ? 100 - poss : poss);
+    }
+    for (int sd = 0; sd < 2; sd++)
+        for (int slot = 0; slot < 20; slot++) {
+            uint32_t row = row_of(rec, sd, slot), st = row_staff(row);
+            if (!st) continue;
+            int on_min = g_mem[row + 0x32];
+            if (slot >= 11 && on_min == 0xff) continue;          /* on the bench, never came on */
+            int shirt = g_mem[row + 0x1c] ? g_mem[row + 0x1c] : slot + 1;
+            int cap = slot == g_mem[(sd ? tb1 : tb0) + 0x34];
+            #define MIN1(b) (g_mem[row + (b)] == 0xff ? -1 : g_mem[row + (b)] + 1)
+            fprintf(f, "player=%s;%d;%d;%s;%d;%d;%d;%d;%d;%d;%d;%d;%d;%d;%d;%d;%d;%d;%d;%d;%d;%d;%d;%d;%d;%d;%d;%d;%d;%d;%d\n",
+                    side_name[sd], slot, shirt, staff_name(st), cap, g_mem[row + 0x35], g_mem[row + 0x21], g_mem[row + 0x27],
+                    g_mem[row + 0x25], g_mem[row + 0x26], g_mem[row + 0x3e], g_mem[row + 0x3f], g_mem[row + 0x40],
+                    g_mem[row + 0x41], g_mem[row + 0x42], g_mem[row + 0x43], g_mem[row + 0x44], g_mem[row + 0x45],
+                    g_mem[row + 0x46], g_mem[row + 0x47], g_mem[row + 0x28], g_mem[row + 0x29], g_mem[row + 0x2a],
+                    g_mem[row + 0x2b], (int8_t)g_mem[row + 0x20], g_mem[row + 0x2c], g_mem[row + 0x2d],
+                    slot >= 11 ? MIN1(0x32) : 0, MIN1(0x30), MIN1(0x33), MIN1(0x34));
+            #undef MIN1
+        }
+    uint32_t log = eng ? rd32(g_mem, eng + 0x8f7au) : 0;
+    int n = log ? (int16_t)rd16(g_mem, log + 6u) : 0;
+    uint32_t fid = rd32(g_mem, fix);
+    for (int i = 0; i < n && i < 700; i++) {
+        uint32_t e = log + 0x720u + 14u * (uint32_t)i;
+        for (int line = 0; line < 8; line++) {
+            uint32_t a[4] = {e, rec, fid, (uint32_t)line};
+            uint32_t t = call_this(FN_EVENT_TEXT, log, 4, a);
+            if (!t || !g_mem[t]) break;
+            char u[600];
+            to_utf8((const char *)g_mem + t, u, sizeof u);
+            fprintf(f, "line=%d;%d;%s\n", g_mem[e + 4] + 1, rd16(g_mem, e) - 8000, u);
+        }
+    }
+    fclose(f);
+    fprintf(stderr, "recomp: liga: statistics written (%d log entries)\n", n);
+}
+
 void o_007293f0(void);
 
 /* Match_Stats::record_match, thiscall (engine, record): the engine and its log are alive. */
@@ -585,6 +661,9 @@ RT_WRAP(007293f0, liga_record_match)
         /* The tactics the match used: copied into the engine at kick-off (MATCH_MAN::init 0x6db869). */
         save_tct(eng + 0x91e2u, "tatica_mandante.tct");
         save_tct(eng + 0x91e2u + 0x18e3u, "tatica_visitante.tct");
+        o_007293f0();
+        if (!rt_unwinding) write_stats(eng, rec, fix);
+        return;
     }
     o_007293f0();
 }
@@ -970,10 +1049,39 @@ static int liga_offer_block(uint32_t buyer, uint32_t seller)
 }
 
 extern void (*win_liga_poll)(void);
+/* Roster mode: the squads of the league's clubs in the save (name and best position, engine_fit.c), for the site's
+ * team pages; written to roster.txt, then the program ends. */
+static void roster_dump(void)
+{
+    if (!roster_mode || phase != P_WAIT_PLAYERS || !rd32(g_mem, DATA_LOADED) || !rd32(g_mem, CLUB_COUNT)) return;
+    char path[1100];
+    out_path(path, sizeof path, "roster.txt");
+    FILE *f = fopen(path, "w");
+    if (!f) { win_quit_now(); return; }
+    for (int t = 0; t < roster_n; t++) {
+        uint32_t club = club_by_name(roster_team[t]);
+        fprintf(f, "club=%s;%s\n", roster_team[t], club ? club_name(club) : "");
+        if (!club) continue;
+        for (int i = 0; i < 50; i++) {
+            uint32_t st = rd32(g_mem, club + CLUB_SQUAD + (uint32_t)i * 4);
+            uint32_t pd = st ? rd32(g_mem, st + 0x61) : 0;
+            if (!pd) continue;
+            int fit = 0;
+            uint16_t code = engine_best_position(pd, &fit);
+            fprintf(f, "p=%s;%s\n", staff_name(st), engine_position_name(code));
+        }
+    }
+    fclose(f);
+    phase = P_DONE;
+    fprintf(stderr, "recomp: liga: rosters of %d clubs written\n", roster_n);
+    win_quit_now();
+}
+
 static void poll_all(void)
 {
     static int loaded;
     if (!loaded) { loaded = 1; load_job(); }
+    roster_dump();
     report_start();
     liga_poll();
 }

@@ -68,6 +68,7 @@ function import_seed(array $seed, string $slug): array
     $settings = ['legs' => 1, 'pairs' => array_values($pairs), 'start' => $start, 'interval_days' => 7, 'swiss_rounds' => count($seed['rounds'])];
     if (val('SELECT id FROM comps WHERE slug = ?', [$slug])) $slug .= '-' . date('His');
     $cid = ins('comps', ['name' => $seed['name'], 'slug' => $slug, 'format' => $format, 'logo' => $seed['logo'] ?? null,
+        'season_id' => current_season()['id'],
         'settings' => json_encode($settings + comp_settings(['settings' => ''])), 'created' => now()]);
     $comp = one('SELECT * FROM comps WHERE id = ?', [$cid]);
     foreach ($ids as $i => $tid) ins('comp_teams', ['comp_id' => $cid, 'team_id' => $tid, 'grp' => $grp[$i] ?: null]);

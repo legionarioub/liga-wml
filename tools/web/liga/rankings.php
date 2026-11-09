@@ -26,7 +26,10 @@ $cid = $comp['id'];
 $rank = fn(string $types) => all("SELECT e.player, e.team_id, COUNT(*) n FROM events e JOIN matches m ON m.id = e.match_id
     WHERE m.comp_id = ? AND e.type IN ($types) AND m.status IN ('preliminary','approved') GROUP BY e.player, e.team_id ORDER BY n DESC, e.player LIMIT 20", [$cid]);
 $scorers = $rank("'goal','pen'");
-$assists = $rank("'assist'");
+$assists = [];
+foreach (player_stats([$cid]) as $tid => $ps) foreach ($ps as $pl => $x) if ($x['a']) $assists[] = ['player' => $pl, 'team_id' => $tid, 'n' => $x['a']];
+usort($assists, fn($a, $b) => [$b['n'], $a['player']] <=> [$a['n'], $b['player']]);
+$assists = array_slice($assists, 0, 20);
 $yellows = $rank("'yellow'");
 $reds = $rank("'red'");
 $injured = all("SELECT e.*, m.finished_at FROM events e JOIN matches m ON m.id = e.match_id WHERE m.comp_id = ? AND e.type = 'injury'

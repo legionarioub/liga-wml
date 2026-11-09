@@ -42,3 +42,22 @@
     if (msg && !window.confirm(msg)) e.preventDefault();
   });
 })();
+
+/* Tabelas ordenáveis: clique no título da coluna. */
+document.querySelectorAll('table.sortable').forEach(function (t) {
+  var ths = t.querySelectorAll('thead th');
+  ths.forEach(function (th, i) {
+    th.addEventListener('click', function () {
+      var asc = th.classList.contains('on') && !th.classList.contains('asc');
+      ths.forEach(function (x) { x.classList.remove('on', 'asc'); });
+      th.classList.add('on'); if (asc) th.classList.add('asc');
+      var body = t.tBodies[0], rows = Array.prototype.slice.call(body.rows);
+      rows.sort(function (a, b) {
+        var x = a.cells[i].textContent.trim(), y = b.cells[i].textContent.trim();
+        var nx = parseFloat(x), ny = parseFloat(y), r = isNaN(nx) || isNaN(ny) ? x.localeCompare(y) : ny - nx;
+        return asc ? -r : r;
+      });
+      rows.forEach(function (r) { body.appendChild(r); });
+    });
+  });
+});

@@ -89,9 +89,47 @@ function install_schema(PDO $pdo): void
         'polls' => "$id, comp_id INT NULL, title VARCHAR(200) NOT NULL, options TEXT NOT NULL, closes VARCHAR(19) NULL, created VARCHAR(19) NULL",
         'votes' => "poll_id INT NOT NULL, user_id INT NOT NULL, choice INT NOT NULL, PRIMARY KEY (poll_id, user_id)",
         'log' => "$id, user_id INT NULL, match_id INT NULL, msg TEXT NOT NULL, created VARCHAR(19) NULL",
+        'seasons' => "$id, name VARCHAR(100) NOT NULL, status VARCHAR(10) NOT NULL DEFAULT 'active', save_file VARCHAR(255) NULL,
+                    created VARCHAR(19) NULL, closed VARCHAR(19) NULL",
+        'match_stats' => "match_id INT NOT NULL PRIMARY KEY, data " . ($my ? 'MEDIUMTEXT' : 'TEXT') . " NOT NULL, created VARCHAR(19) NULL",
+        'match_players' => "$id, match_id INT NOT NULL, team_id INT NOT NULL, player VARCHAR(100) NOT NULL, rating INT NULL,
+                    goals INT NOT NULL DEFAULT 0, assists INT NOT NULL DEFAULT 0, yellow INT NOT NULL DEFAULT 0, red INT NOT NULL DEFAULT 0,
+                    fouls INT NOT NULL DEFAULT 0, data TEXT NULL",
+        'team_players' => "$id, season_id INT NOT NULL, team_id INT NOT NULL, player VARCHAR(100) NOT NULL, position VARCHAR(30) NULL,
+                    ord INT NOT NULL DEFAULT 0",
+        'kv' => "k VARCHAR(60) NOT NULL PRIMARY KEY, v TEXT NULL",
     ];
     foreach ($t as $name => $cols)
         $pdo->exec("CREATE TABLE IF NOT EXISTS $name ($cols)$tail");
+    ensure_column($pdo, 'comps', 'season_id', 'INT NULL');
+}
+
+/* Acrescenta uma coluna que uma versão nova do site precisa, num banco já criado. */
+function ensure_column(PDO $pdo, string $table, string $col, string $def): void
+{
+    $my = str_starts_with(cfg('dsn'), 'mysql:');
+    $cols = $my ? array_column($pdo->query("SHOW COLUMNS FROM $table")->fetchAll(), 'Field')
+                : array_column($pdo->query("PRAGMA table_info($table)")->fetchAll(), 'name');
+    if (!in_array($col, $cols, true)) $pdo->exec("ALTER TABLE $table ADD COLUMN $col $def");
+}
+
+function kv_get(string $k): ?string { $v = val('SELECT v FROM kv WHERE k = ?', [$k]); return $v === null ? null : (string)$v; }
+function kv_set(string $k, ?string $v): void
+{
+    q('DELETE FROM kv WHERE k = ?', [$k]);
+    if ($v !== null) ins('kv', ['k' => $k, 'v' => $v]);
+}
+
+/* A temporada atual (a última aberta). Na primeira vez cria a "Temporada 21" e põe nela as competições sem temporada. */
+function current_season(): array
+{
+    $s = one("SELECT * FROM seasons WHERE status = 'active' ORDER BY id DESC LIMIT 1") ?? one('SELECT * FROM seasons ORDER BY id DESC LIMIT 1');
+    if (!$s) {
+        $id = ins('seasons', ['name' => 'Temporada 21', 'status' => 'active', 'save_file' => 'WML ED21 Oficial.sav', 'created' => now()]);
+        $s = one('SELECT * FROM seasons WHERE id = ?', [$id]);
+    }
+    q('UPDATE comps SET season_id = ? WHERE season_id IS NULL', [$s['id']]);
+    return $s;
 }
 
 function q(string $sql, array $p = []): PDOStatement

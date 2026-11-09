@@ -13,6 +13,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     if ($name === '' || $slug === '' || !isset(FORMATS[$_POST['format'] ?? ''])) { flash('Preencha nome e formato.', 'err'); redirect('admin/'); }
     if (val('SELECT id FROM comps WHERE slug = ?', [$slug])) $slug .= '-' . date('His');
     $id = ins('comps', ['name' => $name, 'slug' => $slug, 'format' => $_POST['format'], 'logo' => trim($_POST['logo'] ?? '') ?: null,
+        'season_id' => current_season()['id'],
         'settings' => json_encode(settings_from_post($_POST)), 'created' => now()]);
     flash('Competição criada. Agora escolha as equipes e gere a tabela.');
     redirect('admin/competicao.php?id=' . $id);

@@ -131,3 +131,36 @@ code { background: #eef1f6; padding: 1px 5px; border-radius: 4px; }
   .tabs a { flex: 0 1 200px; flex-direction: row; justify-content: center; gap: 8px; font-size: .9rem; }
   .ic { width: 18px; height: 18px; }
 }
+
+/* Estatísticas da partida */
+.stat-head { display: flex; justify-content: space-between; font-weight: 700; color: var(--navy); margin-bottom: 8px; gap: 8px; }
+.stat-head span { display: flex; align-items: center; gap: 6px; }
+.stat-row { display: grid; grid-template-columns: 56px 1fr 56px; align-items: center; row-gap: 4px; padding: 6px 0; font-size: .9rem; }
+.stat-row > span { text-align: center; color: var(--muted); }
+.stat-row > b:last-of-type { text-align: right; }
+.stat-bar { grid-column: 1 / -1; display: flex; gap: 4px; height: 6px; }
+.stat-bar i { background: var(--navy); border-radius: 99px; }
+.stat-bar i.b { background: var(--gold); }
+.tbl.players { font-size: .82rem; }
+.tbl.players th, .tbl.players td { padding: 6px 5px; }
+.tbl.players td.zero { color: #b6bccb; }
+.tbl.players tr.bench td { border-top: 2px solid var(--line); }
+.tbl.players tr.total td { font-weight: 700; color: var(--navy); border-bottom: 0; }
+.nowrap { white-space: nowrap; }
+.rating { display: inline-grid; place-items: center; min-width: 24px; height: 22px; border-radius: 6px; background: #e7eaf2; color: var(--ink); }
+.rating.r8, .rating.r9, .rating.r10 { background: #dff3e7; color: #17733f; }
+.rating.r7 { background: #e1ebff; color: #1f4fae; }
+.rating.r5, .rating.r4, .rating.r3, .rating.r2, .rating.r1 { background: #fde1e1; color: #a12626; }
+.narr-filter { margin-bottom: 10px; }
+.narr-filter input { flex: 1 1 200px; }
+.narr-list { list-style: none; margin: 0; padding: 0; max-height: 640px; overflow-y: auto; }
+.narr-list li { display: flex; gap: 10px; padding: 5px 4px; border-bottom: 1px solid var(--line); font-size: .9rem; }
+.narr-list li[hidden] { display: none; }
+.narr-list .min { width: 34px; flex: none; text-align: right; font-weight: 700; color: var(--navy); font-variant-numeric: tabular-nums; }
+.narr-list .min.rep { color: #b6bccb; font-weight: 400; }
+.narr-list li.gol { background: #e6f6ec; font-weight: 600; }
+.narr-list li.cartao { background: #fff6dc; }
+.tbl.sortable th { cursor: pointer; user-select: none; }
+.tbl.sortable th.on::after { content: " ▾"; }
+.tbl.sortable th.on.asc::after { content: " ▴"; }
+.tbl.squad tr.gone td { color: var(--muted); font-style: italic; }

@@ -30,7 +30,8 @@ function current_comp(): ?array
 {
     $slug = $_GET['c'] ?? ($_SESSION['comp'] ?? null);
     $c = $slug ? one('SELECT * FROM comps WHERE slug = ?', [$slug]) : null;
-    if (!$c) $c = one("SELECT * FROM comps WHERE status = 'active' ORDER BY id DESC LIMIT 1") ?? one('SELECT * FROM comps ORDER BY id DESC LIMIT 1');
+    if (!$c) $c = one("SELECT c.* FROM comps c JOIN seasons s ON s.id = c.season_id WHERE c.status = 'active' AND s.status = 'active' ORDER BY c.id DESC LIMIT 1")
+        ?? one("SELECT * FROM comps WHERE status = 'active' ORDER BY id DESC LIMIT 1") ?? one('SELECT * FROM comps ORDER BY id DESC LIMIT 1');
     if ($c) $_SESSION['comp'] = $c['slug'];
     return $c;
 }
@@ -397,4 +398,41 @@ function score_html(array $m): string
     if ($m['hg'] === null || !in_array($m['status'], PLAYED, true)) return '<span class="vs">x</span>';
     $p = ($m['hp'] !== null && $m['ap'] !== null) ? '<small>(' . (int)$m['hp'] . '–' . (int)$m['ap'] . ' pên.)</small>' : '';
     return '<span class="score">' . (int)$m['hg'] . ' : ' . (int)$m['ag'] . '</span>' . $p;
+}
+
+/* Números de cada jogador nas competições dadas (as da temporada, ou uma só): J, G, ASS, C.AM, C.V, FAL.
+ * Gols e cartões vêm da súmula (a moderação corrige lá); jogos, assistências e faltas vêm das estatísticas do
+ * mediador (match_players). Uma assistência lançada à mão na súmula vale no lugar da do mediador naquele jogo.
+ * Retorna [team_id => [jogador => [j, g, a, ya, r, f]]]. */
+function player_stats(array $comp_ids, ?int $team = null): array
+{
+    $out = [];
+    if (!$comp_ids) return $out;
+    $in = implode(',', array_map('intval', $comp_ids));
+    $tw = $team ? ' AND x.team_id = ' . (int)$team : '';
+    $add = function (int $tid, string $p, string $k, int $n) use (&$out) {
+        if ($p === '' || !$n) return;
+        $out[$tid][$p] ??= ['j' => 0, 'g' => 0, 'a' => 0, 'ya' => 0, 'r' => 0, 'f' => 0];
+        $out[$tid][$p][$k] += $n;
+    };
+    $manual_ast = [];
+    foreach (all("SELECT x.team_id, x.player, x.type, x.match_id FROM events x JOIN matches m ON m.id = x.match_id
+                  WHERE m.comp_id IN ($in) AND m.status IN ('preliminary','approved') AND x.type IN ('goal','pen','assist','yellow','red')$tw") as $e) {
+        $k = ['goal' => 'g', 'pen' => 'g', 'assist' => 'a', 'yellow' => 'ya', 'red' => 'r'][$e['type']];
+        $add((int)$e['team_id'], $e['player'], $k, 1);
+        if ($k === 'a') $manual_ast[$e['match_id'] . '|' . $e['team_id']] = 1;
+    }
+    foreach (all("SELECT x.* FROM match_players x JOIN matches m ON m.id = x.match_id
+                  WHERE m.comp_id IN ($in) AND m.status IN ('preliminary','approved')$tw") as $r) {
+        $tid = (int)$r['team_id'];
+        $add($tid, $r['player'], 'j', 1);
+        $add($tid, $r['player'], 'f', (int)$r['fouls']);
+        if (!isset($manual_ast[$r['match_id'] . '|' . $tid])) $add($tid, $r['player'], 'a', (int)$r['assists']);
+    }
+    return $out;
+}
+
+function season_comp_ids(int $season): array
+{
+    return array_map('intval', array_column(all('SELECT id FROM comps WHERE season_id = ?', [$season]), 'id'));
 }

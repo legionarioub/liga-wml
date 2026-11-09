@@ -5,6 +5,7 @@ require __DIR__ . '/_api.php';
 
 $c = api_caller();
 if (!$c['host']) json_out(['error' => 'Só o mediador.'], 403);
+$cur = current_season();
 $out = [];
 $rows = all("SELECT m.* FROM matches m WHERE m.status = 'scheduled' AND m.sched_at IS NOT NULL ORDER BY m.sched_at");
 foreach ($rows as $m) {
@@ -21,6 +22,19 @@ foreach ($rows as $m) {
     };
     $out[] = ['match' => (int)$m['id'], 'sched_at' => $m['sched_at'], 'sched_ts' => ts($m['sched_at']), 'wo_ts' => $st['wo_at'],
               'game_date' => $round['game_date'] ?: (cfg('game_date') ?: '28/12/2002'),
+              'save' => val('SELECT save_file FROM seasons WHERE id = ?', [(int)$comp['season_id']]),
               'home' => $side((int)$m['home_id']), 'away' => $side((int)$m['away_id'])];
 }
-json_out(['jobs' => $out, 'now' => time()]);
+/* Pedido de atualizar os elencos (Painel → Temporadas): todos os times das competições da temporada. */
+$roster = null;
+$rs = kv_get('roster_request');
+if ($rs) {
+    $season = one('SELECT * FROM seasons WHERE id = ?', [(int)$rs]);
+    if ($season) {
+        $teams = all('SELECT DISTINCT t.id, t.name, t.game_name FROM teams t JOIN comp_teams ct ON ct.team_id = t.id JOIN comps c ON c.id = ct.comp_id
+                      WHERE c.season_id = ? ORDER BY t.name', [$season['id']]);
+        $roster = ['season' => (int)$season['id'], 'save' => $season['save_file'],
+                   'teams' => array_map(fn($t) => ['id' => (int)$t['id'], 'game_name' => $t['game_name'] ?: $t['name']], $teams)];
+    }
+}
+json_out(['jobs' => $out, 'roster' => $roster, 'save' => $cur['save_file'], 'now' => time()]);

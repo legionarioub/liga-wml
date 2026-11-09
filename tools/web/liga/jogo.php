@@ -209,4 +209,5 @@ if ($mine && in_array($m['status'], ['scheduled'], true) && $at && $now >= $at):
 <?php endif ?>
 </div>
 </div>
+<?php include __DIR__ . '/inc/match_stats.php'; ?>
 <?php page_foot();

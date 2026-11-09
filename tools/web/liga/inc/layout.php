@@ -9,7 +9,7 @@ function page_head(string $title, ?array $comp = null, string $tab = ''): void
 {
     $u = me();
     $b = base_url();
-    $comps = all('SELECT name, slug FROM comps ORDER BY id DESC');
+    $comps = all('SELECT c.name, c.slug, s.name season FROM comps c LEFT JOIN seasons s ON s.id = c.season_id ORDER BY c.season_id DESC, c.id DESC');
     $cname = $comp['name'] ?? cfg('site_name');
     $tabs = ['index.php' => ['Início', 'home'], 'classificacao.php' => ['Classificação', 'table'], 'jogos.php' => ['Jogos', 'ball'],
              'rankings.php' => ['Rankings e votações', 'trophy']];
@@ -19,8 +19,8 @@ function page_head(string $title, ?array $comp = null, string $tab = ''): void
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title><?= h($title) ?> · <?= h($cname) ?></title>
-<link rel="stylesheet" href="<?= $b ?>assets/style.css?v=1">
-<script defer src="<?= $b ?>assets/app.js?v=1"></script>
+<link rel="stylesheet" href="<?= $b ?>assets/style.css?v=2">
+<script defer src="<?= $b ?>assets/app.js?v=2"></script>
 </head>
 <body>
 <header class="top">
@@ -31,7 +31,8 @@ function page_head(string $title, ?array $comp = null, string $tab = ''): void
   <?php if (count($comps) > 1): ?>
   <form class="comp-switch" method="get" action="<?= $b ?>index.php">
     <select name="c" onchange="this.form.submit()">
-      <?php foreach ($comps as $c): ?><option value="<?= h($c['slug']) ?>" <?= ($comp['slug'] ?? '') === $c['slug'] ? 'selected' : '' ?>><?= h($c['name']) ?></option><?php endforeach ?>
+      <?php $sg = false; foreach ($comps as $c): if ($c['season'] !== $sg): ?><?= $sg !== false ? '</optgroup>' : '' ?><optgroup label="<?= h($c['season'] ?? 'Sem temporada') ?>"><?php $sg = $c['season']; endif ?>
+        <option value="<?= h($c['slug']) ?>" <?= ($comp['slug'] ?? '') === $c['slug'] ? 'selected' : '' ?>><?= h($c['name']) ?></option><?php endforeach ?></optgroup>
     </select>
   </form>
   <?php endif ?>
