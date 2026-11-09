@@ -746,7 +746,11 @@ static void liga_poll(void)
         if (days <= 0) { set_msg("o save ja esta na vespera do jogo"); win_quit_now(); }
         char v[16];
         snprintf(v, sizeof v, "%d", days);
+#ifdef _WIN32
+        _putenv_s("RECOMP_SAVE_AFTER_DAYS", v);
+#else
         setenv("RECOMP_SAVE_AFTER_DAYS", v, 1);
+#endif
         holiday(staff, 1);
         phase = P_RUN;
         snprintf(status_msg, sizeof status_msg, "preparando o save: %d dias ate a vespera do jogo", days);
