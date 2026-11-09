@@ -66,32 +66,70 @@ function readKv(file) {
 
 let job = null;   // { match, dir, out, proc, sent: Set, resultSent, started, info }
 
+function findFile(dir, name) {
+  for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
+    const p = path.join(dir, e.name);
+    if (e.isDirectory()) { const r = findFile(p, name); if (r) return r; }
+    else if (e.name.toLowerCase() === name) return p;
+  }
+  return null;
+}
+
+function runGame(dir, user, jobLines, script) {
+  const jobFile = path.join(dir, 'job.txt');
+  fs.writeFileSync(jobFile, jobLines.join('\n') + '\n', 'utf8');
+  const env = { ...process.env, RECOMP_USER_DIR: user, CM0102_LIGA_JOB: jobFile, RECOMP_SCRIPT: script, RECOMP_NO_BOX: '1' };
+  const logFile = fs.openSync(path.join(dir, 'jogo.log'), 'a');
+  return spawn(conf.exe, conf.args || [], { cwd: conf.game, env, stdio: ['ignore', logFile, logFile], windowsHide: false });
+}
+
+// Preparation: the save goes to the day before the match (27/12) with nobody joined and no offer for the two clubs,
+// so that the players join on the eve and one Continue brings the match day. Returns the save to use.
+function prepare(j, dir, base) {
+  return new Promise(resolve => {
+    const user = path.join(dir, 'prep-user'), out = path.join(dir, 'prep-out');
+    fs.mkdirSync(user, { recursive: true });
+    fs.mkdirSync(out, { recursive: true });
+    fs.copyFileSync(conf.save, path.join(user, path.basename(conf.save)));
+    log('jogo', j.match, 'preparando o save (indo para a vespera do jogo)...');
+    const proc = runGame(dir, user, [...base, `out=${out}`, 'prep=1'], restoreScript(conf.gameName || 'LigaWML'));
+    const timer = setTimeout(() => { try { proc.kill(); } catch (_) {} }, (conf.prepMinutes || 15) * 60e3);
+    proc.on('exit', code => {
+      clearTimeout(timer);
+      const saved = findFile(user, 'samesave.sav');
+      const skip = fs.existsSync(path.join(out, 'prep.txt')) && /skip/.test(fs.readFileSync(path.join(out, 'prep.txt'), 'utf8'));
+      if (saved) log('jogo', j.match, 'save preparado:', saved);
+      else log('jogo', j.match, skip ? 'o save ja esta na vespera' : `preparo falhou (codigo ${code}): uso o save oficial`);
+      resolve(saved || conf.save);
+    });
+  });
+}
+
 async function startJob(j) {
   const dir = path.join(conf.work, `jogo-${j.match}-${Date.now()}`);
   const user = path.join(dir, 'user'), out = path.join(dir, 'out');
   fs.mkdirSync(user, { recursive: true });
   fs.mkdirSync(out, { recursive: true });
-  fs.copyFileSync(conf.save, path.join(user, path.basename(conf.save)));
-  const lines = [`home=${j.home.game_name}`, `away=${j.away.game_name}`, `date=${j.game_date || '28/12/2002'}`, `out=${out}`];
+  const base = [`home=${j.home.game_name}`, `away=${j.away.game_name}`, `date=${j.game_date || '28/12/2002'}`];
+  job = { match: j.match, dir, out, proc: null, sent: new Set(), resultSent: false, info: j, started: Date.now(), lastPresence: 0, preparing: true };
+  const save = conf.prepare === false ? conf.save : await prepare(j, dir, base);
+  if (!job || job.match !== j.match) return;
+  job.preparing = false;
+  fs.copyFileSync(save, path.join(user, path.basename(conf.save)));
+  const lines = [...base, `out=${out}`];
   for (const p of j.home.suspended) lines.push(`suspend=home;${p}`);
   for (const p of j.away.suspended) lines.push(`suspend=away;${p}`);
   for (const l of conf.jobExtra || []) lines.push(l);          // tests: ["test=1"]
-  const jobFile = path.join(dir, 'job.txt');
-  fs.writeFileSync(jobFile, lines.join('\n') + '\n', 'utf8');
-  const env = { ...process.env, RECOMP_USER_DIR: user, CM0102_LIGA_JOB: jobFile, RECOMP_SCRIPT: restoreScript(conf.gameName || 'LigaWML'),
-                RECOMP_NO_BOX: '1' };
-  const args = conf.args || [];
-  const logFile = fs.openSync(path.join(dir, 'jogo.log'), 'a');
-  const proc = spawn(conf.exe, args, { cwd: conf.game, env, stdio: ['ignore', logFile, logFile], windowsHide: false });
-  job = { match: j.match, dir, out, proc, sent: new Set(), resultSent: false, info: j, started: Date.now(), lastPresence: 0 };
+  const proc = runGame(dir, user, lines, restoreScript(conf.gameName || 'LigaWML'));
+  job.proc = proc;
   proc.on('exit', code => { log('jogo', j.match, 'terminou com código', code); if (job && job.proc === proc) job.exited = true; });
-  log('jogo', j.match, `${j.home.name} x ${j.away.name}`, 'iniciado em', dir);
+  log('jogo', j.match, `${j.home.name} x ${j.away.name}`, 'aberto para os tecnicos em', dir);
 }
 
 function stopJob(why) {
   if (!job) return;
   log('jogo', job.match, 'encerrado:', why);
-  try { if (!job.exited) job.proc.kill(); } catch (_) { /* gone */ }
+  try { if (job.proc && !job.exited) job.proc.kill(); } catch (_) { /* gone */ }
   job = null;
 }
 
@@ -124,7 +162,7 @@ const LABELS = {
 };
 
 async function pump() {
-  if (!job) return;
+  if (!job || job.preparing) return;
   const out = job.out;
   const status = fs.existsSync(path.join(out, 'status.txt')) ? readKv(path.join(out, 'status.txt')) : null;
   if (status && status.msg && status.msg !== job.lastMsg) { job.lastMsg = status.msg; log('jogo', job.match, '[jogo]', status.msg); }
@@ -162,6 +200,7 @@ async function pump() {
 async function tick() {
   try {
     if (job) {
+      if (job.preparing) return;
       await pump();
       if (job && job.exited) await pump();                     // what the game wrote before it ended
       if (!job) return;

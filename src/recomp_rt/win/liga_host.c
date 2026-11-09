@@ -75,7 +75,7 @@
 enum { P_OFF, P_WAIT_PLAYERS, P_START, P_RUN, P_REPORT, P_DONE };
 static const char *phase_name[] = {"off", "esperando", "iniciando", "jogando", "relatorio", "fim"};
 
-static int phase = P_OFF, test_mode;
+static int phase = P_OFF, test_mode, prep_mode;
 static char job_home[128], job_away[128], out_dir[1024];
 static int job_day = -1, job_year = -1;              /* day of year from 0 */
 static char suspend_side[32][8], suspend_name[32][128];
@@ -238,6 +238,7 @@ static void load_job(void)
         else if (!strcmp(k, "away")) snprintf(job_away, sizeof job_away, "%s", v);
         else if (!strcmp(k, "out")) snprintf(out_dir, sizeof out_dir, "%s", v);
         else if (!strcmp(k, "test")) test_mode = atoi(v);
+        else if (!strcmp(k, "prep")) prep_mode = atoi(v);
         else if (!strcmp(k, "date")) {
             int d, m, y = 0;
             if (sscanf(v, "%d/%d/%d", &d, &m, &y) >= 2) { job_day = dmy_to_day(d, m, y ? y : 2002); job_year = y; }
@@ -732,6 +733,28 @@ static void liga_poll(void)
     if (!club_away) club_away = club_by_name(job_away);
     uint32_t staff = host_staff();
     if (!staff) return;
+    if (phase == P_WAIT_PLAYERS && prep_mode) {
+        /* Preparation (the sidecar's first run): the save goes to the day before the match with nobody joined, the
+         * host on holiday, no offer for the two clubs; testrun.c saves it as samesave.sav and ends the program. */
+        int year = job_year > 0 ? job_year : today_year();
+        int target = serial(job_day >= 0 ? job_day : dmy_to_day(28, 12, year), year) - 1;
+        int days = target - serial(today_day(), today_year());
+        char p[1100];
+        out_path(p, sizeof p, "prep.txt");
+        FILE *f = fopen(p, "w");
+        if (f) { fprintf(f, days > 0 ? "days=%d\n" : "skip\n", days); fclose(f); }
+        if (days <= 0) { set_msg("o save ja esta na vespera do jogo"); win_quit_now(); }
+        char v[16];
+        snprintf(v, sizeof v, "%d", days);
+        setenv("RECOMP_SAVE_AFTER_DAYS", v, 1);
+        holiday(staff, 1);
+        phase = P_RUN;
+        snprintf(status_msg, sizeof status_msg, "preparando o save: %d dias ate a vespera do jogo", days);
+        fprintf(stderr, "recomp: liga: %s\n", status_msg);
+        write_status("");
+        if (rd32(g_mem, 0xb77c90u) && rd32(g_mem, 0xb77c80u) == 1) click(705, 572);   /* Finish */
+        return;
+    }
     if (phase == P_WAIT_PLAYERS) {
         if (!club_home || !club_away) {
             set_msg(!club_home ? "clube mandante nao encontrado no save" : "clube visitante nao encontrado no save");
@@ -817,6 +840,17 @@ static void report_start(void)
     step_at = SDL_GetTicks64() + 4000;
 }
 
+/* offers.c: no transfer or loan offer that touches the two clubs (as buyer or seller), from the load on. */
+extern int (*offers_liga_block)(uint32_t buyer, uint32_t seller);
+static int liga_offer_block(uint32_t buyer, uint32_t seller)
+{
+    if (phase == P_OFF || !club_home || !club_away) return 0;
+    int b = buyer == club_home || buyer == club_away || seller == club_home || seller == club_away;
+    if (b) fprintf(stderr, "recomp: liga: offer blocked (%s -> %s)\n", buyer ? gstr(buyer + CLUB_SHORT) : "?",
+                   seller ? gstr(seller + CLUB_SHORT) : "?");
+    return b;
+}
+
 extern void (*win_liga_poll)(void);
 static void poll_all(void)
 {
@@ -826,7 +860,7 @@ static void poll_all(void)
     liga_poll();
 }
 
-__attribute__((constructor)) static void liga_register(void) { win_liga_poll = poll_all; }
+__attribute__((constructor)) static void liga_register(void) { win_liga_poll = poll_all; offers_liga_block = liga_offer_block; }
 
 /* ---------- only the two clubs of the match for a joiner (docs/research/2026-11-09-liga-select-team.md) ---------- */
 

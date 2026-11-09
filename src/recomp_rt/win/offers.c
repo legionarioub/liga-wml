@@ -53,10 +53,15 @@ static uint32_t club_of_staff(uint32_t staff)
     return rd32(g_mem, CLUBS) + (uint32_t)id * CLUB_SIZE;
 }
 
+/* The league mediator (liga_host.c) blocks every offer that touches the two clubs of its match. */
+int (*offers_liga_block)(uint32_t buyer, uint32_t seller);
+
 static int blocked(uint32_t buyer, uint32_t staff)
 {
-    if (!options_bool(OPT_NO_AI_OFFERS) || !buyer || !staff) return 0;
+    if (!buyer || !staff) return 0;
     uint32_t seller = club_of_staff(staff);
+    if (offers_liga_block && offers_liga_block(buyer, seller)) return 1;
+    if (!options_bool(OPT_NO_AI_OFFERS)) return 0;
     if (!seller || seller == buyer || !is_human(seller) || is_human(buyer)) return 0;
     if (getenv("RECOMP_OFFERS_LOG"))
         fprintf(stderr, "recomp: offers: no offer of club %08x for staff %08x of a human club\n", buyer, staff);
