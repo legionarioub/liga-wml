@@ -12,7 +12,8 @@ O cliente normal continua em `/cm0102/` (só jogar). A liga tem duas partes nova
 3. No painel do XAMPP, ligue o **MySQL** (Start) junto com o Apache.
 4. Em `C:\xampp\htdocs\liga`, copie `config.sample.php` para `config.php` e, no `config.php`, troque
    `host_key` por uma frase longa só sua (é a chave do mediador ABC). O resto já vem certo para o XAMPP
-   (usuário `root` sem senha; o banco `liga` é criado sozinho).
+   (usuário `root` sem senha; o banco `liga` é criado sozinho). Em `mediator_ip` coloque o IP do VPS no
+   Radmin VPN: a página do jogo mostra esse endereço para quem preferir jogar pelo CM do próprio PC.
 5. Abra `https://SEU-ENDERECO/liga/`. Na primeira vez ele pede para criar o **administrador**.
 
 ## Deixar a Série A 21 pronta (demonstração)
@@ -66,4 +67,7 @@ Formatos ao criar competição: pontos corridos, grupos, grupos cruzados (A×B),
   motor, prints automáticos de todas as abas e das duas táticas, ler gols/cartões/lesões da memória do jogo e
   salvar a cópia da tática no VAR. Hoje a barra do cliente envia prints da tela atual (um por aba, escolhendo
   o nome) e o VAR manda a tela atual.
-- **Fase 3:** o mediador ABC automático (instância host no VPS).
+- **Fase 3:** o mediador ABC automático: uma instância host no VPS com o ABC, aberta para os dois caminhos
+  (CM do PC pelo Radmin VPN e navegador pelo relay), que espera os técnicos dos dois times do jogo, avisa a
+  presença ao site (`presence.php` com `k` e `team=home|away`, já pronto), só avança quando os dois estão lá e,
+  no fim, tira os prints e envia o resultado mesmo que os dois saiam.
