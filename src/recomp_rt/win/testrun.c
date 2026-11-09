@@ -62,9 +62,13 @@ static void date_log_turn(void)
             (int16_t)rd16(g_mem, GAME_DATE + 2));
 }
 
+/* The league mediator's human turn (liga_host.c sets it in the mediator build). */
+void (*win_liga_turn)(void);
+
 /* The human turn, cdecl (short *last date): 1 while the turn goes on. */
 RT_WRAP(005cde40, human_turn)
 {
+    if (win_liga_turn) win_liga_turn();
 #ifndef RECOMP_PURE
     progress_log_end();            /* RECOMP_PROGRESS_LOG (display.c): the time of the last progress text */
 #endif

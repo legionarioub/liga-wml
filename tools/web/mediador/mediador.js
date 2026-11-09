@@ -35,6 +35,16 @@ function restoreScript(gameName) {
   ].join('; ');
 }
 
+// The screenshots run in single player on the save that the network game wrote after the result (liga-relatorio.sav):
+// Game Settings of a fresh user folder, then Restore Saved Game, its row, Ok.
+function loadScript() {
+  return [
+    '1000 click 400 300', 'wait setup',
+    '1000 click 612 389', 'wait screen:0x823950', '3200 click 522 272', '4000 click 662 524', 'wait setup',
+    '1000 click 277 291', '4000 click 445 257', '6000 click 705 573',
+  ].join('; ');
+}
+
 async function api(file, opts = {}) {
   const url = new URL(file, SITE + 'api/');
   const r = await fetch(url, { ...opts, headers: { 'X-Liga-Host': conf.key, ...(opts.headers || {}) } });
@@ -125,8 +135,27 @@ async function startJob(j) {
   for (const l of conf.jobExtra || []) lines.push(l);          // tests: ["test=1"]
   const proc = runGame(dir, user, lines, restoreScript(conf.gameName || 'LigaWML'));
   job.proc = proc;
-  proc.on('exit', code => { log('jogo', j.match, 'terminou com código', code); if (job && job.proc === proc) job.exited = true; });
+  proc.on('exit', code => {
+    log('jogo', j.match, 'terminou com código', code);
+    if (!job || job.proc !== proc) return;
+    const rep = path.join(out, 'report.txt');
+    const save = findFile(user, 'liga-relatorio.sav');
+    if (fs.existsSync(rep) && save && !job.reportRun) startReport(j, dir, base, out, save, readKv(rep).record);
+    else job.exited = true;
+  });
   log('jogo', j.match, `${j.home.name} x ${j.away.name}`, 'aberto para os tecnicos em', dir);
+}
+
+// Second run: the match's save in single player, only the screens (result.txt is already sent).
+function startReport(j, dir, base, out, save, record) {
+  const user = path.join(dir, 'report-user');
+  fs.mkdirSync(user, { recursive: true });
+  fs.copyFileSync(save, path.join(user, 'liga-relatorio.sav'));
+  log('jogo', j.match, 'abrindo o jogo de novo para os prints (registro', record + ')');
+  const proc = runGame(dir, user, [...base, `out=${out}`, 'report=1', `record=${record}`], loadScript());
+  job.proc = proc;
+  job.reportRun = true;
+  proc.on('exit', code => { log('jogo', j.match, 'prints: terminou com código', code); if (job && job.proc === proc) job.exited = true; });
 }
 
 function stopJob(why) {

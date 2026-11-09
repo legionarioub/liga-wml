@@ -75,7 +75,7 @@
 enum { P_OFF, P_WAIT_PLAYERS, P_START, P_RUN, P_REPORT, P_DONE };
 static const char *phase_name[] = {"off", "esperando", "iniciando", "jogando", "relatorio", "fim"};
 
-static int phase = P_OFF, test_mode, prep_mode;
+static int phase = P_OFF, test_mode, prep_mode, report_mode, report_record = -1;
 static char job_home[128], job_away[128], out_dir[1024];
 static int job_day = -1, job_year = -1;              /* day of year from 0 */
 static char suspend_side[32][8], suspend_name[32][128], suspend_why[32][16];
@@ -241,6 +241,8 @@ static void load_job(void)
         else if (!strcmp(k, "out")) snprintf(out_dir, sizeof out_dir, "%s", v);
         else if (!strcmp(k, "test")) test_mode = atoi(v);
         else if (!strcmp(k, "prep")) prep_mode = atoi(v);
+        else if (!strcmp(k, "report")) report_mode = atoi(v);
+        else if (!strcmp(k, "record")) report_record = atoi(v);
         else if (!strcmp(k, "date")) {
             int d, m, y = 0;
             if (sscanf(v, "%d/%d/%d", &d, &m, &y) >= 2) { job_day = dmy_to_day(d, m, y ? y : 2002); job_year = y; }
@@ -777,6 +779,7 @@ static int match_finished(void)
 static void liga_poll(void)
 {
     if (phase == P_OFF || phase == P_DONE) return;
+    if (report_mode && phase != P_REPORT) return;
     if (!rd32(g_mem, DATA_LOADED) || !rd32(g_mem, HUMANS)) return;
     uint64_t now = SDL_GetTicks64();
     static uint64_t last;
@@ -902,18 +905,57 @@ static void liga_poll(void)
     }
 }
 
-/* The report phase starts in the result hook; the host comes back from holiday at the next poll so that its own
- * channel holds the days (a host on holiday continues by itself). */
+/* The screenshots are not taken in the network game: the joiners' channels (full-time screens, waiting records, players
+ * who left) keep the host's own screen loop from the menu bar path the screens need. So, at the first human turn after
+ * the result (testrun.c's human turn, a safe place for a save, as the Auto Save), the network game is saved as
+ * liga-relatorio.sav and the program ends; the sidecar then loads that save in single player with report=1 and
+ * record=<index>, and only the screens run (the path tested without joiners). */
+#define SAVE_GAME 0x0082e430u      /* cdecl (path, flags), the Auto Save's call 0x7617d8 with flags 0x16 */
+#define GAME_OPTIONS 0xae3138u     /* +0xf: the save folder */
+
+static void liga_turn(void)
+{
+    if (report_mode || phase != P_REPORT) return;
+    static int saved;
+    if (saved) return;
+    saved = 1;
+    char path[512];
+    snprintf(path, sizeof path, "%sliga-relatorio.sav", (const char *)(g_mem + rd32(g_mem, GAME_OPTIONS) + 0xf));
+    Cpu keep = cpu;
+    uint32_t args[2] = {rt_alloc_str(path), 0x16};
+    rt_callback(SAVE_GAME, 2, args);
+    cpu = keep;
+    char p[1100];
+    out_path(p, sizeof p, "report.txt");
+    FILE *f = fopen(p, "w");
+    if (f) { fprintf(f, "save=liga-relatorio.sav\nrecord=%d\n", record_index); fclose(f); }
+    phase = P_DONE;
+    set_msg("resultado salvo; os prints saem numa segunda abertura do jogo");
+    write_status("");
+    fprintf(stderr, "recomp: liga: saved %s for the screenshots\n", path);
+    win_quit_now();
+}
+
+/* Report mode: the save of the match is loaded in single player; the human comes back from holiday so that the left
+ * bar is a normal one (a click on the manager's item reaches the menu bar handler), then the screens run. */
 static void report_start(void)
 {
     static int done;
-    if (phase != P_REPORT || done || getenv("CM0102_LIGA_TEST_NOREPORT")) return;
+    if (!report_mode || done || phase == P_OFF) return;
+    if (!rd32(g_mem, DATA_LOADED) || !rd32(g_mem, HUMANS)) return;
     uint32_t staff = host_staff();
     if (!staff) return;
+    if (!club_home) club_home = club_by_name(job_home);
+    if (!club_away) club_away = club_by_name(job_away);
     done = 1;
-    holiday(staff, 0);
+    uint32_t a[1] = {staff};
+    if (call_this(FN_IS_HOLIDAY, rd32(g_mem, HUMANS), 1, a)) holiday(staff, 0);
+    record_index = report_record;
+    phase = P_REPORT;
     step = 0;
-    step_at = SDL_GetTicks64() + 4000;
+    step_at = SDL_GetTicks64() + 5000;
+    set_msg("tirando os prints");
+    write_status("");
 }
 
 /* offers.c: no transfer or loan offer that touches the two clubs (as buyer or seller), from the load on. */
@@ -936,7 +978,13 @@ static void poll_all(void)
     liga_poll();
 }
 
-__attribute__((constructor)) static void liga_register(void) { win_liga_poll = poll_all; offers_liga_block = liga_offer_block; }
+extern void (*win_liga_turn)(void);
+__attribute__((constructor)) static void liga_register(void)
+{
+    win_liga_poll = poll_all;
+    offers_liga_block = liga_offer_block;
+    win_liga_turn = liga_turn;
+}
 
 /* ---------- only the two clubs of the match for a joiner (docs/research/2026-11-09-liga-select-team.md) ---------- */
 
