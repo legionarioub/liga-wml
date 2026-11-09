@@ -304,36 +304,56 @@ function standings(array $comp): array
 /* ---------- suspensões ---------- */
 
 /* Para cada time da competição: jogadores suspensos para o próximo jogo e os cartões acumulados. */
+/* Para cada time da competição: suspensos e lesionados para o próximo jogo, e os cartões acumulados.
+ * Lesão: os dias fora que o jogo deu (evento "injury", info "N dias fora") viram rodadas, 7 dias cada (uma rodada por
+ * semana); "injury_out" lança uma lesão em rodadas à mão. "clear" (Liberar) zera suspensão e lesão do jogador. */
 function suspensions(array $comp): array
 {
     $s = comp_settings($comp);
     $out = [];
     $ms = all("SELECT m.* FROM matches m JOIN rounds r ON r.id = m.round_id WHERE m.comp_id = ? AND m.status IN ('preliminary','approved','wo')
                AND m.home_id <> m.away_id ORDER BY r.num, m.finished_at, m.id", [$comp['id']]);
+    $played = array_flip(array_map('intval', array_column($ms, 'id')));
     $ev = [];
-    foreach (all("SELECT e.* FROM events e JOIN matches m ON m.id = e.match_id WHERE m.comp_id = ? AND e.type IN ('yellow','red','suspend')", [$comp['id']]) as $e)
-        $ev[$e['match_id']][] = $e;
-    $state = [];  /* time => jogador => [amarelos, jogos a cumprir, motivo] */
-    foreach ($ms as $m) {
-        foreach ([$m['home_id'], $m['away_id']] as $t) {
-            foreach ($state[$t] ?? [] as $p => &$st) if ($st['games'] > 0) { $st['games']--; $st['served'][] = (int)$m['id']; }
-            unset($st);
-        }
-        foreach ($ev[$m['id']] ?? [] as $e) {
-            $st = &$state[$e['team_id']][$e['player']];
-            $st ??= ['yellow' => 0, 'games' => 0, 'why' => '', 'served' => []];
-            if ($e['type'] === 'yellow') {
-                if (++$st['yellow'] >= $s['yellow_limit']) { $st['yellow'] = 0; $st['games']++; $st['why'] = $s['yellow_limit'] . ' amarelos'; }
-            } elseif ($e['type'] === 'red') {
-                $st['games'] += (int)$s['red_games']; $st['why'] = 'Vermelho';
-            } else {
-                $st['games'] += max(1, (int)$e['minute']); $st['why'] = $e['info'] ?: 'Decisão da moderação';
-            }
-            unset($st);
-        }
+    $later = [];   /* "clear" lançado num jogo ainda não disputado: vale já */
+    foreach (all("SELECT e.* FROM events e JOIN matches m ON m.id = e.match_id WHERE m.comp_id = ?
+                  AND e.type IN ('yellow','red','suspend','injury','injury_out','clear') ORDER BY e.id", [$comp['id']]) as $e) {
+        if (isset($played[(int)$e['match_id']])) $ev[$e['match_id']][] = $e;
+        elseif ($e['type'] === 'clear' || $e['type'] === 'suspend' || $e['type'] === 'injury_out') $later[] = $e;
     }
+    $state = [];  /* time => jogador => amarelos, jogos de suspensão, rodadas de lesão */
+    $apply = function (array $e) use (&$state, $s) {
+        $st = &$state[$e['team_id']][$e['player']];
+        $st ??= ['yellow' => 0, 'games' => 0, 'why' => '', 'injury' => 0, 'injury_why' => ''];
+        switch ($e['type']) {
+            case 'yellow':
+                if (++$st['yellow'] >= $s['yellow_limit']) { $st['yellow'] = 0; $st['games']++; $st['why'] = $s['yellow_limit'] . ' amarelos'; }
+                break;
+            case 'red': $st['games'] += (int)$s['red_games']; $st['why'] = 'Vermelho'; break;
+            case 'suspend': $st['games'] += max(1, (int)$e['minute']); $st['why'] = $e['info'] ?: 'Decisão da moderação'; break;
+            case 'injury':
+                $days = preg_match('/(\d+)/', (string)$e['info'], $mm) ? (int)$mm[1] : 0;
+                if ($days > 0) { $st['injury'] = max($st['injury'], (int)ceil($days / 7)); $st['injury_why'] = "Lesão ($days dias)"; }
+                break;
+            case 'injury_out': $st['injury'] = max(1, (int)$e['minute']); $st['injury_why'] = $e['info'] ?: 'Lesão (moderação)'; break;
+            case 'clear': $st['games'] = 0; $st['injury'] = 0; break;
+        }
+        unset($st);
+    };
+    $pre = ['suspend', 'injury_out', 'clear'];   /* lançados na página do jogo: valem para esse jogo */
+    foreach ($ms as $m) {
+        foreach ($ev[$m['id']] ?? [] as $e) if (in_array($e['type'], $pre, true)) $apply($e);
+        foreach ([$m['home_id'], $m['away_id']] as $t)
+            foreach ($state[$t] ?? [] as $p => $st) {
+                if ($st['games'] > 0) $state[$t][$p]['games']--;
+                if ($st['injury'] > 0) $state[$t][$p]['injury']--;
+            }
+        foreach ($ev[$m['id']] ?? [] as $e) if (!in_array($e['type'], $pre, true)) $apply($e);
+    }
+    foreach ($later as $e) $apply($e);
     foreach ($state as $t => $players) foreach ($players as $p => $st) {
         if ($st['games'] > 0) $out[$t]['suspended'][] = ['player' => $p, 'games' => $st['games'], 'why' => $st['why']];
+        if ($st['injury'] > 0) $out[$t]['injured'][] = ['player' => $p, 'games' => $st['injury'], 'why' => $st['injury_why']];
         if ($st['yellow'] > 0) $out[$t]['yellows'][] = ['player' => $p, 'yellow' => $st['yellow']];
     }
     return $out;

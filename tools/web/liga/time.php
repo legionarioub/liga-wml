@@ -24,10 +24,13 @@ $goals = $comp ? all("SELECT e.player, COUNT(*) n FROM events e JOIN matches m O
 <div class="grid2">
   <div class="card"><h2>Jogos</h2><div class="matches"><?php foreach ($ms as $m) echo match_card($m, true) ?></div></div>
   <div>
-    <div class="card"><h2>Suspensos para o próximo jogo</h2>
+    <div class="card"><h2>Fora do próximo jogo</h2>
       <ul class="list"><?php foreach ($sus['suspended'] ?? [] as $p): ?>
         <li><span class="grow"><?= h($p['player']) ?> <small><?= h($p['why']) ?></small></span><span class="badge red"><?= $p['games'] ?> jogo(s)</span></li>
-      <?php endforeach ?><?php if (empty($sus['suspended'])): ?><li class="muted">Ninguém suspenso.</li><?php endif ?></ul>
+      <?php endforeach ?>
+      <?php foreach ($sus['injured'] ?? [] as $p): ?>
+        <li><span class="grow">🚑 <?= h($p['player']) ?> <small><?= h($p['why']) ?></small></span><span class="badge red"><?= $p['games'] ?> jogo(s)</span></li>
+      <?php endforeach ?><?php if (empty($sus['suspended']) && empty($sus['injured'])): ?><li class="muted">Ninguém suspenso ou lesionado.</li><?php endif ?></ul>
     </div>
     <div class="card"><h2>Pendurados</h2>
       <ul class="list"><?php foreach ($sus['yellows'] ?? [] as $p): ?>

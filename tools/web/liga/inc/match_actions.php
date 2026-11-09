@@ -9,6 +9,7 @@ require_once __DIR__ . '/league.php';
 const EVENT_TYPES = [
     'goal' => '⚽ Gol', 'pen' => '⚽ Gol de pênalti', 'own' => '⚽ Gol contra', 'assist' => '👟 Assistência',
     'yellow' => '🟨 Amarelo', 'red' => '🟥 Vermelho', 'injury' => '🚑 Lesão', 'suspend' => '⛔ Suspensão (moderação)',
+    'injury_out' => '🚑 Lesão em rodadas (moderação)', 'clear' => '✅ Liberar (tira suspensão e lesão)',
 ];
 
 function upload_dir(string $kind, int $match): string
@@ -62,14 +63,14 @@ function save_result(array $m, array $r, string $source): void
     upd('matches', ['hg' => $hg, 'ag' => $ag, 'hp' => $pen('hp'), 'ap' => $pen('ap'), 'status' => 'preliminary', 'finished_at' => now(),
         'wo_team' => null, 'report' => json_encode($r['report'] ?? null, JSON_UNESCAPED_UNICODE)], 'id = ?', [$m['id']]);
     if (isset($r['events'])) {
-        q("DELETE FROM events WHERE match_id = ? AND type <> 'suspend'", [$m['id']]);
+        q("DELETE FROM events WHERE match_id = ? AND type NOT IN ('suspend','injury_out','clear')", [$m['id']]);
         foreach ($r['events'] as $e) {
             $side = $e['side'] ?? $e[0] ?? '';
             $tid = $side === 'home' ? $m['home_id'] : ($side === 'away' ? $m['away_id'] : (int)$side);
             if (!in_array((int)$tid, [(int)$m['home_id'], (int)$m['away_id']], true)) continue;
             $type = $e['type'] ?? $e[2] ?? '';
             $player = trim((string)($e['player'] ?? $e[1] ?? ''));
-            if (!isset(EVENT_TYPES[$type]) || $type === 'suspend' || $player === '') continue;
+            if (!isset(EVENT_TYPES[$type]) || in_array($type, ['suspend', 'injury_out', 'clear'], true) || $player === '') continue;
             $min = $e['minute'] ?? $e[3] ?? null;
             ins('events', ['match_id' => $m['id'], 'team_id' => $tid, 'player' => mb_substr($player, 0, 100), 'type' => $type,
                 'minute' => $min === null || $min === '' ? null : (int)$min, 'info' => mb_substr((string)($e['info'] ?? $e[4] ?? ''), 0, 200)]);

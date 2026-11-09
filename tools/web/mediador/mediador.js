@@ -119,6 +119,9 @@ async function startJob(j) {
   const lines = [...base, `out=${out}`];
   for (const p of j.home.suspended) lines.push(`suspend=home;${p}`);
   for (const p of j.away.suspended) lines.push(`suspend=away;${p}`);
+  for (const p of j.home.injured || []) lines.push(`injured=home;${p}`);
+  for (const p of j.away.injured || []) lines.push(`injured=away;${p}`);
+  if (conf.healAll === false) lines.push('heal_all=0');      // default: the save's injuries end for the match
   for (const l of conf.jobExtra || []) lines.push(l);          // tests: ["test=1"]
   const proc = runGame(dir, user, lines, restoreScript(conf.gameName || 'LigaWML'));
   job.proc = proc;

@@ -78,8 +78,10 @@ static const char *phase_name[] = {"off", "esperando", "iniciando", "jogando", "
 static int phase = P_OFF, test_mode, prep_mode;
 static char job_home[128], job_away[128], out_dir[1024];
 static int job_day = -1, job_year = -1;              /* day of year from 0 */
-static char suspend_side[32][8], suspend_name[32][128];
-static int suspend_n;
+static char suspend_side[32][8], suspend_name[32][128], suspend_why[32][16];
+static int suspend_n, heal_all = 1;
+static char heal_side[32][8], heal_name[32][128];
+static int heal_n;
 static uint32_t club_home, club_away;                /* guest club records */
 static int fr_day = -1, fr_year = -1, start_day = -1;
 static uint32_t scratch;
@@ -242,12 +244,20 @@ static void load_job(void)
         else if (!strcmp(k, "date")) {
             int d, m, y = 0;
             if (sscanf(v, "%d/%d/%d", &d, &m, &y) >= 2) { job_day = dmy_to_day(d, m, y ? y : 2002); job_year = y; }
-        } else if (!strcmp(k, "suspend") && suspend_n < 32) {
+        } else if ((!strcmp(k, "suspend") || !strcmp(k, "injured")) && suspend_n < 32) {
             const char *semi = strchr(v, ';');
             if (!semi) continue;
             snprintf(suspend_side[suspend_n], sizeof suspend_side[0], "%.*s", (int)(semi - v), v);
             snprintf(suspend_name[suspend_n], sizeof suspend_name[0], "%s", semi + 1);
+            snprintf(suspend_why[suspend_n], sizeof suspend_why[0], "%s", k);
             suspend_n++;
+        } else if (!strcmp(k, "heal_all")) heal_all = atoi(v);
+        else if (!strcmp(k, "heal") && heal_n < 32) {
+            const char *semi = strchr(v, ';');
+            if (!semi) continue;
+            snprintf(heal_side[heal_n], sizeof heal_side[0], "%.*s", (int)(semi - v), v);
+            snprintf(heal_name[heal_n], sizeof heal_name[0], "%s", semi + 1);
+            heal_n++;
         }
     }
     fclose(f);
@@ -379,6 +389,39 @@ static void ban(uint32_t staff, int days)
     call_this(FN_ADD_BAN, d, 2, a2);
 }
 
+/* Injury::end_player_injury 0x62e700, thiscall (Staff*, post news), ret 8: the injury ends as on its last day. */
+#define FN_END_INJURY 0x62e700u
+
+static int heal(uint32_t staff)
+{
+    uint32_t inj = rd32(g_mem, INJURY);
+    uint32_t a[1] = {staff};
+    if (!inj || !call_this(FN_INJURY_OF, inj, 1, a)) return 0;
+    uint32_t b[2] = {staff, 0};
+    call_this(FN_END_INJURY, inj, 2, b);
+    fprintf(stderr, "recomp: liga: %s is fit again\n", staff_name(staff));
+    return 1;
+}
+
+/* Every injured player of the two squads is fit for the match (heal_all=1, the default), or only those named. The
+ * players that the site keeps out (suspended or injured in an earlier round) get a ban afterwards. */
+static void apply_heals(void)
+{
+    int n = 0;
+    if (heal_all)
+        for (int c = 0; c < 2; c++)
+            for (int i = 0; i < 50; i++) {
+                uint32_t s = rd32(g_mem, (c ? club_away : club_home) + CLUB_SQUAD + (uint32_t)i * 4);
+                if (s && rd32(g_mem, s + 0x61)) n += heal(s);
+            }
+    for (int i = 0; i < heal_n; i++) {
+        uint32_t s = find_player(!strcmp(heal_side[i], "home") ? club_home : club_away, heal_name[i]);
+        if (s) n += heal(s);
+        else fprintf(stderr, "recomp: liga: player to heal not found: %s\n", heal_name[i]);
+    }
+    if (n) fprintf(stderr, "recomp: liga: %d injuries ended for the match\n", n);
+}
+
 static void apply_bans(void)
 {
     int days = serial(fr_day, fr_year) - serial(today_day(), today_year()) + 1;
@@ -387,7 +430,7 @@ static void apply_bans(void)
         uint32_t s = find_player(club, suspend_name[i]);
         if (!s) { fprintf(stderr, "recomp: liga: suspended player not found: %s\n", suspend_name[i]); continue; }
         ban(s, days);
-        fprintf(stderr, "recomp: liga: %s suspended for %d days\n", staff_name(s), days);
+        fprintf(stderr, "recomp: liga: %s out for %d days (%s)\n", staff_name(s), days, suspend_why[i]);
     }
 }
 
@@ -779,6 +822,7 @@ static void liga_poll(void)
     }
     if (phase == P_START) {
         if (!add_friendly()) { write_status(""); phase = P_DONE; return; }
+        apply_heals();
         apply_bans();
         holiday(staff, 1);
         start_day = today_day();
@@ -971,4 +1015,35 @@ RT_WRAP(00820950, liga_manager_status_input)
         }
     }
     o_00820950();
+}
+
+/* ---------- no injury outside the match for the two clubs ---------- */
+
+/* Injury::add_injury 0x62d250, thiscall (char type, int backdate, Staff *player, Fixture*, int, int, char, int),
+ * ret 0x20, the injury index or -1 (docs/research/function-map/injury.cpp.md). Its callers are the training and daily
+ * checks, the illness outbreak, the new game and the match (Injury::apply_match_effects 0x62c080, call at 0x62c28a).
+ * For a player of the two clubs, from the load until the match is played, only the match's own injuries go in:
+ * the others answer -1, as the original does for a player that gets no injury (0x62dc82). */
+#define MATCH_INJURY_RETURN 0x62c28fu
+
+static int in_squad(uint32_t club, uint32_t staff)
+{
+    if (!club) return 0;
+    for (int i = 0; i < 50; i++)
+        if (rd32(g_mem, club + CLUB_SQUAD + (uint32_t)i * 4) == staff) return 1;
+    return 0;
+}
+
+void o_0062d250(void);
+
+RT_WRAP(0062d250, liga_add_injury)
+{
+    uint32_t player = rt_arg(2), ret = rd32(g_mem, cpu.esp);
+    if (phase != P_OFF && phase < P_REPORT && player && ret != MATCH_INJURY_RETURN &&
+        (in_squad(club_home, player) || in_squad(club_away, player))) {
+        fprintf(stderr, "recomp: liga: injury outside the match blocked: %s\n", staff_name(player));
+        rt_ret_stdcall(0xffffffffu, 8);
+        return;
+    }
+    o_0062d250();
 }

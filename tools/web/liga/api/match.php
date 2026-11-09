@@ -14,7 +14,8 @@ $sus = suspensions($comp);
 $tm = function (int $id) use ($sus) {
     $t = team($id);
     return ['id' => $id, 'name' => $t['name'], 'game_name' => $t['game_name'] ?: $t['name'], 'short' => $t['short'],
-            'suspended' => array_map(fn($p) => ['player' => $p['player'], 'games' => $p['games'], 'why' => $p['why']], $sus[$id]['suspended'] ?? [])];
+            'suspended' => array_map(fn($p) => ['player' => $p['player'], 'games' => $p['games'], 'why' => $p['why']],
+                array_merge($sus[$id]['suspended'] ?? [], $sus[$id]['injured'] ?? []))];
 };
 json_out([
     'match' => (int)$m['id'], 'competition' => $comp['name'], 'round' => $round['title'], 'num' => $m['num'], 'leg' => (int)$m['leg'],

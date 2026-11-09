@@ -16,7 +16,8 @@ foreach ($rows as $m) {
     $side = function (int $id) use ($sus) {
         $t = team($id);
         return ['id' => $id, 'name' => $t['name'], 'game_name' => $t['game_name'] ?: $t['name'],
-                'suspended' => array_column($sus[$id]['suspended'] ?? [], 'player')];
+                'suspended' => array_column($sus[$id]['suspended'] ?? [], 'player'),
+                'injured' => array_column($sus[$id]['injured'] ?? [], 'player')];
     };
     $out[] = ['match' => (int)$m['id'], 'sched_at' => $m['sched_at'], 'sched_ts' => ts($m['sched_at']), 'wo_ts' => $st['wo_at'],
               'game_date' => $round['game_date'] ?: (cfg('game_date') ?: '28/12/2002'),

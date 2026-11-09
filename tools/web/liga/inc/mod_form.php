@@ -28,7 +28,7 @@
   </div>
   <div class="row">
     <label>Jogador<input name="player" required></label>
-    <label>Minuto (suspensão: nº de jogos)<input type="number" name="minute" min="0"></label>
+    <label>Minuto (suspensão/lesão em rodadas: nº de jogos)<input type="number" name="minute" min="0"></label>
   </div>
   <label>Detalhe (lesão: tempo fora; suspensão: motivo)<input name="info"></label>
   <button class="btn ghost" name="act" value="add_event">Adicionar</button>

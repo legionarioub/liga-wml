@@ -128,10 +128,11 @@ page_head($home['name'] . ' x ' . $away['name'], $comp, 'jogos.php');
     <table class="tbl events">
       <tr><th>Min</th><th class="t">Time</th><th class="t">Jogador</th><th class="t">Evento</th><?php if (is_mod()): ?><th></th><?php endif ?></tr>
       <?php foreach ($events as $e): ?>
-      <tr><td><?= $e['type'] === 'suspend' ? '' : ($e['minute'] !== null ? (int)$e['minute'] . "'" : '') ?></td>
+      <?php $manual = in_array($e['type'], ['suspend', 'injury_out', 'clear'], true); ?>
+      <tr><td><?= $manual ? '' : ($e['minute'] !== null ? (int)$e['minute'] . "'" : '') ?></td>
           <td class="t"><?= team_logo($tb[$e['team_id']] ?? null, 20) ?> <?= h($tb[$e['team_id']]['name'] ?? '') ?></td>
           <td class="t"><?= h($e['player']) ?></td>
-          <td class="t"><?= h(EVENT_TYPES[$e['type']] ?? $e['type']) ?><?= $e['type'] === 'suspend' ? ' (' . (int)$e['minute'] . ' jogo/s)' : '' ?><?= $e['info'] ? ' <small>' . h($e['info']) . '</small>' : '' ?></td>
+          <td class="t"><?= h(EVENT_TYPES[$e['type']] ?? $e['type']) ?><?= $e['type'] === 'suspend' || $e['type'] === 'injury_out' ? ' (' . max(1, (int)$e['minute']) . ' jogo/s)' : '' ?><?= $e['info'] ? ' <small>' . h($e['info']) . '</small>' : '' ?></td>
           <?php if (is_mod()): ?><td><form method="post"><?= csrf_field() ?><input type="hidden" name="eid" value="<?= (int)$e['id'] ?>"><button class="btn ghost small" name="act" value="del_event">✕</button></form></td><?php endif ?>
       </tr>
       <?php endforeach ?>
@@ -158,11 +159,13 @@ page_head($home['name'] . ' x ' . $away['name'], $comp, 'jogos.php');
       <h3><?= h($t['name']) ?></h3>
       <ul class="list">
         <?php foreach ($x['suspended'] ?? [] as $p): ?><li><span class="grow">🟥 <?= h($p['player']) ?> <small><?= h($p['why']) ?></small></span><span class="badge red">suspenso</span></li><?php endforeach ?>
+        <?php foreach ($x['injured'] ?? [] as $p): ?><li><span class="grow">🚑 <?= h($p['player']) ?> <small><?= h($p['why']) ?></small></span><span class="badge red">lesionado</span></li><?php endforeach ?>
         <?php foreach ($x['yellows'] ?? [] as $p): if ($p['yellow'] + 1 < $s['yellow_limit']) continue; ?><li><span class="grow">🟨 <?= h($p['player']) ?></span><span class="badge amber">pendurado</span></li><?php endforeach ?>
-        <?php if (empty($x['suspended'])): ?><li class="muted">Nenhum suspenso.</li><?php endif ?>
+        <?php if (empty($x['suspended']) && empty($x['injured'])): ?><li class="muted">Nenhum suspenso ou lesionado.</li><?php endif ?>
       </ul>
     <?php endforeach ?>
-    <p class="muted">No jogo da liga, os suspensos já entram suspensos no próprio motor.</p>
+    <p class="muted">No jogo da liga, suspensos e lesionados daqui entram barrados no próprio motor; as outras lesões do save
+      são curadas para o jogo. A moderação pode lançar "Liberar" ou "Lesão em rodadas" em Moderação → Adicionar evento.</p>
   </div>
 <?php endif ?>
 
