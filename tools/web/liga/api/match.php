@@ -21,7 +21,7 @@ json_out([
     'knockout' => $round['stage'] === 'ko', 'status' => $m['status'], 'sched_at' => $m['sched_at'], 'sched_ts' => ts($m['sched_at']),
     'game_date' => $round['game_date'], 'home' => $tm((int)$m['home_id']), 'away' => $tm((int)$m['away_id']),
     'you' => $c['host'] ? 'host' : ($mine == $m['home_id'] ? 'home' : ($mine ? 'away' : 'viewer')),
-    'open' => $st['open'], 'opens_ts' => $st['opens_at'], 'wo_ts' => $st['wo_at'], 'mediator_club' => 'ABC', 'mediator_ip' => cfg('mediator_ip'),
+    'open' => $st['open'], 'opens_ts' => $st['opens_at'], 'wo_ts' => $st['wo_at'], 'mediator_club' => 'ABC', 'mediator_ip' => cfg('mediator_ip'), 'mediator_web' => cfg('mediator_web') ?: '10.66.0.1',
     'rules' => ['no_transfers' => true, 'yellow_limit' => (int)$s['yellow_limit'], 'red_games' => (int)$s['red_games']],
     'shots' => ['Panorama Jogo', 'Estatísticas Jogo', 'Zonas de Ação', 'Relatório Jogo', 'Dados ' . team((int)$m['home_id'])['name'],
                 'Classificações Jogadores', 'Últimos Resultados', 'Dados ' . team((int)$m['away_id'])['name'], 'Tática ' . team((int)$m['home_id'])['name'],

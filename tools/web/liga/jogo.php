@@ -91,7 +91,8 @@ page_head($home['name'] . ' x ' . $away['name'], $comp, 'jogos.php');
       <?php if ($mine): ?>
         <p><a class="btn big green" href="<?= h(cfg('client_url')) ?>?m=<?= (int)$m['id'] ?>&t=<?= h(user_token((int)me()['id'])) ?>" target="_blank" rel="noopener">▶ Entrar no jogo</a></p>
         <?php if (cfg('mediator_ip')): ?><p class="note">Prefere o CM do seu PC? Ligue o Radmin VPN e entre no jogo de rede do endereço
-          <b><?= h(cfg('mediator_ip')) ?></b>. O mediador (ABC) espera os dois técnicos e só avança quando os dois times do jogo estiverem lá.</p><?php endif ?>
+          <b><?= h(cfg('mediator_ip')) ?></b>. O mediador (ABC) espera os dois técnicos e só avança quando os dois times do jogo estiverem lá.
+          No jogo: Adicionar Treinador → seu nome → nacionalidade → seu time (só os dois times do jogo aparecem) → Assumir Controlo → Terminar.</p><?php endif ?>
         <p class="muted">O jogo já abre na partida <?= h($home['name']) ?> x <?= h($away['name']) ?><?= $round['game_date'] ? ', no dia ' . h($round['game_date']) : '' ?>, esperando os dois técnicos.</p>
       <?php endif ?>
       <h3>Presentes</h3>

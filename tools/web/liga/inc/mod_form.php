@@ -38,4 +38,7 @@
   <input type="file" name="shots[]" accept="image/png,image/jpeg,image/webp" multiple>
   <button class="btn ghost" name="act" value="add_shots" style="flex:0 0 auto">Enviar prints</button>
 </form>
+<?php foreach (['home' => $home, 'away' => $away] as $sd => $t): if (is_file(__DIR__ . "/../uploads/var/{$m['id']}/mediador-$sd.tct")): ?>
+  <p style="margin-top:8px"><a href="admin/var.php?tct=1&m=<?= (int)$m['id'] ?>&side=<?= $sd ?>">⬇ Tática usada por <?= h($t['name']) ?> (salva pelo mediador no pontapé inicial)</a></p>
+<?php endif; endforeach ?>
 <?php if ($vars): ?><p style="margin-top:12px"><a href="admin/var.php">Abrir pedidos de VAR</a></p><?php endif ?>

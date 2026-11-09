@@ -891,6 +891,26 @@ static void press_key(const char *name)
     handle_event(&e);
 }
 
+/* Clicks of the league mediator (liga_host.c): down now, up 120 ms later. */
+static struct { int on, x, y; uint64_t at; } inject;
+void win_inject_click(int x, int y)
+{
+    post_mouse(WM_MOUSEMOVE, x, y);
+    buttons |= 1;
+    post_mouse(WM_LBUTTONDOWN, x, y);
+    inject.on = 1, inject.x = x, inject.y = y, inject.at = SDL_GetTicks64();
+}
+static void inject_poll(void)
+{
+    if (!inject.on || SDL_GetTicks64() - inject.at < 120) return;
+    inject.on = 0;
+    buttons &= ~1;
+    post_mouse(WM_LBUTTONUP, inject.x, inject.y);
+}
+
+/* The league mediator's poll (liga_host.c sets it in the mediator build). */
+void (*win_liga_poll)(void);
+
 static void run_script(void)
 {
     if (!script_loaded) load_script();
@@ -967,6 +987,7 @@ void win_poll_events(void)
         if (window) SDL_RaiseWindow(window);
     }
     invite_poll();
+    inject_poll();
     if (window) run_script();
 }
 
@@ -1144,6 +1165,7 @@ RT_WRAP(0055f620, input_poll)
     uint32_t poll_ret = rd32(g_mem, cpu.esp), poll_display = cpu.ecx;
     if (poll_ret == SCREEN_LOOP_POLL && net_session_screen_idle()) win_quit_now();
     waits_poll();
+    if (win_liga_poll) win_liga_poll();
     int replay = poll_ret == CLIENT_LOOP_POLL && click_press == press_count && replay_press != press_count &&
                  !(buttons & 1) && !rd32(g_mem, 0xb67a34u) && mouse_x == press_x && mouse_y == press_y &&
                  nc_resets_in() == click_resets;

@@ -17,6 +17,9 @@ return [
     /* IP do VPS na rede do Radmin VPN: quem joga pelo CM do próprio PC entra no jogo de rede desse endereço,
        onde o mediador (ABC) espera os dois técnicos. */
     'mediator_ip' => '26.0.0.1',
+    /* Endereço do mediador para quem joga no navegador: o relay liga 10.66.0.1 ao jogo do mediador
+       (relay\start-relay.bat com --bridge 10.66.0.1=<mediator_ip>). */
+    'mediator_web' => '10.66.0.1',
 
     /* Chave do mediador (instância host do ABC). Troque por uma frase longa. */
     'host_key' => 'troque-esta-chave',

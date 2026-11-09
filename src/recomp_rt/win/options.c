@@ -91,7 +91,11 @@ static const char *const pure_value[OPT_COUNT] = {
     [OPT_DATABASE] = "3.9.68", [OPT_SQUAD_VIEWS] = "off", [OPT_ATTRIBUTE_GROUPS] = "off",
     [OPT_FOREIGN_COLOURS] = "off", [OPT_FULL_PLAYER_SEARCH] = "off", [OPT_CHANGING_RULES] = "off",
     [OPT_SEASON] = "2001/02", [OPT_ONLINE_PLAY] = "off", [OPT_GAME_PASSWORD] = "", [OPT_MATCH_2D] = "off",
+#ifdef RECOMP_LIGA
+    [OPT_NETWORK_CLASSIC] = "on", [OPT_NO_AI_OFFERS] = "on", [OPT_ATTRIBUTE_FOCUS] = "off",   /* the mediator */
+#else
     [OPT_NETWORK_CLASSIC] = "on", [OPT_NO_AI_OFFERS] = "off", [OPT_ATTRIBUTE_FOCUS] = "off",
+#endif
     [OPT_TACTIC_ASSISTANT] = "off",
 };
 

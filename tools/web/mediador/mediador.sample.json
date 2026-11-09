@@ -1,0 +1,10 @@
+{
+  "site": "http://localhost/liga/",
+  "key": "a mesma host_key do liga/config.php",
+  "exe": "C:\\Users\\SEU_USUARIO\\Documents\\GS Mod v8 (DB Abril-22)\\CM0102 GS Mediador.exe",
+  "game": "C:\\Users\\SEU_USUARIO\\Documents\\GS Mod v8 (DB Abril-22)",
+  "save": "C:\\liga\\WML ED21 Oficial.sav",
+  "work": "C:\\liga\\mediador",
+  "gameName": "LigaWML",
+  "maxHours": 4
+}

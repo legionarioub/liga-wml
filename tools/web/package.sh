@@ -24,7 +24,11 @@ mkdir -p "$DIST/liga"
 cp "$HERE/dist/LEIAME.md" "$DIST/LEIAME.md"
 # Windows line ends for the text files a Windows user opens or runs.
 cp "$HERE/dist/LEIAME-LIGA.md" "$DIST/LEIAME-LIGA.md"
-for f in "$DIST/LEIAME.md" "$DIST/LEIAME-LIGA.md" "$DIST/liga/config.sample.php" "$DIST/apache/httpd-cm0102.conf" "$DIST/cm0102/.htaccess" "$DIST/ferramentas/game.htaccess" \
+# O mediador da liga (o exe vem do build -DRECOMP_PURE=ON -DRECOMP_LIGA=ON, à parte).
+mkdir -p "$DIST/mediador"
+cp "$HERE/mediador/mediador.js" "$HERE/mediador/mediador.sample.json" "$HERE/mediador/start-mediador.bat" "$DIST/mediador/"
+cp "$HERE/dist/LEIAME-MEDIADOR.md" "$DIST/LEIAME-MEDIADOR.md"
+for f in "$DIST/LEIAME.md" "$DIST/LEIAME-LIGA.md" "$DIST/LEIAME-MEDIADOR.md" "$DIST/liga/config.sample.php" "$DIST/apache/httpd-cm0102.conf" "$DIST/cm0102/.htaccess" "$DIST/ferramentas/game.htaccess" \
          "$DIST/ferramentas/make_manifest.ps1"; do
     sed -i 's/\r$//; s/$/\r/' "$f"
 done

@@ -1,0 +1,921 @@
+/* The league mediator (docs/research/2026-11-09-liga-*.md, tools/web/mediador): the host of a network game, at a
+ * neutral club (ABC in the league save), that sets up one league match between two human clubs, reports its result
+ * to the league site and takes the screenshots. Only in the mediator build (-DRECOMP_LIGA=ON, with the pure build);
+ * nothing runs unless CM0102_LIGA_JOB names a job file.
+ *
+ * The job file (written by the sidecar tools/web/mediador/mediador.js), "key=value" lines in UTF-8:
+ *   home=Ophus FC            club short or long name, as in the save (accents and case do not matter)
+ *   away=Xavante Club
+ *   date=28/12/2002          day of the friendly (default 28/12 of the save's year)
+ *   out=C:\liga\out\73       folder for status.txt, result.txt, the PNG screenshots and the .tct files
+ *   suspend=home;Ronaldinho Gaucho
+ *   test=1                   single player test: both clubs count as present
+ *
+ * Phases:
+ *   WAIT_PLAYERS  the host waits on Manager Status (the sidecar's restore script stops there, the host's own ABC
+ *                 taken) until a joined human manages each club of the match. Nothing is finished, so no day runs.
+ *   START         the friendly is added on the date (the game's own arrange-friendly calls: 0x5c6b70, 0x5c6f00,
+ *                 0x5c5f40), the bans go in (a ban in days of the global ruling body, which the game enforces also
+ *                 in a friendly: 0x7e82e0, 0x556940), the host goes on holiday (0x5fd2f0) and clicks Finish.
+ *   RUN           days run; the humans press Continue. MATCH_DAY's result hook 0x6b5f00 catches the friendly.
+ *   REPORT        result.txt; the host comes back from holiday, so its channel stops the days (the network
+ *                 countdown of channel 0 is held off) and its screens can be used: the match details screen of the
+ *                 record (0x71b4a0), its tabs, and the current tactic of both clubs (0x899a50), each saved as PNG.
+ *   DONE          done.txt; the sidecar uploads and ends the program.
+ *
+ * Screens are opened from the menu bar handler 0x7615d0 (the fallback of most inputs, and the path of a left bar
+ * click), returning -4 as holiday_next.c does. The tactic blocks that the match used are saved at record_match
+ * 0x7293f0 from the engine (engine + 0x91e2 + side * 0x18e3), in the .tct layout of Formation::save_to_disk
+ * 0x5b6900, for the moderator's VAR check. Yellow-card minutes come from the engine log there too. */
+#include "win.h"
+
+#include <ctype.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <SDL.h>
+
+#define GAME_DATE 0xae2c90u        /* s16 day of year from 0, s16 year, u32 */
+#define HUMANS 0xb63c98u
+#define STAFF_TABLE 0xae23bcu
+#define STAFF_SIZE 0x6eu
+#define STAFF_COUNT 0xae2364u
+#define STAFF_CLUB 0x39u
+#define STAFF_STATE 0x5fu
+#define CLUBS 0xae23b4u
+#define CLUB_SIZE 0x245u
+#define CLUB_COUNT 0xae235cu
+#define CLUB_LONG 4u
+#define CLUB_SHORT 0x38u
+#define CLUB_SQUAD 0xd7u
+#define CHANNEL_COUNTS 0xb77c5au
+#define CHANNEL_RECORDS 0xb74c24u
+#define COUNTDOWN0 0xb74c50u        /* channel 0 record +0x2c: time() of the network countdown, -1 none */
+#define DATA_LOADED 0xadadfcu
+#define FRIENDLY 0xae2c74u
+#define DISCIPLINE 0xae28f0u
+#define INJURY 0xb63d28u
+#define TACTICS 0xde1d08u
+
+#define FN_STAFF_NAME 0x53dba0u     /* cdecl (staff, buf, size >= 0x69, style) */
+#define FN_IS_HOLIDAY 0x5fd210u     /* thiscall HUMANS (staff) */
+#define FN_SET_HOLIDAY 0x5fd2f0u    /* thiscall HUMANS (value, staff) */
+#define FN_STAMP 0x5fdd30u          /* thiscall HUMANS (ms, staff) */
+#define FN_MS 0x90c510u             /* cdecl () */
+#define FN_CLUB_FREE 0x5c6b70u      /* stdcall (Date*, Club*, kind) */
+#define FN_ADD_FRIENDLY 0x5c6f00u   /* thiscall F (host club, Date*, opponent, at home) */
+#define FN_FRIENDLY_REPLY 0x5c5f40u /* thiscall F (match, 0) */
+#define FN_BODY_ENTRY 0x7e82e0u     /* thiscall body (staff id, 1) */
+#define FN_ADD_BAN 0x556940u        /* thiscall D (staff id, &record) */
+#define FN_INJURY_OF 0x62ed70u      /* thiscall Injury (staff) */
+#define FN_OPEN_DETAILS 0x71b4a0u   /* cdecl (record index) */
+#define FN_OPEN_TACTICS 0x899a50u   /* cdecl (club, team, match, 0, record, penalty) */
+#define FN_CLUB_TACTIC 0x896660u    /* thiscall TACTICS (club, 0) */
+
+enum { P_OFF, P_WAIT_PLAYERS, P_START, P_RUN, P_REPORT, P_DONE };
+static const char *phase_name[] = {"off", "esperando", "iniciando", "jogando", "relatorio", "fim"};
+
+static int phase = P_OFF, test_mode;
+static char job_home[128], job_away[128], out_dir[1024];
+static int job_day = -1, job_year = -1;              /* day of year from 0 */
+static char suspend_side[32][8], suspend_name[32][128];
+static int suspend_n;
+static uint32_t club_home, club_away;                /* guest club records */
+static int fr_day = -1, fr_year = -1, start_day = -1;
+static uint32_t scratch;
+
+/* ---------- small helpers ---------- */
+
+static uint32_t call_this(uint32_t fn, uint32_t self, int n, const uint32_t *args)
+{
+    Cpu saved = cpu;
+    cpu.ecx = self;
+    uint32_t r = rt_callback(fn, n, args);
+    cpu = saved;
+    return r;
+}
+
+static uint32_t call_c(uint32_t fn, int n, const uint32_t *args)
+{
+    Cpu saved = cpu;
+    uint32_t r = rt_callback(fn, n, args);
+    cpu = saved;
+    return r;
+}
+
+static const char *gstr(uint32_t p) { return p ? (const char *)g_mem + p : ""; }
+
+/* A name folded to lower-case ASCII letters and digits: cp1252 (the game) or UTF-8 (the site). */
+static void fold(const char *s, int utf8, char *out, size_t room)
+{
+    static const char *lat = "AAAAAAACEEEEIIIIDNOOOOOxOUUUUYTsaaaaaaaceeeeiiiidnooooo/ouuuuyty";   /* 0xc0..0xff */
+    size_t n = 0;
+    for (const unsigned char *p = (const unsigned char *)s; *p && n + 1 < room; p++) {
+        unsigned c = *p;
+        if (utf8 && c == 0xc3 && p[1]) c = 0x40 + p[1], p++;      /* U+00C0..U+00FF */
+        else if (utf8 && c >= 0x80) { while (p[1] && (p[1] & 0xc0) == 0x80) p++; continue; }
+        if (c >= 0xc0) c = (unsigned char)lat[c - 0xc0];
+        if (isalnum(c)) out[n++] = (char)tolower(c);
+    }
+    out[n] = 0;
+}
+
+static int same_name(const char *game, const char *site)
+{
+    char a[160], b[160];
+    fold(game, 0, a, sizeof a);
+    fold(site, 1, b, sizeof b);
+    return a[0] && !strcmp(a, b);
+}
+
+/* cp1252 to UTF-8 for the files the site reads. */
+static void to_utf8(const char *s, char *out, size_t room)
+{
+    static const unsigned short hi[32] = {0x20ac, 0, 0x201a, 0x192, 0x201e, 0x2026, 0x2020, 0x2021, 0x2c6, 0x2030, 0x160,
+        0x2039, 0x152, 0, 0x17d, 0, 0, 0x2018, 0x2019, 0x201c, 0x201d, 0x2022, 0x2013, 0x2014, 0x2dc, 0x2122, 0x161,
+        0x203a, 0x153, 0, 0x17e, 0x178};
+    size_t n = 0;
+    for (const unsigned char *p = (const unsigned char *)s; *p && n + 4 < room; p++) {
+        unsigned c = *p;
+        if (c >= 0x80 && c < 0xa0) c = hi[c - 0x80] ? hi[c - 0x80] : '?';
+        if (c < 0x80) out[n++] = (char)c;
+        else if (c < 0x800) { out[n++] = (char)(0xc0 | c >> 6); out[n++] = (char)(0x80 | (c & 0x3f)); }
+        else { out[n++] = (char)(0xe0 | c >> 12); out[n++] = (char)(0x80 | (c >> 6 & 0x3f)); out[n++] = (char)(0x80 | (c & 0x3f)); }
+        if (*p == ';' || *p == '\n') out[n - 1] = ' ';
+    }
+    out[n] = 0;
+}
+
+static const char *staff_name(uint32_t staff)
+{
+    static char out[256];
+    if (!scratch) scratch = win_static_alloc(0x400);
+    g_mem[scratch] = 0;
+    uint32_t a[4] = {staff, scratch, 200, 1};
+    call_c(FN_STAFF_NAME, 4, a);
+    to_utf8((const char *)g_mem + scratch, out, sizeof out);
+    return out;
+}
+
+static const char *club_name(uint32_t club)
+{
+    static char out[2][160];
+    static int k;
+    k ^= 1;
+    to_utf8(gstr(club + CLUB_SHORT), out[k], sizeof out[k]);
+    return out[k];
+}
+
+static int today_day(void) { return (int16_t)rd16(g_mem, GAME_DATE); }
+static int today_year(void) { return (int16_t)rd16(g_mem, GAME_DATE + 2); }
+static int leap(int y) { return (y % 4 == 0 && y % 100) || y % 400 == 0; }
+static int serial(int day, int year) { int s = day; for (int y = 1990; y < year; y++) s += 365 + leap(y); return s; }
+
+static void day_to_dmy(int day, int year, int *d, int *m)
+{
+    static const int len[12] = {31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31};
+    int i = 0;
+    while (i < 11 && day >= len[i] + (i == 1 && leap(year))) day -= len[i] + (i == 1 && leap(year)), i++;
+    *d = day + 1;
+    *m = i + 1;
+}
+
+static int dmy_to_day(int d, int m, int y)
+{
+    static const int len[12] = {31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31};
+    int day = d - 1;
+    for (int i = 0; i < m - 1; i++) day += len[i] + (i == 1 && leap(y));
+    return day;
+}
+
+static void out_path(char *buf, size_t room, const char *name)
+{
+    snprintf(buf, room, "%s%s%s", out_dir, out_dir[0] && out_dir[strlen(out_dir) - 1] != '/' &&
+             out_dir[strlen(out_dir) - 1] != '\\' ? "/" : "", name);
+}
+
+static char status_msg[256];
+static void write_status(const char *present)
+{
+    char p[1100];
+    out_path(p, sizeof p, "status.txt.tmp");
+    FILE *f = fopen(p, "w");
+    if (!f) return;
+    int d, m;
+    day_to_dmy(today_day(), today_year(), &d, &m);
+    fprintf(f, "phase=%s\ntoday=%02d/%02d/%d\npresent=%s\n", phase_name[phase], d, m, today_year(), present ? present : "");
+    if (fr_day >= 0) { day_to_dmy(fr_day, fr_year, &d, &m); fprintf(f, "friendly=%02d/%02d/%d\n", d, m, fr_year); }
+    if (status_msg[0]) fprintf(f, "msg=%s\n", status_msg);
+    fclose(f);
+    char q[1100];
+    out_path(q, sizeof q, "status.txt");
+    remove(q);
+    rename(p, q);
+}
+
+static void set_msg(const char *m)
+{
+    snprintf(status_msg, sizeof status_msg, "%s", m);
+    fprintf(stderr, "recomp: liga: %s\n", m);
+}
+
+/* ---------- the job ---------- */
+
+static void load_job(void)
+{
+    const char *path = getenv("CM0102_LIGA_JOB");
+    if (!path || !*path) return;
+    FILE *f = fopen(path, "r");
+    if (!f) { fprintf(stderr, "recomp: liga: cannot read the job %s\n", path); return; }
+    char line[1024];
+    while (fgets(line, sizeof line, f)) {
+        line[strcspn(line, "\r\n")] = 0;
+        char *eq = strchr(line, '=');
+        if (!eq) continue;
+        *eq = 0;
+        const char *k = line, *v = eq + 1;
+        if (!strcmp(k, "home")) snprintf(job_home, sizeof job_home, "%s", v);
+        else if (!strcmp(k, "away")) snprintf(job_away, sizeof job_away, "%s", v);
+        else if (!strcmp(k, "out")) snprintf(out_dir, sizeof out_dir, "%s", v);
+        else if (!strcmp(k, "test")) test_mode = atoi(v);
+        else if (!strcmp(k, "date")) {
+            int d, m, y = 0;
+            if (sscanf(v, "%d/%d/%d", &d, &m, &y) >= 2) { job_day = dmy_to_day(d, m, y ? y : 2002); job_year = y; }
+        } else if (!strcmp(k, "suspend") && suspend_n < 32) {
+            const char *semi = strchr(v, ';');
+            if (!semi) continue;
+            snprintf(suspend_side[suspend_n], sizeof suspend_side[0], "%.*s", (int)(semi - v), v);
+            snprintf(suspend_name[suspend_n], sizeof suspend_name[0], "%s", semi + 1);
+            suspend_n++;
+        }
+    }
+    fclose(f);
+    if (!job_home[0] || !job_away[0]) { fprintf(stderr, "recomp: liga: the job has no home or away club\n"); return; }
+    phase = P_WAIT_PLAYERS;
+    fprintf(stderr, "recomp: liga: job %s x %s, out %s%s\n", job_home, job_away, out_dir, test_mode ? " (test)" : "");
+}
+
+/* ---------- who is here ---------- */
+
+static uint32_t club_by_name(const char *site)
+{
+    uint32_t base = rd32(g_mem, CLUBS);
+    int n = (int)rd32(g_mem, CLUB_COUNT);
+    for (int i = 0; base && i < n && i < 200000; i++) {
+        uint32_t c = base + (uint32_t)i * CLUB_SIZE;
+        if (same_name(gstr(c + CLUB_SHORT), site) || same_name(gstr(c + CLUB_LONG), site)) return c;
+    }
+    return 0;
+}
+
+static uint32_t host_staff(void)
+{
+    if ((int16_t)rd16(g_mem, CHANNEL_COUNTS) <= 0) return 0;
+    uint32_t staff = rd32(g_mem, CHANNEL_RECORDS + 2);
+    return staff && g_mem[staff + STAFF_STATE] == 1 ? staff : 0;
+}
+
+/* A joined human (channel >= 1) manages this club. */
+static int club_here(uint32_t club)
+{
+    if (test_mode) return 1;
+    for (uint32_t ch = 1; ch < 16; ch++) {
+        int count = (int16_t)rd16(g_mem, CHANNEL_COUNTS + ch * 2);
+        for (int r = 0; r < count && r < 16; r++) {
+            uint32_t rec = CHANNEL_RECORDS + ch * 0x300u + (uint32_t)r * 0x30u;
+            uint32_t staff = rd32(g_mem, rec + 2);
+            if (staff && g_mem[staff + STAFF_STATE] == 1 && rd32(g_mem, staff + STAFF_CLUB) == club) return 1;
+        }
+    }
+    return 0;
+}
+
+static void holiday(uint32_t staff, int on)
+{
+    uint32_t a[2] = {(uint32_t)on, staff};
+    call_this(FN_SET_HOLIDAY, rd32(g_mem, HUMANS), 2, a);
+}
+
+/* ---------- setting the match up ---------- */
+
+static uint32_t date_buf(int day, int year)
+{
+    static uint32_t d;
+    if (!d) d = win_static_alloc(16);
+    wr16(g_mem, d, (uint16_t)day);
+    wr16(g_mem, d + 2, (uint16_t)year);
+    wr32(g_mem, d + 4, rd32(g_mem, GAME_DATE + 4));
+    return d;
+}
+
+static int add_friendly(void)
+{
+    int year = job_year > 0 ? job_year : today_year();
+    int day = job_day >= 0 ? job_day : dmy_to_day(28, 12, year);
+    if (serial(day, year) <= serial(today_day(), today_year())) {
+        set_msg("a data do jogo ja passou no save");
+        return 0;
+    }
+    uint32_t date = date_buf(day, year);
+    uint32_t a1[3] = {date, club_home, 0}, a2[3] = {date, club_away, 0};
+    if (!call_c(FN_CLUB_FREE, 3, a1) || !call_c(FN_CLUB_FREE, 3, a2))
+        fprintf(stderr, "recomp: liga: a club has another match near the day; trying anyway\n");
+    uint32_t f = rd32(g_mem, FRIENDLY);
+    uint32_t a3[4] = {club_home, date, club_away, 1};
+    uint32_t m = call_this(FN_ADD_FRIENDLY, f, 4, a3);
+    if (!m) { set_msg("o estadio do mandante ja tem jogo nesse dia"); return 0; }
+    g_mem[m + 0x18] = 3;
+    uint32_t a4[2] = {m, 0};
+    call_this(FN_FRIENDLY_REPLY, f, 2, a4);
+    fr_day = day, fr_year = year;
+    return 1;
+}
+
+static uint32_t find_player(uint32_t club, const char *name)
+{
+    for (int i = 0; i < 50; i++) {
+        uint32_t s = rd32(g_mem, club + CLUB_SQUAD + (uint32_t)i * 4);
+        if (!s || !rd32(g_mem, s + 0x61)) continue;
+        char full[256];
+        snprintf(full, sizeof full, "%s %s", gstr(rd32(g_mem, s + 4)), gstr(rd32(g_mem, s + 8)));
+        if (same_name(gstr(rd32(g_mem, s + 0xc)), name) || same_name(full, name) || same_name(gstr(rd32(g_mem, s + 8)), name))
+            return s;
+    }
+    return 0;
+}
+
+/* A ban in days of body 0 that lasts through the match day (the referee assault pattern, 0x55e3dc..0x55e47a). */
+static void ban(uint32_t staff, int days)
+{
+    static uint32_t rec;
+    if (!rec) rec = win_static_alloc(0x20);
+    memset(g_mem + rec, 0, 0x14);
+    g_mem[rec] = 0xff;
+    wr16(g_mem, rec + 2, (uint16_t)days);
+    memcpy(g_mem + rec + 4, g_mem + GAME_DATE, 8);
+    g_mem[rec + 0xc] = g_mem[rec + 0xd] = g_mem[rec + 0xe] = 0xff;
+    g_mem[rec + 0x10] = 3;
+    g_mem[rec + 0x13] = 2;
+    uint32_t d = rd32(g_mem, DISCIPLINE), id = rd32(g_mem, staff);
+    uint32_t a1[2] = {id, 1};
+    call_this(FN_BODY_ENTRY, rd32(g_mem, rd32(g_mem, d)), 2, a1);   /* body 0: [[D]] */
+    uint32_t a2[2] = {id, rec};
+    call_this(FN_ADD_BAN, d, 2, a2);
+}
+
+static void apply_bans(void)
+{
+    int days = serial(fr_day, fr_year) - serial(today_day(), today_year()) + 1;
+    for (int i = 0; i < suspend_n; i++) {
+        uint32_t club = !strcmp(suspend_side[i], "home") ? club_home : club_away;
+        uint32_t s = find_player(club, suspend_name[i]);
+        if (!s) { fprintf(stderr, "recomp: liga: suspended player not found: %s\n", suspend_name[i]); continue; }
+        ban(s, days);
+        fprintf(stderr, "recomp: liga: %s suspended for %d days\n", staff_name(s), days);
+    }
+}
+
+/* ---------- PNG of the screen (stored deflate blocks: no zlib) ---------- */
+
+static uint32_t crc_table[256];
+static uint32_t crc(uint32_t c, const uint8_t *p, size_t n)
+{
+    if (!crc_table[1])
+        for (uint32_t i = 0; i < 256; i++) {
+            uint32_t k = i;
+            for (int j = 0; j < 8; j++) k = k & 1 ? 0xedb88320u ^ (k >> 1) : k >> 1;
+            crc_table[i] = k;
+        }
+    c ^= 0xffffffffu;
+    while (n--) c = crc_table[(c ^ *p++) & 0xff] ^ (c >> 8);
+    return c ^ 0xffffffffu;
+}
+
+static void be32(uint8_t *p, uint32_t v) { p[0] = (uint8_t)(v >> 24); p[1] = (uint8_t)(v >> 16); p[2] = (uint8_t)(v >> 8); p[3] = (uint8_t)v; }
+
+static void chunk(FILE *f, const char *type, const uint8_t *data, uint32_t n)
+{
+    uint8_t h[8];
+    be32(h, n);
+    memcpy(h + 4, type, 4);
+    fwrite(h, 1, 8, f);
+    if (n) fwrite(data, 1, n, f);
+    uint32_t c = crc(crc(0, (const uint8_t *)type, 4), data, n);
+    be32(h, c);
+    fwrite(h, 1, 4, f);
+}
+
+uint32_t win_primary_pixels(void);
+
+static void save_png(const char *name)
+{
+    uint32_t px = win_primary_pixels();
+    int w = (int)rt_screen_w, h = (int)rt_screen_h;
+    if (!px || w <= 0 || h <= 0) return;
+    size_t row = (size_t)w * 3 + 1, raw_n = row * (size_t)h;
+    uint8_t *raw = malloc(raw_n);
+    for (int y = 0; y < h; y++) {
+        uint8_t *r = raw + row * (size_t)y;
+        r[0] = 0;
+        for (int x = 0; x < w; x++) {
+            uint16_t v = rd16(g_mem, px + (uint32_t)(y * w + x) * 2);
+            r[1 + x * 3] = (uint8_t)((v >> 11 & 31) * 255 / 31);
+            r[2 + x * 3] = (uint8_t)((v >> 5 & 63) * 255 / 63);
+            r[3 + x * 3] = (uint8_t)((v & 31) * 255 / 31);
+        }
+    }
+    size_t blocks = (raw_n + 65534) / 65535, z_n = 2 + raw_n + blocks * 5 + 4;
+    uint8_t *z = malloc(z_n), *q = z;
+    *q++ = 0x78, *q++ = 0x01;
+    uint32_t s1 = 1, s2 = 0;
+    for (size_t at = 0; at < raw_n; at += 65535) {
+        size_t n = raw_n - at < 65535 ? raw_n - at : 65535;
+        *q++ = at + n >= raw_n;
+        *q++ = (uint8_t)n, *q++ = (uint8_t)(n >> 8), *q++ = (uint8_t)~n, *q++ = (uint8_t)(~n >> 8);
+        memcpy(q, raw + at, n);
+        for (size_t i = 0; i < n; i++) { s1 = (s1 + raw[at + i]) % 65521; s2 = (s2 + s1) % 65521; }
+        q += n;
+    }
+    be32(q, s2 << 16 | s1);
+    q += 4;
+    char path[1100];
+    out_path(path, sizeof path, name);
+    FILE *f = fopen(path, "wb");
+    if (f) {
+        static const uint8_t sig[8] = {0x89, 'P', 'N', 'G', 13, 10, 26, 10};
+        fwrite(sig, 1, 8, f);
+        uint8_t ihdr[13] = {0};
+        be32(ihdr, (uint32_t)w);
+        be32(ihdr + 4, (uint32_t)h);
+        ihdr[8] = 8, ihdr[9] = 2;
+        chunk(f, "IHDR", ihdr, 13);
+        chunk(f, "IDAT", z, (uint32_t)(q - z));
+        chunk(f, "IEND", NULL, 0);
+        fclose(f);
+        fprintf(stderr, "recomp: liga: screenshot %s\n", path);
+    }
+    free(raw);
+    free(z);
+}
+
+/* ---------- the tactic of a block, in the .tct layout of Formation::save_to_disk 0x5b6900 ---------- */
+
+static void save_tct(uint32_t block, const char *name)
+{
+    char path[1100];
+    out_path(path, sizeof path, name);
+    FILE *f = fopen(path, "wb");
+    if (!f) return;
+    static const struct { uint32_t off, n; } parts[] = {
+        {0x65, 0xc8}, {0x187b, 4}, {0x12d, 0x16}, {0x143, 0xb}, {0x14e, 0x16}, {0x164, 0x420}, {0x584, 4},
+        {0x188b, 0x58}, {0x5b4, 0xb}};
+    uint8_t v[4] = {0x5e, 0xec, 0x98, 0x00};
+    fwrite(v, 1, 4, f);
+    uint8_t nm[0x32];
+    for (int i = 0; i < 0x32; i++) nm[i] = (uint8_t)~g_mem[block + 0x33 + i];
+    fwrite(nm, 1, sizeof nm, f);
+    for (size_t i = 0; i < sizeof parts / sizeof parts[0]; i++) fwrite(g_mem + block + parts[i].off, 1, parts[i].n, f);
+    uint8_t end[4] = {0xf2, 0xff, 0xff, 0xf2};
+    fwrite(end, 1, 4, f);
+    fclose(f);
+    fprintf(stderr, "recomp: liga: tactic saved to %s\n", path);
+}
+
+/* ---------- the result ---------- */
+
+typedef struct { int side, slot, minute, second; } Card;
+static Card cards[64];
+static int card_n;
+static uint32_t card_record;
+static int record_index = -1;
+
+static int is_our(uint32_t fixture)
+{
+    if (phase < P_RUN || !fixture) return 0;
+    uint32_t h = rd32(g_mem, fixture + 0x1c), a = rd32(g_mem, fixture + 0x20);
+    int clubs = (h == club_home && a == club_away) || (h == club_away && a == club_home);
+    int day = (int16_t)rd16(g_mem, fixture + 0x2a), year = (int16_t)rd16(g_mem, fixture + 0x28);
+    return clubs && day == fr_day && year == fr_year;
+}
+
+void o_007293f0(void);
+
+/* Match_Stats::record_match, thiscall (engine, record): the engine and its log are alive. */
+RT_WRAP(007293f0, liga_record_match)
+{
+    uint32_t eng = rt_arg(0), rec = rt_arg(1);
+    uint32_t fix = eng ? rd32(g_mem, eng + 0x4792u) : 0;
+    if (phase == P_RUN && is_our(fix)) {
+        card_n = 0;
+        card_record = rec;
+        uint32_t ev = rd32(g_mem, eng + 0x8f7au);
+        int n = ev ? (int16_t)rd16(g_mem, ev + 6u) : 0;
+        for (int i = 0; i < n && i < 700 && card_n < 64; i++) {
+            uint32_t e = ev + 0x720u + 14u * (uint32_t)i;
+            int id = rd16(g_mem, e) - 8000;
+            if (id == 185 || id == 183) {
+                Card *c = &cards[card_n++];
+                c->minute = g_mem[e + 4] + 1;
+                c->slot = (int8_t)g_mem[e + 5];
+                c->side = (int8_t)g_mem[e + 6];
+                c->second = id == 183;
+            }
+        }
+        /* The tactics the match used: copied into the engine at kick-off (MATCH_MAN::init 0x6db869). */
+        save_tct(eng + 0x91e2u, "tatica_mandante.tct");
+        save_tct(eng + 0x91e2u + 0x18e3u, "tatica_visitante.tct");
+    }
+    o_007293f0();
+}
+
+static uint32_t row_of(uint32_t rec, int side, int slot)
+{
+    return rec + 0x11fu + 0x625u * (uint32_t)side + 0x71u + 0x49u * (uint32_t)slot;
+}
+
+static uint32_t row_staff(uint32_t row)
+{
+    int32_t id = (int32_t)rd32(g_mem, row);
+    if (id < 0 || id >= (int32_t)rd32(g_mem, STAFF_COUNT)) return 0;
+    return rd32(g_mem, STAFF_TABLE) + (uint32_t)id * STAFF_SIZE;
+}
+
+static void report(uint32_t fix, uint32_t entry, uint32_t rec)
+{
+    char path[1100];
+    out_path(path, sizeof path, "result.txt");
+    FILE *f = fopen(path, "w");
+    if (!f) return;
+    int home_first = rd32(g_mem, fix + 0x1c) == club_home;  /* the fixture's home is the job's home */
+    const char *side_name[2] = {home_first ? "home" : "away", home_first ? "away" : "home"};
+    int8_t g[8];
+    for (int i = 0; i < 8; i++) g[i] = (int8_t)g_mem[entry + 4 + 0x43 + i];
+    int hg = g[4] >= 0 ? g[4] : g[0], ag = g[5] >= 0 ? g[5] : g[1];   /* after extra time when played */
+    fprintf(f, "fixture_home=%s\nfixture_away=%s\n", club_name(rd32(g_mem, fix + 0x1c)), club_name(rd32(g_mem, fix + 0x20)));
+    fprintf(f, "hg=%d\nag=%d\n", home_first ? hg : ag, home_first ? ag : hg);
+    if (g[6] >= 0) fprintf(f, "hp=%d\nap=%d\n", home_first ? g[6] : g[7], home_first ? g[7] : g[6]);
+    fprintf(f, "record=%d\n", (int32_t)rd32(g_mem, fix + 8));
+    for (int i = 0; i < 50; i++) {
+        uint32_t e = rec + 0x57u + 4u * (uint32_t)i;
+        if (g_mem[e] == 0xff) break;
+        int side = g_mem[e], slot = g_mem[e + 1], type = g_mem[e + 2], minute = g_mem[e + 3] + 1;
+        const char *t = type == 1 ? "goal" : type == 2 ? "own" : type == 3 ? "pen" : type == 5 ? "red" : type == 6 ? "injury" : NULL;
+        if (!t || side > 1) continue;
+        uint32_t st = row_staff(row_of(rec, side, slot));
+        if (!st) continue;
+        fprintf(f, "event=%s;%s;%d;%s;\n", side_name[side], t, minute, staff_name(st));
+    }
+    for (int i = 0; i < card_n; i++) {
+        if (cards[i].second || cards[i].side < 0 || cards[i].side > 1) continue;  /* a second yellow is in the red event */
+        uint32_t st = row_staff(row_of(rec, cards[i].side, cards[i].slot));
+        if (st) fprintf(f, "event=%s;yellow;%d;%s;\n", side_name[cards[i].side], cards[i].minute, staff_name(st));
+    }
+    /* Injuries of this match with their length (Injury +0x09 the fixture id, +0x28 days to full fitness). */
+    uint32_t inj = rd32(g_mem, INJURY), fid = rd32(g_mem, fix);
+    for (int s = 0; s < 2; s++)
+        for (int r = 0; r < 20; r++) {
+            uint32_t row = row_of(rec, s, r), st = row_staff(row);
+            if (!st) continue;
+            int rating = g_mem[row + 0x35];
+            if (rating > 0 && rating <= 10) fprintf(f, "rating=%s;%s;%d\n", side_name[s], staff_name(st), rating);
+            if (!g_mem[row + 0x1f]) continue;
+            uint32_t a[1] = {st};
+            uint32_t ir = inj ? call_this(FN_INJURY_OF, inj, 1, a) : 0;
+            if (!ir || rd32(g_mem, ir + 9) != fid) continue;
+            fprintf(f, "injury=%s;%s;%d\n", side_name[s], staff_name(st), (int16_t)rd16(g_mem, ir + 0x28));
+        }
+    fclose(f);
+    fprintf(stderr, "recomp: liga: result %d x %d written\n", home_first ? hg : ag, home_first ? ag : hg);
+}
+
+void o_006b5f00(void);
+
+/* match_day_apply_match_result, (entry): once per match of the day, on the host. */
+RT_WRAP(006b5f00, liga_apply_result)
+{
+    uint32_t entry = rt_arg(0);
+    uint32_t fix = entry ? rd32(g_mem, entry) : 0, rec = entry ? rd32(g_mem, entry + 0x5fu) : 0;
+    int ours = phase == P_RUN && is_our(fix) && rec;
+    o_006b5f00();
+    if (!ours || rt_unwinding) return;
+    record_index = (int32_t)rd32(g_mem, fix + 8);         /* the stored match record (Match_Stats 0x729820) */
+    report(fix, entry, rec);
+    phase = P_REPORT;
+    set_msg("jogo terminado, tirando os prints");
+    write_status("");
+}
+
+/* ---------- the report's screens ---------- */
+
+enum { S_NONE, S_OPEN_DETAILS, S_OPEN_TACTICS };
+static int want_open;
+static uint32_t want_club;
+static int step, opened;
+static uint64_t step_at, nudge_at;
+
+void win_inject_click(int x, int y);
+
+static void click(int x, int y) { win_inject_click(x, y); }
+
+void o_007615d0(void);
+
+/* The menu bar handler, cdecl (s16 widget): most screens' inputs end here. */
+RT_WRAP(007615d0, liga_menu_bar)
+{
+    if (want_open) {
+        Cpu saved = cpu;
+        if (want_open == S_OPEN_DETAILS) {
+            uint32_t a[1] = {(uint32_t)record_index};
+            rt_callback(FN_OPEN_DETAILS, 1, a);
+        } else {
+            uint32_t a[6] = {want_club, 0, 0, 0, 0xffffffffu, 0};
+            rt_callback(FN_OPEN_TACTICS, 6, a);
+        }
+        cpu = saved;
+        want_open = S_NONE;
+        opened = 1;
+        rt_ret_cdecl((uint32_t)-4);
+        return;
+    }
+    o_007615d0();
+}
+
+/* The steps after the match: {kind, x, y, file}. kind: o open details, t open tactics (x = 0 home, 1 away),
+ * c click, s screenshot, w wait. */
+typedef struct { char kind; int x, y; const char *file; } Step;
+static const Step steps[] = {
+    {'o', 0, 0, NULL},
+    {'c', 185, 97, NULL}, {'s', 0, 0, "01_panorama_jogo.png"},
+    {'c', 358, 97, NULL}, {'s', 0, 0, "02_estatisticas_jogo.png"},
+    {'c', 531, 97, NULL}, {'s', 0, 0, "03_zonas_acao.png"},
+    {'c', 704, 97, NULL}, {'s', 0, 0, "04_relatorio_jogo.png"},
+    {'c', 214, 527, NULL}, {'s', 0, 0, "05_dados_mandante.png"},
+    {'c', 445, 527, NULL}, {'s', 0, 0, "06_classificacoes_jogadores.png"},
+    {'c', 675, 527, NULL}, {'s', 0, 0, "07_dados_visitante.png"},
+    {'t', 0, 0, NULL}, {'s', 0, 0, "08_tatica_mandante.png"}, {'c', 358, 572, NULL},
+    {'t', 1, 0, NULL}, {'s', 0, 0, "09_tatica_visitante.png"}, {'c', 358, 572, NULL},
+    {0, 0, 0, NULL}};
+
+static void report_screens(uint64_t now)
+{
+    if (now < step_at) return;
+    const Step *s = &steps[step];
+    if (!s->kind) {
+        char p[1100];
+        out_path(p, sizeof p, "done.txt");
+        FILE *f = fopen(p, "w");
+        if (f) { fputs("ok\n", f); fclose(f); }
+        phase = P_DONE;
+        set_msg("relatorio pronto");
+        write_status("");
+        return;
+    }
+    if (s->kind == 'o' || s->kind == 't') {
+        if (!want_open && !opened) {
+            if (s->kind == 'o' && record_index < 0) {
+                set_msg("o jogo nao tem registro de partida: sem prints");
+                step = (int)(sizeof steps / sizeof steps[0]) - 1;
+                return;
+            }
+            want_open = s->kind == 'o' ? S_OPEN_DETAILS : S_OPEN_TACTICS;
+            want_club = s->x ? club_away : club_home;
+            nudge_at = now + 3000;
+            return;
+        }
+        if (want_open) {
+            /* The current screen's input did not reach the menu bar: a left bar click goes there. */
+            if (now >= nudge_at) { click(45, 165); nudge_at = now + 4000; }
+            return;
+        }
+        opened = 0;
+        step++;
+        step_at = now + 2500;
+        return;
+    }
+    if (s->kind == 'c') click(s->x, s->y);
+    if (s->kind == 's') save_png(s->file);
+    step++;
+    step_at = now + (s->kind == 'c' ? 1800 : 600);
+}
+
+/* ---------- each input poll of the host ---------- */
+
+static void liga_poll(void)
+{
+    if (phase == P_OFF || phase == P_DONE) return;
+    if (!rd32(g_mem, DATA_LOADED) || !rd32(g_mem, HUMANS)) return;
+    uint64_t now = SDL_GetTicks64();
+    static uint64_t last;
+    if (phase == P_REPORT) {
+        wr32(g_mem, COUNTDOWN0, 0xffffffffu);              /* the host does not continue by itself */
+        report_screens(now);
+        return;
+    }
+    if (now - last < 1000) return;
+    last = now;
+    if (!club_home) club_home = club_by_name(job_home);
+    if (!club_away) club_away = club_by_name(job_away);
+    uint32_t staff = host_staff();
+    if (!staff) return;
+    if (phase == P_WAIT_PLAYERS) {
+        if (!club_home || !club_away) {
+            set_msg(!club_home ? "clube mandante nao encontrado no save" : "clube visitante nao encontrado no save");
+            write_status("");
+            return;
+        }
+        int h = club_here(club_home), a = club_here(club_away);
+        char present[64];
+        snprintf(present, sizeof present, "%s%s%s", h ? "home" : "", h && a ? "," : "", a ? "away" : "");
+        static char last_present[64] = "-";
+        if (strcmp(present, last_present)) {
+            snprintf(last_present, sizeof last_present, "%s", present);
+            set_msg(h && a ? "os dois tecnicos chegaram" : "esperando os tecnicos");
+            write_status(present);
+        }
+        if (!h || !a) return;
+        phase = P_START;
+    }
+    if (phase == P_START) {
+        if (!add_friendly()) { write_status(""); phase = P_DONE; return; }
+        apply_bans();
+        holiday(staff, 1);
+        start_day = today_day();
+
+        phase = P_RUN;
+        set_msg("amistoso marcado, jogo liberado");
+        write_status("home,away");
+        if (rd32(g_mem, 0xb77c90u) && rd32(g_mem, 0xb77c80u) == 1) click(705, 572);   /* Finish on Manager Status */
+        return;
+    }
+    if (phase == P_RUN) {
+        /* Finish on Manager Status starts the game and can take the host off holiday: keep it on holiday, so that
+         * it never holds the days and its club's matches go to its assistant. Not on Manager Status itself. */
+        uint32_t top = rd32(g_mem, 0xb74450u + 0x7d4u + 0x0eu);
+        uint32_t build = top ? rd32(g_mem, top) : 0;
+        uint32_t a[1] = {staff};
+        if (build != 0x81ff10u && !call_this(FN_IS_HOLIDAY, rd32(g_mem, HUMANS), 1, a)) {
+            holiday(staff, 1);
+            fprintf(stderr, "recomp: liga: host on holiday again\n");
+        }
+        /* A host on holiday continues by itself only through the menu bar's idle path, which some screens do not
+         * call (the news screen calls it only for Continue, 0x7896a7..0x7896be; the squad screen on a stop day):
+         * after 10 s on such a screen, the host's channel is marked ready (record 0 +0x1e). */
+        static uint64_t idle_since;
+        if (build && build != 0x81ff10u && !g_mem[0xb74c42u]) {
+            if (!idle_since) idle_since = now;
+            else if (now - idle_since > 10000) {
+                g_mem[0xb74c42u] = 1;
+                idle_since = 0;
+                fprintf(stderr, "recomp: liga: host screen %#x: ready\n", build);
+            }
+        } else idle_since = 0;
+        static int away_done;                               /* tests: after the first day, the joiners' assistants play */
+        if (!away_done && getenv("CM0102_LIGA_TEST_AWAY") && today_day() != start_day) {
+            away_done = 1;
+            for (uint32_t ch = 1; ch < 16; ch++)
+                for (int r = 0; r < (int16_t)rd16(g_mem, CHANNEL_COUNTS + ch * 2) && r < 16; r++) {
+                    uint32_t st = rd32(g_mem, CHANNEL_RECORDS + ch * 0x300u + (uint32_t)r * 0x30u + 2);
+                    if (st && g_mem[st + STAFF_STATE] == 1) holiday(st, 1);
+                }
+        }
+        static int ticks;
+        if (++ticks % 10 == 0) {
+            char present[64];
+            int h = club_here(club_home), a = club_here(club_away);
+            snprintf(present, sizeof present, "%s%s%s", h ? "home" : "", h && a ? "," : "", a ? "away" : "");
+            write_status(present);
+        }
+    }
+}
+
+/* The report phase starts in the result hook; the host comes back from holiday at the next poll so that its own
+ * channel holds the days (a host on holiday continues by itself). */
+static void report_start(void)
+{
+    static int done;
+    if (phase != P_REPORT || done || getenv("CM0102_LIGA_TEST_NOREPORT")) return;
+    uint32_t staff = host_staff();
+    if (!staff) return;
+    done = 1;
+    holiday(staff, 0);
+    step = 0;
+    step_at = SDL_GetTicks64() + 4000;
+}
+
+extern void (*win_liga_poll)(void);
+static void poll_all(void)
+{
+    static int loaded;
+    if (!loaded) { loaded = 1; load_job(); }
+    report_start();
+    liga_poll();
+}
+
+__attribute__((constructor)) static void liga_register(void) { win_liga_poll = poll_all; }
+
+/* ---------- only the two clubs of the match for a joiner (docs/research/2026-11-09-liga-select-team.md) ---------- */
+
+#define NETWORK_SESSION 0xb77c90u
+#define HOST_FLAG 0xb77c80u
+#define CURRENT_CHANNEL 0xb77c7au
+#define FN_TITLE 0x839570u          /* cdecl (): the game's title text */
+#define FN_CONFIRM 0x591840u        /* confirm_push, 7 arguments */
+
+/* The rule applies on a remote channel of the hosted game, once the clubs are known. */
+static int restrict_on(void)
+{
+    if (phase == P_OFF || !club_home || !club_away) return 0;
+    if (!rd32(g_mem, NETWORK_SESSION) || rd32(g_mem, HOST_FLAG) != 1) return 0;
+    uint32_t ch = (uint32_t)(int16_t)rd16(g_mem, CURRENT_CHANNEL);
+    if (ch >= 16) return 0;
+    return (int16_t)rd16(g_mem, CHANNEL_RECORDS + ch * 0x300u) != 0;
+}
+
+/* The channel already holds a manager of one of the two clubs (one player, one club). */
+static int channel_has_club(void)
+{
+    uint32_t ch = (uint32_t)(int16_t)rd16(g_mem, CURRENT_CHANNEL);
+    int count = (int16_t)rd16(g_mem, CHANNEL_COUNTS + ch * 2);
+    for (int r = 0; r < count && r < 16; r++) {
+        uint32_t staff = rd32(g_mem, CHANNEL_RECORDS + ch * 0x300u + (uint32_t)r * 0x30u + 2);
+        if (!staff || g_mem[staff + STAFF_STATE] != 1) continue;
+        uint32_t c = rd32(g_mem, staff + STAFF_CLUB);
+        if (c == club_home || c == club_away) return 1;
+    }
+    return 0;
+}
+
+static int club_allowed(uint32_t club)
+{
+    return (club == club_home || club == club_away) && !channel_has_club();
+}
+
+static uint32_t guest_text(int k, const char *s)
+{
+    static uint32_t buf[3];
+    if (!buf[k]) buf[k] = win_static_alloc(256);
+    snprintf((char *)g_mem + buf[k], 256, "%s", s);
+    return buf[k];
+}
+
+static void refuse(void)
+{
+    char text[256];
+    snprintf(text, sizeof text, "Nesta partida da liga voc\xea s\xf3 pode escolher %s ou %s, e s\xf3 um deles.",
+             gstr(club_home + CLUB_LONG), gstr(club_away + CLUB_LONG));
+    Cpu saved = cpu;
+    uint32_t title = rt_callback(FN_TITLE, 0, NULL);
+    uint32_t args[7] = {title, guest_text(0, "Clube Indispon\xedvel"), guest_text(1, text), 0,
+                        rd16(g_mem, 0xae3184u), rd16(g_mem, 0xae31a8u), 0};
+    rt_callback(FN_CONFIRM, 7, args);
+    cpu = saved;
+}
+
+void o_00822a60(void);
+
+/* open_take_control_confirm, cdecl (club): the only way to take a club in a network game. */
+RT_WRAP(00822a60, liga_take_control)
+{
+    uint32_t club = rt_arg(0);
+    if (!restrict_on() || club_allowed(club)) { o_00822a60(); return; }
+    refuse();
+    rt_ret_cdecl(0);
+}
+
+static int in_select_team;
+void o_00822260(void);
+void o_00544820(void);
+
+/* The Select Team build, cdecl (): while it runs, only the two clubs can be managed (the list shows only them). */
+RT_WRAP(00822260, liga_select_team_build)
+{
+    in_select_team = restrict_on();
+    o_00822260();
+    in_select_team = 0;
+}
+
+/* club_can_be_managed, cdecl (club), returns AL; 19 other callers keep the original answer. */
+RT_WRAP(00544820, liga_club_can_be_managed)
+{
+    uint32_t club = rt_arg(0);
+    if (in_select_team && club != club_home && club != club_away) { rt_ret_cdecl(0); return; }
+    o_00544820();
+}
+
+void o_00820950(void);
+
+/* Manager Status input, cdecl (s16 widget): a joiner may resume only a manager of the two clubs. */
+RT_WRAP(00820950, liga_manager_status_input)
+{
+    int16_t w = (int16_t)rt_arg(0);
+    if (w >= 0 && restrict_on()) {
+        uint32_t ch = (uint32_t)(int16_t)rd16(g_mem, CURRENT_CHANNEL);
+        uint32_t display = rd32(g_mem, 0xb74c4cu + 0x300u * ch);
+        int id = display ? (int16_t)rd16(g_mem, display + 0xba966u + 0x18cu * (uint32_t)w) : 0;
+        if (id == 0x18) {
+            uint32_t staff = rd32(g_mem, display + 0xba9a6u + 0x18cu * (uint32_t)w);
+            if (staff && !club_allowed(rd32(g_mem, staff + STAFF_CLUB))) { refuse(); rt_ret_cdecl((uint32_t)-4); return; }
+        }
+    }
+    o_00820950();
+}

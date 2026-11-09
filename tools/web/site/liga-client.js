@@ -28,6 +28,7 @@
 </style>
 <div class="l1"><span class="t" id="lg-title">Liga: carregando o jogo…</span><span class="muted" id="lg-when"></span>
   <span class="muted" id="lg-pres"></span><a id="lg-site" target="_blank" rel="noopener">abrir no site</a></div>
+<div class="muted" id="lg-join"></div>
 <div class="sus" id="lg-sus"></div>
 <div class="row">
   <select id="lg-label" aria-label="Aba do print"></select>
@@ -69,6 +70,9 @@
     const d = cfg.sched_ts ? new Date(cfg.sched_ts * 1000) : null;
     $('lg-when').textContent = (d ? 'marcado ' + d.toLocaleString('pt-BR', { weekday: 'short', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) : '') +
       (cfg.game_date ? ' · data no jogo ' + cfg.game_date : '') + (cfg.you === 'home' || cfg.you === 'away' ? ' · você é ' + cfg[cfg.you].name : '');
+    if (cfg.mediator_web)
+      $('lg-join').innerHTML = 'Para jogar: Jogo em Rede \u2192 Juntar-se a Jogo em Rede \u2192 endere\u00e7o <b>' + cfg.mediator_web +
+        '</b> \u2192 Adicionar Treinador \u2192 escolha o seu time (s\u00f3 os dois times do jogo aparecem) \u2192 Assumir Controlo \u2192 Terminar.';
     const sus = [cfg.home, cfg.away].filter(t => t.suspended.length).map(t => t.name + ': ' + t.suspended.map(p => p.player).join(', '));
     $('lg-sus').textContent = sus.length ? 'Suspensos: ' + sus.join(' · ') : '';
     $('lg-label').innerHTML = cfg.shots.map(s => `<option>${s.replace(/</g, '&lt;')}</option>`).join('');
