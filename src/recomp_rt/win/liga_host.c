@@ -257,15 +257,30 @@ static void load_job(void)
 
 /* ---------- who is here ---------- */
 
+/* The club of a site name: the same short or long name (accents and case aside); else the one club whose name
+ * contains the site's name or is contained in it ("Balburdia" for "Balburdia FC"). Several such clubs: none. */
 static uint32_t club_by_name(const char *site)
 {
-    uint32_t base = rd32(g_mem, CLUBS);
-    int n = (int)rd32(g_mem, CLUB_COUNT);
+    uint32_t base = rd32(g_mem, CLUBS), found = 0;
+    int n = (int)rd32(g_mem, CLUB_COUNT), hits = 0;
+    char want[160];
+    fold(site, 1, want, sizeof want);
+    if (!want[0]) return 0;
     for (int i = 0; base && i < n && i < 200000; i++) {
         uint32_t c = base + (uint32_t)i * CLUB_SIZE;
         if (same_name(gstr(c + CLUB_SHORT), site) || same_name(gstr(c + CLUB_LONG), site)) return c;
     }
-    return 0;
+    for (int i = 0; base && i < n && i < 200000; i++) {
+        uint32_t c = base + (uint32_t)i * CLUB_SIZE;
+        char a[160], b[160];
+        fold(gstr(c + CLUB_SHORT), 0, a, sizeof a);
+        fold(gstr(c + CLUB_LONG), 0, b, sizeof b);
+        int hit = (a[0] && (strstr(a, want) || (strlen(a) >= 4 && strstr(want, a)))) ||
+                  (b[0] && (strstr(b, want) || (strlen(b) >= 4 && strstr(want, b))));
+        if (hit && c != found) { found = c; hits++; }
+    }
+    if (hits == 1) fprintf(stderr, "recomp: liga: '%s' is the club %s\n", site, gstr(found + CLUB_SHORT));
+    return hits == 1 ? found : 0;
 }
 
 static uint32_t host_staff(void)

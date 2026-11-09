@@ -127,6 +127,7 @@ async function pump() {
   if (!job) return;
   const out = job.out;
   const status = fs.existsSync(path.join(out, 'status.txt')) ? readKv(path.join(out, 'status.txt')) : null;
+  if (status && status.msg && status.msg !== job.lastMsg) { job.lastMsg = status.msg; log('jogo', job.match, '[jogo]', status.msg); }
   // Presence of each club, as the game sees it (desktop players over Radmin and browsers through the relay).
   if (status && Date.now() - job.lastPresence > 30000) {
     job.lastPresence = Date.now();
