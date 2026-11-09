@@ -132,7 +132,7 @@ function comp_settings(array $comp): array
 {
     $s = json_decode($comp['settings'] ?? '', true) ?: [];
     return $s + [
-        'legs' => 1, 'pairs' => [], 'ko_qualify' => 0, 'ko_legs' => 1, 'final_legs' => 1,
+        'legs' => 1, 'pairs' => [], 'swiss_rounds' => 8, 'swiss_other' => 0, 'ko_qualify' => 0, 'ko_legs' => 1, 'final_legs' => 1,
         'interval_days' => 7, 'start' => date('Y-m-d'), 'game_start' => '', 'game_step' => 7,
         'open_before_min' => cfg('open_before_min'), 'wo_after_min' => cfg('wo_after_min'), 'wo_goals' => cfg('wo_goals'),
         'yellow_limit' => cfg('yellow_limit'), 'red_games' => cfg('red_games'), 'count_preliminary' => 1,
