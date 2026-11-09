@@ -1,0 +1,170 @@
+<?php
+/* Banco, configuração e utilidades comuns do site da liga. */
+
+declare(strict_types=1);
+
+function cfg(?string $k = null)
+{
+    static $c = null;
+    if ($c === null) {
+        $f = __DIR__ . '/../config.php';
+        if (!is_file($f)) $f = __DIR__ . '/../config.sample.php';
+        $c = require $f;
+        date_default_timezone_set($c['timezone'] ?? 'America/Sao_Paulo');
+    }
+    return $k === null ? $c : ($c[$k] ?? null);
+}
+
+function db(): PDO
+{
+    static $pdo = null;
+    if ($pdo) return $pdo;
+    $dsn = cfg('dsn');
+    $opt = [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION, PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC];
+    if (str_starts_with($dsn, 'mysql:')) {
+        try {
+            $pdo = new PDO($dsn, cfg('db_user'), cfg('db_pass'), $opt);
+        } catch (PDOException $e) {
+            /* O banco ainda não existe: cria e tenta de novo. */
+            if (!preg_match('/dbname=([^;]+)/', $dsn, $m)) throw $e;
+            $base = preg_replace('/dbname=[^;]+;?/', '', $dsn);
+            $tmp = new PDO($base, cfg('db_user'), cfg('db_pass'), $opt);
+            $tmp->exec('CREATE DATABASE IF NOT EXISTS `' . $m[1] . '` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci');
+            $pdo = new PDO($dsn, cfg('db_user'), cfg('db_pass'), $opt);
+        }
+    } else {
+        $pdo = new PDO($dsn, null, null, $opt);
+        $pdo->exec('PRAGMA foreign_keys = OFF');
+        $pdo->exec('PRAGMA journal_mode = WAL');
+    }
+    install_schema($pdo);
+    return $pdo;
+}
+
+function is_mysql(): bool
+{
+    return str_starts_with(cfg('dsn'), 'mysql:');
+}
+
+function install_schema(PDO $pdo): void
+{
+    $my = str_starts_with(cfg('dsn'), 'mysql:');
+    $id = $my ? 'id INT AUTO_INCREMENT PRIMARY KEY' : 'id INTEGER PRIMARY KEY AUTOINCREMENT';
+    $tail = $my ? ' ENGINE=InnoDB DEFAULT CHARSET=utf8mb4' : '';
+    $t = [
+        'users' => "$id, login VARCHAR(60) NOT NULL UNIQUE, pass VARCHAR(255) NOT NULL, name VARCHAR(100) NOT NULL,
+                    role VARCHAR(10) NOT NULL DEFAULT 'owner', team_id INT NULL, token VARCHAR(64) NULL, phone VARCHAR(30) NULL,
+                    created VARCHAR(19) NULL",
+        'teams' => "$id, name VARCHAR(100) NOT NULL, short VARCHAR(12) NULL, logo VARCHAR(600) NULL,
+                    game_name VARCHAR(100) NULL, color VARCHAR(7) NULL",
+        'comps' => "$id, name VARCHAR(150) NOT NULL, slug VARCHAR(60) NOT NULL UNIQUE, format VARCHAR(20) NOT NULL,
+                    settings TEXT NULL, status VARCHAR(10) NOT NULL DEFAULT 'active', logo VARCHAR(600) NULL, created VARCHAR(19) NULL",
+        'comp_teams' => "comp_id INT NOT NULL, team_id INT NOT NULL, grp VARCHAR(4) NULL, seed INT NULL,
+                    PRIMARY KEY (comp_id, team_id)",
+        'rounds' => "$id, comp_id INT NOT NULL, num INT NOT NULL, title VARCHAR(60) NOT NULL, stage VARCHAR(10) NOT NULL DEFAULT 'group',
+                    starts VARCHAR(19) NULL, ends VARCHAR(19) NULL, game_date VARCHAR(10) NULL",
+        'matches' => "$id, comp_id INT NOT NULL, round_id INT NOT NULL, num VARCHAR(20) NULL, home_id INT NOT NULL, away_id INT NOT NULL,
+                    leg INT NOT NULL DEFAULT 1, tie VARCHAR(20) NULL, status VARCHAR(12) NOT NULL DEFAULT 'pending',
+                    sched_at VARCHAR(19) NULL, prop_team INT NULL, ok_home INT NOT NULL DEFAULT 0, ok_away INT NOT NULL DEFAULT 0,
+                    hg INT NULL, ag INT NULL, hp INT NULL, ap INT NULL, wo_team INT NULL,
+                    finished_at VARCHAR(19) NULL, approved_by INT NULL, approved_at VARCHAR(19) NULL,
+                    reschedules INT NOT NULL DEFAULT 0, notes TEXT NULL, report TEXT NULL",
+        'presence' => "match_id INT NOT NULL, team_id INT NOT NULL, user_id INT NULL, first_seen VARCHAR(19) NULL, seen VARCHAR(19) NULL,
+                    src VARCHAR(10) NULL, PRIMARY KEY (match_id, team_id)",
+        'events' => "$id, match_id INT NOT NULL, team_id INT NOT NULL, player VARCHAR(100) NOT NULL, type VARCHAR(10) NOT NULL,
+                    minute INT NULL, info VARCHAR(200) NULL",
+        'shots' => "$id, match_id INT NOT NULL, label VARCHAR(80) NULL, file VARCHAR(200) NOT NULL, created VARCHAR(19) NULL",
+        'vars' => "$id, match_id INT NOT NULL, team_id INT NOT NULL, target_team INT NULL, file VARCHAR(200) NULL, note TEXT NULL,
+                    status VARCHAR(10) NOT NULL DEFAULT 'open', decision TEXT NULL, created VARCHAR(19) NULL",
+        'polls' => "$id, comp_id INT NULL, title VARCHAR(200) NOT NULL, options TEXT NOT NULL, closes VARCHAR(19) NULL, created VARCHAR(19) NULL",
+        'votes' => "poll_id INT NOT NULL, user_id INT NOT NULL, choice INT NOT NULL, PRIMARY KEY (poll_id, user_id)",
+        'log' => "$id, user_id INT NULL, match_id INT NULL, msg TEXT NOT NULL, created VARCHAR(19) NULL",
+    ];
+    foreach ($t as $name => $cols)
+        $pdo->exec("CREATE TABLE IF NOT EXISTS $name ($cols)$tail");
+}
+
+function q(string $sql, array $p = []): PDOStatement
+{
+    $st = db()->prepare($sql);
+    $st->execute($p);
+    return $st;
+}
+function all(string $sql, array $p = []): array { return q($sql, $p)->fetchAll(); }
+function one(string $sql, array $p = []): ?array { $r = q($sql, $p)->fetch(); return $r === false ? null : $r; }
+function val(string $sql, array $p = []) { $r = q($sql, $p)->fetchColumn(); return $r === false ? null : $r; }
+function ins(string $table, array $row): int
+{
+    $k = array_keys($row);
+    q("INSERT INTO $table (" . implode(',', $k) . ') VALUES (' . implode(',', array_fill(0, count($k), '?')) . ')', array_values($row));
+    return (int)db()->lastInsertId();
+}
+function upd(string $table, array $row, string $where, array $wp = []): void
+{
+    $set = implode(',', array_map(fn($c) => "$c = ?", array_keys($row)));
+    q("UPDATE $table SET $set WHERE $where", array_merge(array_values($row), $wp));
+}
+
+function now(): string { return date('Y-m-d H:i:s'); }
+function ts(?string $s): int { return $s ? strtotime($s) : 0; }
+function h($s): string { return htmlspecialchars((string)$s, ENT_QUOTES, 'UTF-8'); }
+
+function fmt_dt(?string $s, bool $weekday = true): string
+{
+    if (!$s) return '';
+    $t = strtotime($s);
+    $d = ['dom', 'seg', 'ter', 'qua', 'qui', 'sex', 'sáb'][(int)date('w', $t)];
+    return ($weekday ? "$d " : '') . date('d/m H:i', $t);
+}
+function fmt_d(?string $s): string { return $s ? date('d/m/Y', strtotime($s)) : ''; }
+
+function comp_settings(array $comp): array
+{
+    $s = json_decode($comp['settings'] ?? '', true) ?: [];
+    return $s + [
+        'legs' => 1, 'pairs' => [], 'ko_qualify' => 0, 'ko_legs' => 1, 'final_legs' => 1,
+        'interval_days' => 7, 'start' => date('Y-m-d'), 'game_start' => '', 'game_step' => 7,
+        'open_before_min' => cfg('open_before_min'), 'wo_after_min' => cfg('wo_after_min'), 'wo_goals' => cfg('wo_goals'),
+        'yellow_limit' => cfg('yellow_limit'), 'red_games' => cfg('red_games'), 'count_preliminary' => 1,
+    ];
+}
+
+function logmsg(?int $match, string $msg): void
+{
+    $u = function_exists('me') ? me() : null;
+    ins('log', ['user_id' => $u['id'] ?? null, 'match_id' => $match, 'msg' => $msg, 'created' => now()]);
+}
+
+function base_url(): string
+{
+    $d = rtrim(str_replace('\\', '/', dirname($_SERVER['SCRIPT_NAME'] ?? '/')), '/');
+    foreach (['/admin', '/api'] as $sub)
+        if (str_ends_with($d, $sub)) $d = substr($d, 0, -strlen($sub));
+    return $d . '/';
+}
+
+function redirect(string $to): never
+{
+    header('Location: ' . (preg_match('#^(https?:)?/#', $to) ? $to : base_url() . $to));
+    exit;
+}
+
+function json_out($data, int $code = 200): never
+{
+    http_response_code($code);
+    header('Content-Type: application/json; charset=utf-8');
+    echo json_encode($data, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+    exit;
+}
+
+function team_logo(?array $t, int $size = 40): string
+{
+    if (!$t) return '';
+    $src = $t['logo'] ?? '';
+    if ($src && !preg_match('#^(https?:)?/#', $src)) $src = base_url() . $src;
+    if ($src)
+        return '<img class="logo" loading="lazy" src="' . h($src) . '" alt="" width="' . $size . '" height="' . $size . '">';
+    $ini = mb_strtoupper(mb_substr($t['name'], 0, 1));
+    return '<span class="logo logo-ini" style="width:' . $size . 'px;height:' . $size . 'px">' . h($ini) . '</span>';
+}
+cfg();

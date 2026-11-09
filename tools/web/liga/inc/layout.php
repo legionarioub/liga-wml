@@ -1,0 +1,85 @@
+<?php
+/* Cabeçalho e rodapé das páginas (visual no estilo do Copa Fácil). */
+
+declare(strict_types=1);
+
+require_once __DIR__ . '/league.php';
+
+function page_head(string $title, ?array $comp = null, string $tab = ''): void
+{
+    $u = me();
+    $b = base_url();
+    $comps = all('SELECT name, slug FROM comps ORDER BY id DESC');
+    $cname = $comp['name'] ?? cfg('site_name');
+    $tabs = ['index.php' => ['Início', 'home'], 'classificacao.php' => ['Classificação', 'table'], 'jogos.php' => ['Jogos', 'ball'],
+             'rankings.php' => ['Rankings e votações', 'trophy']];
+    ?><!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title><?= h($title) ?> · <?= h($cname) ?></title>
+<link rel="stylesheet" href="<?= $b ?>assets/style.css?v=1">
+<script defer src="<?= $b ?>assets/app.js?v=1"></script>
+</head>
+<body>
+<header class="top">
+  <a class="brand" href="<?= $b ?>index.php">
+    <?php if (!empty($comp['logo'])): ?><img src="<?= h($comp['logo']) ?>" alt=""><?php else: ?><span class="brand-dot">⚽</span><?php endif ?>
+    <span><?= h($cname) ?></span>
+  </a>
+  <?php if (count($comps) > 1): ?>
+  <form class="comp-switch" method="get" action="<?= $b ?>index.php">
+    <select name="c" onchange="this.form.submit()">
+      <?php foreach ($comps as $c): ?><option value="<?= h($c['slug']) ?>" <?= ($comp['slug'] ?? '') === $c['slug'] ? 'selected' : '' ?>><?= h($c['name']) ?></option><?php endforeach ?>
+    </select>
+  </form>
+  <?php endif ?>
+  <nav class="user">
+    <?php if ($u): ?>
+      <?php if (is_mod()): ?><a href="<?= $b ?>admin/">Painel</a><?php endif ?>
+      <a href="<?= $b ?>meus-jogos.php">Meus jogos</a>
+      <a href="<?= $b ?>conta.php" title="Minha conta"><?= h($u['name']) ?></a>
+      <a href="<?= $b ?>logout.php">Sair</a>
+    <?php else: ?>
+      <a href="<?= $b ?>login.php">Entrar</a>
+    <?php endif ?>
+  </nav>
+</header>
+<nav class="tabs">
+  <?php foreach ($tabs as $f => [$label, $ic]): ?>
+    <a href="<?= $b . $f ?>" class="<?= $tab === $f ? 'on' : '' ?>"><i class="ic ic-<?= $ic ?>"></i><span><?= h($label) ?></span></a>
+  <?php endforeach ?>
+</nav>
+<main>
+<?php foreach (flash() as [$k, $msg]): ?><div class="flash <?= h($k) ?>"><?= h($msg) ?></div><?php endforeach;
+}
+
+function page_foot(): void
+{
+    ?>
+</main>
+<footer class="foot">Liga CM 01/02 · <a href="<?= h(cfg('plain_client_url')) ?>">Jogar sem liga (cliente normal)</a></footer>
+</body>
+</html>
+<?php
+}
+
+function match_card(array $m, bool $round = false): string
+{
+    $t = teams_by_id();
+    $h = $t[$m['home_id']] ?? ['name' => '?'];
+    $a = $t[$m['away_id']] ?? ['name' => '?'];
+    $when = $m['sched_at'] ? fmt_dt($m['sched_at']) : (in_array($m['status'], PLAYED, true) ? 'Encerrado' : 'Data a combinar');
+    $b = base_url();
+    ob_start(); ?>
+<a class="match" href="<?= $b ?>jogo.php?id=<?= (int)$m['id'] ?>">
+  <div class="match-top"><?= $round ? h($m['round_title'] ?? '') . ' · ' : '' ?>JOGO <?= h($m['num']) ?></div>
+  <div class="match-row">
+    <div class="side"><?= team_logo($h, 44) ?><span><?= h($h['name']) ?></span></div>
+    <div class="mid"><?= status_badge($m) ?><?= score_html($m) ?><small><?= h($when) ?></small></div>
+    <div class="side"><?= team_logo($a, 44) ?><span><?= h($a['name']) ?></span></div>
+  </div>
+</a>
+<?php return ob_get_clean();
+}

@@ -1,0 +1,41 @@
+<?php /* Painel de moderação de um jogo. Usa $m, $home, $away, $vars. */ ?>
+<?php if (in_array($m['status'], ['preliminary', 'wo'], true) && !$m['approved_at']): ?>
+  <form method="post" class="btns" style="margin-bottom:12px"><?= csrf_field() ?>
+    <button class="btn green" name="act" value="approve">✔ Aprovar resultado</button>
+  </form>
+<?php endif ?>
+<form method="post" class="stack"><?= csrf_field() ?>
+  <div class="row">
+    <label>Situação<select name="status"><?php foreach (STATUS as $k => $v): ?><option value="<?= $k ?>" <?= $m['status'] === $k ? 'selected' : '' ?>><?= h($v) ?></option><?php endforeach ?></select></label>
+    <label>Horário<input type="datetime-local" name="sched_at" value="<?= $m['sched_at'] ? date('Y-m-d\TH:i', ts($m['sched_at'])) : '' ?>"></label>
+  </div>
+  <div class="row">
+    <label>Gols <?= h($home['name']) ?><input type="number" name="hg" min="0" value="<?= h($m['hg']) ?>"></label>
+    <label>Gols <?= h($away['name']) ?><input type="number" name="ag" min="0" value="<?= h($m['ag']) ?>"></label>
+    <label>Pên. casa<input type="number" name="hp" min="0" value="<?= h($m['hp']) ?>"></label>
+    <label>Pên. fora<input type="number" name="ap" min="0" value="<?= h($m['ap']) ?>"></label>
+  </div>
+  <label>WO a favor de (se a situação for WO)<select name="wo_team"><option value="">—</option>
+    <?php foreach ([$home, $away] as $t): ?><option value="<?= (int)$t['id'] ?>" <?= $m['wo_team'] == $t['id'] ? 'selected' : '' ?>><?= h($t['name']) ?></option><?php endforeach ?></select></label>
+  <label>Observação pública<textarea name="notes" rows="2"><?= h($m['notes']) ?></textarea></label>
+  <button class="btn" name="act" value="mod_save">Salvar</button>
+</form>
+<h3 style="margin-top:16px">Adicionar evento</h3>
+<form method="post" class="stack"><?= csrf_field() ?>
+  <div class="row">
+    <label>Time<select name="team"><?php foreach ([$home, $away] as $t): ?><option value="<?= (int)$t['id'] ?>"><?= h($t['name']) ?></option><?php endforeach ?></select></label>
+    <label>Tipo<select name="type"><?php foreach (EVENT_TYPES as $k => $v): ?><option value="<?= $k ?>"><?= h($v) ?></option><?php endforeach ?></select></label>
+  </div>
+  <div class="row">
+    <label>Jogador<input name="player" required></label>
+    <label>Minuto (suspensão: nº de jogos)<input type="number" name="minute" min="0"></label>
+  </div>
+  <label>Detalhe (lesão: tempo fora; suspensão: motivo)<input name="info"></label>
+  <button class="btn ghost" name="act" value="add_event">Adicionar</button>
+</form>
+<h3 style="margin-top:16px">Prints</h3>
+<form method="post" enctype="multipart/form-data" class="row"><?= csrf_field() ?>
+  <input type="file" name="shots[]" accept="image/png,image/jpeg,image/webp" multiple>
+  <button class="btn ghost" name="act" value="add_shots" style="flex:0 0 auto">Enviar prints</button>
+</form>
+<?php if ($vars): ?><p style="margin-top:12px"><a href="admin/var.php">Abrir pedidos de VAR</a></p><?php endif ?>

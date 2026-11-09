@@ -1,0 +1,206 @@
+<?php
+require __DIR__ . '/inc/layout.php';
+require __DIR__ . '/inc/match_actions.php';
+
+$m = one('SELECT * FROM matches WHERE id = ?', [(int)($_GET['id'] ?? 0)]);
+if (!$m) redirect('jogos.php');
+$comp = one('SELECT * FROM comps WHERE id = ?', [$m['comp_id']]);
+$round = one('SELECT * FROM rounds WHERE id = ?', [$m['round_id']]);
+
+if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+    check_csrf();
+    try { $msg = match_action($m, $comp, $_POST['act'] ?? '', $_POST, $_FILES); flash($msg); }
+    catch (RuntimeException $e) { flash($e->getMessage(), 'err'); }
+    redirect('jogo.php?id=' . $m['id']);
+}
+
+$s = comp_settings($comp);
+$st = match_state($m, $comp);
+$tb = teams_by_id();
+$home = $tb[$m['home_id']];
+$away = $tb[$m['away_id']];
+$side = user_side($m);
+$mine = $side === 'home' ? (int)$m['home_id'] : ($side === 'away' ? (int)$m['away_id'] : 0);
+$other = $mine ? ($mine == $m['home_id'] ? (int)$m['away_id'] : (int)$m['home_id']) : 0;
+$events = all('SELECT * FROM events WHERE match_id = ? ORDER BY COALESCE(minute, 999), id', [$m['id']]);
+$shots = all('SELECT * FROM shots WHERE match_id = ? ORDER BY id', [$m['id']]);
+$vars = all('SELECT * FROM vars WHERE match_id = ? ORDER BY id', [$m['id']]);
+$log = all('SELECT l.*, u.name FROM log l LEFT JOIN users u ON u.id = l.user_id WHERE l.match_id = ? ORDER BY l.id DESC LIMIT 30', [$m['id']]);
+$sus = suspensions($comp);
+$now = time();
+$at = ts($m['sched_at']);
+$played = in_array($m['status'], PLAYED, true);
+
+page_head($home['name'] . ' x ' . $away['name'], $comp, 'jogos.php');
+?>
+<p><a href="jogos.php?r=<?= (int)$round['id'] ?>">‹ <?= h($round['title']) ?></a></p>
+<div class="card big-match">
+  <div class="match-top"><?= h($round['title']) ?> · JOGO <?= h($m['num']) ?><?= $m['leg'] > 1 ? ' · volta' : '' ?><?= $round['game_date'] ? ' · data no jogo ' . h($round['game_date']) : '' ?></div>
+  <div class="match-row">
+    <a class="side" href="time.php?id=<?= (int)$home['id'] ?>"><?= team_logo($home, 84) ?><span><?= h($home['name']) ?></span></a>
+    <div class="mid"><?= status_badge($m) ?><?= score_html($m) ?><small><?= $m['sched_at'] ? h(fmt_dt($m['sched_at'])) : 'Data a combinar' ?></small></div>
+    <a class="side" href="time.php?id=<?= (int)$away['id'] ?>"><?= team_logo($away, 84) ?><span><?= h($away['name']) ?></span></a>
+  </div>
+  <?php if ($m['status'] === 'preliminary'): ?><p class="note warn" style="margin-top:12px">Resultado preliminar: aguardando a moderação conferir gols, cartões, lesões e suspensões.</p><?php endif ?>
+  <?php if ($m['status'] === 'wo'): ?><p class="note warn" style="margin-top:12px">WO a favor de <b><?= h($tb[$m['wo_team']]['name'] ?? '') ?></b>.</p><?php endif ?>
+  <?php if ($m['notes']): ?><p class="note" style="margin-top:12px"><?= nl2br(h($m['notes'])) ?></p><?php endif ?>
+</div>
+
+<div class="grid2">
+<div>
+<?php /* ---------- marcação de data e hora ---------- */ if (in_array($m['status'], ['pending', 'proposed', 'scheduled'], true)): ?>
+  <div class="card">
+    <h2>Data e hora</h2>
+    <?php if ($mine): foreach (all('SELECT name, phone FROM users WHERE team_id = ? AND phone IS NOT NULL', [$other]) as $o):
+        $wa = preg_replace('/\D/', '', $o['phone']); ?>
+      <p>Técnico do adversário: <b><?= h($o['name']) ?></b> · <a href="https://wa.me/<?= h($wa) ?>" target="_blank" rel="noopener">WhatsApp <?= h($o['phone']) ?></a></p>
+    <?php endforeach; endif ?>
+    <?php if ($m['status'] === 'pending'): ?>
+      <p>Combinem o dia e a hora no WhatsApp. Um dos técnicos informa aqui e o outro confirma.</p>
+    <?php elseif ($m['status'] === 'proposed'): ?>
+      <p class="note">Proposto por <b><?= h($tb[$m['prop_team']]['name'] ?? '') ?></b>: <b><?= h(fmt_dt($m['sched_at'])) ?></b>.
+        <?= $m['ok_home'] ? '✅' : '⏳' ?> <?= h($home['name']) ?> · <?= $m['ok_away'] ? '✅' : '⏳' ?> <?= h($away['name']) ?></p>
+    <?php else: ?>
+      <p class="note ok">Marcado para <b><?= h(fmt_dt($m['sched_at'])) ?></b> (os dois confirmaram).</p>
+    <?php endif ?>
+    <?php if ($mine && $m['status'] === 'proposed' && $m['prop_team'] != $mine): ?>
+      <form method="post" class="btns"><?= csrf_field() ?>
+        <button class="btn green" name="act" value="confirm">OK, confirmo <?= h(fmt_dt($m['sched_at'])) ?></button>
+        <button class="btn ghost" name="act" value="reject">Não posso nesse horário</button>
+      </form>
+    <?php endif ?>
+    <?php if ($mine && ($m['status'] !== 'scheduled' || $now < $st['opens_at'])): ?>
+      <form method="post" class="row" style="margin-top:10px"><?= csrf_field() ?>
+        <label>Dia e hora combinados<input type="datetime-local" name="when" required value="<?= $m['sched_at'] ? date('Y-m-d\TH:i', $at) : '' ?>"
+          min="<?= date('Y-m-d\TH:i') ?>"></label>
+        <button class="btn" name="act" value="propose" style="flex:0 0 auto"><?= $m['status'] === 'pending' ? 'Informar horário' : 'Propor outro horário' ?></button>
+      </form>
+      <p class="muted">Prazo da rodada: <?= h(fmt_d($round['starts'])) ?> a <?= h(fmt_d($round['ends'])) ?>.</p>
+    <?php elseif (!$mine && !me()): ?>
+      <p class="muted"><a href="login.php">Entre</a> para marcar se você é técnico de um dos times.</p>
+    <?php endif ?>
+  </div>
+<?php endif ?>
+
+<?php /* ---------- sala do jogo ---------- */ if ($m['status'] === 'scheduled'): ?>
+  <div class="card" <?= $mine && $st['open'] ? 'data-presence="' . (int)$m['id'] . '" data-url="api/presence.php"' : '' ?>>
+    <h2>Sala do jogo</h2>
+    <?php if (!$st['open']): ?>
+      <p>O jogo abre <?= (int)$s['open_before_min'] ?> minutos antes do horário: em <span class="countdown" data-until="<?= $st['opens_at'] ?>" data-done="agora" data-reload="1"></span>.</p>
+    <?php else: ?>
+      <?php if ($mine): ?>
+        <p><a class="btn big green" href="<?= h(cfg('client_url')) ?>?m=<?= (int)$m['id'] ?>&t=<?= h(user_token((int)me()['id'])) ?>" target="_blank" rel="noopener">▶ Entrar no jogo</a></p>
+        <p class="muted">O jogo já abre na partida <?= h($home['name']) ?> x <?= h($away['name']) ?><?= $round['game_date'] ? ', no dia ' . h($round['game_date']) : '' ?>, esperando os dois técnicos.</p>
+      <?php endif ?>
+      <h3>Presentes</h3>
+      <ul class="list" id="presence-list">
+        <?php foreach ($st['present'] as $tid => $p): ?><li>✅ <?= h($tb[$tid]['name']) ?></li><?php endforeach ?>
+        <?php if (!$st['present']): ?><li class="muted">Ninguém na sala ainda.</li><?php endif ?>
+      </ul>
+      <?php if ($now < $st['wo_at']): ?>
+        <p class="muted">Se o adversário não aparecer, o WO fica disponível <?= (int)$s['wo_after_min'] ?> min depois do horário: em
+          <span class="countdown" data-until="<?= $st['wo_at'] ?>" data-done="agora" data-reload="1"></span>.</p>
+      <?php elseif ($mine): ?>
+        <?php if ($st['can_wo'] && isset($st['present'][$mine])): ?>
+          <div class="note warn"><b><?= h($tb[$other]['name']) ?></b> não entrou e já passaram <?= (int)$s['wo_after_min'] ?> minutos do horário.
+            Você pode pedir o WO (vitória por <?= (int)$s['wo_goals'] ?> x 0) ou remarcar com o adversário.</div>
+          <form method="post" class="btns" style="margin-top:10px"><?= csrf_field() ?>
+            <button class="btn red" name="act" value="wo" data-confirm="Confirmar WO a favor do seu time?">Pedir WO</button>
+            <button class="btn ghost" name="act" value="reschedule">Remarcar</button>
+          </form>
+        <?php else: ?>
+          <form method="post" class="btns"><?= csrf_field() ?>
+            <button class="btn ghost" name="act" value="reschedule" data-confirm="Voltar o jogo para 'a marcar'?">Remarcar</button>
+          </form>
+        <?php endif ?>
+      <?php endif ?>
+    <?php endif ?>
+  </div>
+<?php endif ?>
+
+<?php /* ---------- súmula ---------- */ if ($played || $events): ?>
+  <div class="card">
+    <h2>Súmula</h2>
+    <?php if (!$events): ?><p class="muted">Sem eventos registrados.</p><?php else: ?>
+    <table class="tbl events">
+      <tr><th>Min</th><th class="t">Time</th><th class="t">Jogador</th><th class="t">Evento</th><?php if (is_mod()): ?><th></th><?php endif ?></tr>
+      <?php foreach ($events as $e): ?>
+      <tr><td><?= $e['type'] === 'suspend' ? '' : ($e['minute'] !== null ? (int)$e['minute'] . "'" : '') ?></td>
+          <td class="t"><?= team_logo($tb[$e['team_id']] ?? null, 20) ?> <?= h($tb[$e['team_id']]['name'] ?? '') ?></td>
+          <td class="t"><?= h($e['player']) ?></td>
+          <td class="t"><?= h(EVENT_TYPES[$e['type']] ?? $e['type']) ?><?= $e['type'] === 'suspend' ? ' (' . (int)$e['minute'] . ' jogo/s)' : '' ?><?= $e['info'] ? ' <small>' . h($e['info']) . '</small>' : '' ?></td>
+          <?php if (is_mod()): ?><td><form method="post"><?= csrf_field() ?><input type="hidden" name="eid" value="<?= (int)$e['id'] ?>"><button class="btn ghost small" name="act" value="del_event">✕</button></form></td><?php endif ?>
+      </tr>
+      <?php endforeach ?>
+    </table>
+    <?php endif ?>
+  </div>
+<?php endif ?>
+
+<?php if ($shots): ?>
+  <div class="card"><h2>Prints da partida</h2>
+    <div class="shots"><?php foreach ($shots as $sh): ?>
+      <figure><a href="<?= h($sh['file']) ?>" target="_blank"><img loading="lazy" src="<?= h($sh['file']) ?>" alt=""></a>
+        <figcaption><?= h($sh['label']) ?><?php if (is_mod()): ?>
+          <form method="post" style="display:inline"><?= csrf_field() ?><input type="hidden" name="sid" value="<?= (int)$sh['id'] ?>"><button class="btn ghost small" name="act" value="del_shot" style="color:#fff">✕</button></form><?php endif ?></figcaption></figure>
+    <?php endforeach ?></div>
+  </div>
+<?php endif ?>
+</div>
+
+<div>
+<?php /* ---------- suspensos e pendurados de cada lado ---------- */ if (!$played): ?>
+  <div class="card"><h2>Desfalques</h2>
+    <?php foreach ([$home, $away] as $t): $x = $sus[$t['id']] ?? []; ?>
+      <h3><?= h($t['name']) ?></h3>
+      <ul class="list">
+        <?php foreach ($x['suspended'] ?? [] as $p): ?><li><span class="grow">🟥 <?= h($p['player']) ?> <small><?= h($p['why']) ?></small></span><span class="badge red">suspenso</span></li><?php endforeach ?>
+        <?php foreach ($x['yellows'] ?? [] as $p): if ($p['yellow'] + 1 < $s['yellow_limit']) continue; ?><li><span class="grow">🟨 <?= h($p['player']) ?></span><span class="badge amber">pendurado</span></li><?php endforeach ?>
+        <?php if (empty($x['suspended'])): ?><li class="muted">Nenhum suspenso.</li><?php endif ?>
+      </ul>
+    <?php endforeach ?>
+    <p class="muted">No jogo da liga, os suspensos já entram suspensos no próprio motor.</p>
+  </div>
+<?php endif ?>
+
+<?php /* ---------- VAR ---------- */ if ($vars || ($mine && ($m['status'] === 'scheduled' || $played))): ?>
+  <div class="card"><h2>VAR</h2>
+    <?php foreach ($vars as $v): ?>
+      <div class="note <?= $v['status'] === 'open' ? 'warn' : '' ?>" style="margin-bottom:8px">
+        <b><?= h($tb[$v['team_id']]['name'] ?? '') ?></b> pediu VAR <?= h(fmt_dt($v['created'])) ?><?= $v['note'] ? ': ' . h($v['note']) : '' ?>
+        <?php if ($v['file'] && is_mod()): ?><br><a href="admin/var.php?id=<?= (int)$v['id'] ?>&dl=1">Baixar tática salva (<?= h($tb[$v['target_team']]['name'] ?? '') ?>)</a><?php endif ?>
+        <?php if ($v['decision']): ?><br>Decisão: <?= h($v['decision']) ?><?php endif ?>
+      </div>
+    <?php endforeach ?>
+    <?php if ($mine && ($m['status'] === 'scheduled' || $played)): ?>
+      <form method="post" enctype="multipart/form-data" class="stack"><?= csrf_field() ?>
+        <label>O que aconteceu?<textarea name="note" rows="2" placeholder="Ex.: tática do adversário com '*' (editada)"></textarea></label>
+        <label>Arquivo da tática (opcional; o cliente da liga envia sozinho)<input type="file" name="tactic"></label>
+        <button class="btn amber" name="act" value="var">Pedir VAR</button>
+      </form>
+    <?php endif ?>
+  </div>
+<?php endif ?>
+
+<?php /* ---------- envio manual do resultado (quando o cliente não enviou) ---------- */
+if ($mine && in_array($m['status'], ['scheduled'], true) && $at && $now >= $at): ?>
+  <div class="card"><h2>Enviar resultado</h2>
+    <p class="muted">O cliente da liga envia sozinho o placar e os prints. Use isto só se ele falhar.</p>
+    <?php include __DIR__ . '/inc/result_form.php'; ?>
+  </div>
+<?php endif ?>
+
+<?php if (is_mod()): ?>
+  <div class="card"><h2>Moderação</h2>
+    <?php include __DIR__ . '/inc/mod_form.php'; ?>
+  </div>
+<?php endif ?>
+
+<?php if ($log && (is_mod() || $mine)): ?>
+  <div class="card"><h2>Histórico</h2>
+    <ul class="list"><?php foreach ($log as $l): ?><li><small><?= h(fmt_dt($l['created'])) ?></small><span class="grow"><?= h($l['msg']) ?> <small><?= h($l['name'] ?? 'sistema') ?></small></span></li><?php endforeach ?></ul>
+  </div>
+<?php endif ?>
+</div>
+</div>
+<?php page_foot();

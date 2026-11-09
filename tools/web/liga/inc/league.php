@@ -1,0 +1,380 @@
+<?php
+/* Regras da liga: tabelas, classificação, suspensões e o estado de cada jogo. */
+
+declare(strict_types=1);
+
+require_once __DIR__ . '/auth.php';
+
+const FORMATS = [
+    'league' => 'Pontos corridos',
+    'groups' => 'Grupos (todos contra todos no grupo)',
+    'cross_groups' => 'Grupos cruzados (grupo A joga contra o grupo B)',
+    'swiss' => 'Fase de liga estilo Champions (N jogos sorteados, tabela por grupo)',
+    'cup' => 'Copa (mata-mata)',
+];
+const STATUS = [
+    'pending' => 'A marcar', 'proposed' => 'Horário proposto', 'scheduled' => 'Marcado',
+    'preliminary' => 'Resultado preliminar', 'approved' => 'Aprovado', 'wo' => 'WO', 'cancelled' => 'Cancelado',
+];
+const PLAYED = ['preliminary', 'approved', 'wo'];
+
+function teams_by_id(): array
+{
+    static $t = null;
+    if ($t === null) { $t = []; foreach (all('SELECT * FROM teams') as $r) $t[(int)$r['id']] = $r; }
+    return $t;
+}
+function team(int $id): ?array { return teams_by_id()[$id] ?? null; }
+
+function current_comp(): ?array
+{
+    $slug = $_GET['c'] ?? ($_SESSION['comp'] ?? null);
+    $c = $slug ? one('SELECT * FROM comps WHERE slug = ?', [$slug]) : null;
+    if (!$c) $c = one("SELECT * FROM comps WHERE status = 'active' ORDER BY id DESC LIMIT 1") ?? one('SELECT * FROM comps ORDER BY id DESC LIMIT 1');
+    if ($c) $_SESSION['comp'] = $c['slug'];
+    return $c;
+}
+
+/* ---------- geração de tabelas ---------- */
+
+/* Todos contra todos (método do círculo). Devolve rodadas de pares [mandante, visitante]. */
+function round_robin(array $ids, int $legs = 1): array
+{
+    if (count($ids) % 2) $ids[] = 0;
+    $n = count($ids);
+    $rounds = [];
+    for ($r = 0; $r < $n - 1; $r++) {
+        $pairs = [];
+        for ($i = 0; $i < $n / 2; $i++) {
+            $a = $ids[$i];
+            $b = $ids[$n - 1 - $i];
+            if (!$a || !$b) continue;
+            $pairs[] = ($i === 0 && $r % 2) || ($i > 0 && $i % 2) ? [$b, $a] : [$a, $b];
+        }
+        $rounds[] = $pairs;
+        $fixed = array_shift($ids);
+        array_unshift($ids, array_pop($ids));
+        array_unshift($ids, $fixed);
+    }
+    if ($legs > 1) foreach (array_slice($rounds, 0) as $p) $rounds[] = array_map(fn($x) => [$x[1], $x[0]], $p);
+    return $rounds;
+}
+
+/* Grupo A contra grupo B: cada time enfrenta uma vez cada time do outro grupo. */
+function cross_rounds(array $a, array $b, int $legs = 1): array
+{
+    $n = max(count($a), count($b));
+    $a = array_pad($a, $n, 0);
+    $b = array_pad($b, $n, 0);
+    $rounds = [];
+    for ($r = 0; $r < $n; $r++) {
+        $pairs = [];
+        for ($i = 0; $i < $n; $i++) {
+            $x = $a[$i];
+            $y = $b[($i + $r) % $n];
+            if (!$x || !$y) continue;
+            $pairs[] = ($i + $r) % 2 ? [$y, $x] : [$x, $y];
+        }
+        $rounds[] = $pairs;
+    }
+    if ($legs > 1) foreach (array_slice($rounds, 0) as $p) $rounds[] = array_map(fn($x) => [$x[1], $x[0]], $p);
+    return $rounds;
+}
+
+/* Fase de liga estilo Champions: n rodadas, cada time enfrenta adversários diferentes (de outro grupo, se pedido).
+ * Sorteio com recomeço até achar uma tabela completa. */
+function swiss_rounds(array $grp, int $n, bool $other): array
+{
+    $ids = array_keys($grp);
+    for ($try = 0; $try < 400; $try++) {
+        $met = [];
+        $rounds = [];
+        $ok = true;
+        $home = array_fill_keys($ids, 0);
+        for ($r = 0; $r < $n && $ok; $r++) {
+            $ok = false;
+            for ($t2 = 0; $t2 < 60 && !$ok; $t2++) {
+                $free = $ids;
+                shuffle($free);
+                $pairs = [];
+                while (count($free) > 1) {
+                    $a = array_shift($free);
+                    $pick = null;
+                    foreach ($free as $i => $b) if (empty($met[$a][$b]) && (!$other || $grp[$a] !== $grp[$b])) { $pick = $i; break; }
+                    if ($pick === null) break;
+                    $b = $free[$pick];
+                    unset($free[$pick]);
+                    $free = array_values($free);
+                    $pairs[] = $home[$a] <= $home[$b] ? [$a, $b] : [$b, $a];
+                }
+                if (count($free) <= 1 && count($pairs) === intdiv(count($ids), 2)) $ok = true;
+            }
+            if (!$ok) break;
+            foreach ($pairs as [$a, $b]) { $met[$a][$b] = $met[$b][$a] = 1; $home[$a]++; }
+            $rounds[] = $pairs;
+        }
+        if ($ok) return $rounds;
+    }
+    throw new RuntimeException('Não consegui sortear a tabela; diminua o número de rodadas.');
+}
+
+function round_dates(array $s, int $num): array
+{
+    $start = strtotime($s['start'] . ' 00:00:00') + ($num - 1) * $s['interval_days'] * 86400;
+    $end = $start + $s['interval_days'] * 86400 - 60;
+    $gd = null;
+    if (!empty($s['game_start'])) {
+        $g = DateTime::createFromFormat('d/m/Y', $s['game_start']);
+        if ($g) { $g->modify('+' . (($num - 1) * (int)$s['game_step']) . ' days'); $gd = $g->format('d/m/Y'); }
+    }
+    return ['starts' => date('Y-m-d H:i:s', $start), 'ends' => date('Y-m-d H:i:s', $end), 'game_date' => $gd];
+}
+
+function add_round(array $comp, int $num, string $title, string $stage): int
+{
+    $s = comp_settings($comp);
+    return ins('rounds', ['comp_id' => $comp['id'], 'num' => $num, 'title' => $title, 'stage' => $stage] + round_dates($s, $num));
+}
+
+/* Cria as rodadas da fase de grupos/pontos corridos (ou a 1ª fase da copa). */
+function generate_fixtures(array $comp): int
+{
+    $s = comp_settings($comp);
+    $ct = all('SELECT team_id, grp, seed FROM comp_teams WHERE comp_id = ? ORDER BY seed, team_id', [$comp['id']]);
+    $groups = [];
+    foreach ($ct as $r) $groups[$r['grp'] ?: 'A'][] = (int)$r['team_id'];
+    ksort($groups);
+    $legs = (int)$s['legs'];
+    $sets = [];  /* lista de listas de rodadas, juntadas pelo índice */
+    switch ($comp['format']) {
+        case 'league':
+            $sets[] = round_robin(array_merge(...array_values($groups)), $legs);
+            break;
+        case 'groups':
+            foreach ($groups as $ids) $sets[] = round_robin($ids, $legs);
+            break;
+        case 'cross_groups':
+            $pairs = $s['pairs'] ?: [];
+            if (!$pairs) { $k = array_keys($groups); for ($i = 0; $i + 1 < count($k); $i += 2) $pairs[] = [$k[$i], $k[$i + 1]]; }
+            foreach ($pairs as [$x, $y]) $sets[] = cross_rounds($groups[$x] ?? [], $groups[$y] ?? [], $legs);
+            break;
+        case 'swiss':
+            $grp = [];
+            foreach ($ct as $r) $grp[(int)$r['team_id']] = $r['grp'] ?: 'A';
+            $sets[] = swiss_rounds($grp, max(1, (int)$s['swiss_rounds']), !empty($s['swiss_other']));
+            break;
+        case 'cup':
+            return generate_ko_round($comp, array_column($ct, 'team_id'));
+    }
+    $n = max(array_map('count', $sets) ?: [0]);
+    $made = 0;
+    for ($r = 0; $r < $n; $r++) {
+        $rid = add_round($comp, $r + 1, ($r + 1) . 'ª Rodada', 'group');
+        $k = 1;
+        foreach ($sets as $set) foreach ($set[$r] ?? [] as [$h, $a]) {
+            ins('matches', ['comp_id' => $comp['id'], 'round_id' => $rid, 'num' => (string)$k++, 'home_id' => $h, 'away_id' => $a]);
+            $made++;
+        }
+    }
+    return $made;
+}
+
+function ko_title(int $teams): string
+{
+    return [2 => 'Final', 4 => 'Semifinal', 8 => 'Quartas de final', 16 => 'Oitavas de final', 32 => '16 avos de final'][$teams] ?? "Fase de $teams";
+}
+
+/* Cria uma rodada de mata-mata com os times na ordem de cabeça de chave (1º contra último). */
+function generate_ko_round(array $comp, array $seeded): int
+{
+    $s = comp_settings($comp);
+    $seeded = array_values(array_map('intval', $seeded));
+    $p = 1;
+    while ($p < count($seeded)) $p *= 2;
+    $slots = array_pad($seeded, $p, 0);
+    $num = (int)val('SELECT COALESCE(MAX(num), 0) FROM rounds WHERE comp_id = ?', [$comp['id']]) + 1;
+    $legs = $p == 2 ? (int)$s['final_legs'] : (int)$s['ko_legs'];
+    $title = ko_title($p);
+    $made = 0;
+    $rids = [];
+    for ($l = 1; $l <= $legs; $l++)
+        $rids[$l] = add_round($comp, $num + $l - 1, $title . ($legs > 1 ? " (jogo $l)" : ''), 'ko');
+    for ($i = 0; $i < $p / 2; $i++) {
+        $a = $slots[$i];
+        $b = $slots[$p - 1 - $i];
+        $tie = "$num-" . ($i + 1);
+        if (!$b) {  /* folga: passa direto */
+            ins('matches', ['comp_id' => $comp['id'], 'round_id' => $rids[1], 'num' => (string)($i + 1), 'home_id' => $a, 'away_id' => $a,
+                'tie' => $tie, 'status' => 'approved', 'hg' => 0, 'ag' => 0, 'notes' => 'Folga (avança direto)']);
+            continue;
+        }
+        for ($l = 1; $l <= $legs; $l++) {
+            [$h, $v] = $l % 2 ? [$b, $a] : [$a, $b];  /* o mais bem colocado decide em casa */
+            if ($legs == 1) [$h, $v] = [$a, $b];
+            ins('matches', ['comp_id' => $comp['id'], 'round_id' => $rids[$l], 'num' => (string)($i + 1), 'home_id' => $h, 'away_id' => $v,
+                'leg' => $l, 'tie' => $tie]);
+            $made++;
+        }
+    }
+    return $made;
+}
+
+/* Vencedor de um confronto de mata-mata (null se ainda não decidido). */
+function tie_winner(array $legs): ?int
+{
+    $goals = [];
+    $last = end($legs);
+    foreach ($legs as $m) {
+        if (!in_array($m['status'], PLAYED, true) && $m['status'] !== 'approved') return null;
+        if ($m['home_id'] == $m['away_id']) return (int)$m['home_id'];
+        $goals[$m['home_id']] = ($goals[$m['home_id']] ?? 0) + (int)$m['hg'];
+        $goals[$m['away_id']] = ($goals[$m['away_id']] ?? 0) + (int)$m['ag'];
+    }
+    [$x, $y] = array_keys($goals);
+    if ($goals[$x] != $goals[$y]) return $goals[$x] > $goals[$y] ? $x : $y;
+    if ($last['hp'] !== null && $last['ap'] !== null && $last['hp'] != $last['ap'])
+        return (int)($last['hp'] > $last['ap'] ? $last['home_id'] : $last['away_id']);
+    return null;
+}
+
+/* Próxima fase do mata-mata: dos grupos (classificados) ou da rodada anterior (vencedores). */
+function next_ko_stage(array $comp): string
+{
+    $s = comp_settings($comp);
+    $lastko = one("SELECT * FROM rounds WHERE comp_id = ? AND stage = 'ko' ORDER BY num DESC LIMIT 1", [$comp['id']]);
+    if (!$lastko) {
+        $q = (int)$s['ko_qualify'];
+        if ($comp['format'] === 'cup' || $q < 1) return 'Esta competição não tem mata-mata depois dos grupos.';
+        $tables = standings($comp);
+        $by = [];
+        for ($pos = 0; $pos < $q; $pos++) foreach ($tables as $g => $rows) if (isset($rows[$pos])) $by[] = $rows[$pos]['team_id'];
+        generate_ko_round($comp, $by);
+        return 'Mata-mata criado com ' . count($by) . ' classificados.';
+    }
+    $title = preg_replace('/ \(jogo \d\)$/', '', $lastko['title']);
+    $rids = array_column(all('SELECT id FROM rounds WHERE comp_id = ? AND stage = ? AND title LIKE ?', [$comp['id'], 'ko', $title . '%']), 'id');
+    $ms = all('SELECT * FROM matches WHERE round_id IN (' . implode(',', array_map('intval', $rids)) . ') ORDER BY leg, id');
+    $ties = [];
+    foreach ($ms as $m) $ties[$m['tie']][] = $m;
+    uksort($ties, fn($a, $b) => (int)explode('-', $a)[1] <=> (int)explode('-', $b)[1]);
+    if (count($ties) < 2) return 'A final já foi criada.';
+    $win = [];
+    foreach ($ties as $t => $legs) {
+        $w = tie_winner($legs);
+        if (!$w) return "O confronto $t ainda não tem vencedor (placar ou pênaltis).";
+        $win[] = $w;
+    }
+    /* Vencedor do confronto 1 enfrenta o do último (1×8 contra 4×5), o chaveamento continua. */
+    generate_ko_round($comp, $win);
+    return ko_title(count($win)) . ' criada.';
+}
+
+/* ---------- classificação ---------- */
+
+function standings(array $comp): array
+{
+    $s = comp_settings($comp);
+    $ok = $s['count_preliminary'] ? PLAYED : ['approved', 'wo'];
+    $rows = [];
+    foreach (all('SELECT team_id, grp FROM comp_teams WHERE comp_id = ?', [$comp['id']]) as $r)
+        $rows[(int)$r['team_id']] = ['team_id' => (int)$r['team_id'], 'grp' => $r['grp'] ?: '', 'p' => 0, 'j' => 0, 'v' => 0, 'e' => 0,
+            'd' => 0, 'gp' => 0, 'gc' => 0, 'form' => []];
+    $ms = all("SELECT m.* FROM matches m JOIN rounds r ON r.id = m.round_id WHERE m.comp_id = ? AND r.stage = 'group'
+               AND m.status IN ('" . implode("','", $ok) . "') AND m.hg IS NOT NULL ORDER BY r.num, m.id", [$comp['id']]);
+    foreach ($ms as $m) {
+        foreach ([[$m['home_id'], $m['hg'], $m['ag']], [$m['away_id'], $m['ag'], $m['hg']]] as [$t, $f, $a]) {
+            if (!isset($rows[$t])) continue;
+            $r = &$rows[$t];
+            $r['j']++; $r['gp'] += $f; $r['gc'] += $a;
+            if ($f > $a) { $r['v']++; $r['p'] += 3; $r['form'][] = 'V'; }
+            elseif ($f == $a) { $r['e']++; $r['p'] += 1; $r['form'][] = 'E'; }
+            else { $r['d']++; $r['form'][] = 'D'; }
+            unset($r);
+        }
+    }
+    $tb = teams_by_id();
+    $groups = [];
+    foreach ($rows as $r) $groups[$comp['format'] === 'league' ? '' : $r['grp']][] = $r;
+    ksort($groups);
+    foreach ($groups as &$g) usort($g, fn($a, $b) => [$b['p'], $b['v'], $b['gp'] - $b['gc'], $b['gp'], $tb[$a['team_id']]['name'] ?? '']
+        <=> [$a['p'], $a['v'], $a['gp'] - $a['gc'], $a['gp'], $tb[$b['team_id']]['name'] ?? '']);
+    return $groups;
+}
+
+/* ---------- suspensões ---------- */
+
+/* Para cada time da competição: jogadores suspensos para o próximo jogo e os cartões acumulados. */
+function suspensions(array $comp): array
+{
+    $s = comp_settings($comp);
+    $out = [];
+    $ms = all("SELECT m.* FROM matches m JOIN rounds r ON r.id = m.round_id WHERE m.comp_id = ? AND m.status IN ('preliminary','approved','wo')
+               AND m.home_id <> m.away_id ORDER BY r.num, m.finished_at, m.id", [$comp['id']]);
+    $ev = [];
+    foreach (all("SELECT e.* FROM events e JOIN matches m ON m.id = e.match_id WHERE m.comp_id = ? AND e.type IN ('yellow','red','suspend')", [$comp['id']]) as $e)
+        $ev[$e['match_id']][] = $e;
+    $state = [];  /* time => jogador => [amarelos, jogos a cumprir, motivo] */
+    foreach ($ms as $m) {
+        foreach ([$m['home_id'], $m['away_id']] as $t) {
+            foreach ($state[$t] ?? [] as $p => &$st) if ($st['games'] > 0) { $st['games']--; $st['served'][] = (int)$m['id']; }
+            unset($st);
+        }
+        foreach ($ev[$m['id']] ?? [] as $e) {
+            $st = &$state[$e['team_id']][$e['player']];
+            $st ??= ['yellow' => 0, 'games' => 0, 'why' => '', 'served' => []];
+            if ($e['type'] === 'yellow') {
+                if (++$st['yellow'] >= $s['yellow_limit']) { $st['yellow'] = 0; $st['games']++; $st['why'] = $s['yellow_limit'] . ' amarelos'; }
+            } elseif ($e['type'] === 'red') {
+                $st['games'] += (int)$s['red_games']; $st['why'] = 'Vermelho';
+            } else {
+                $st['games'] += max(1, (int)$e['minute']); $st['why'] = $e['info'] ?: 'Decisão da moderação';
+            }
+            unset($st);
+        }
+    }
+    foreach ($state as $t => $players) foreach ($players as $p => $st) {
+        if ($st['games'] > 0) $out[$t]['suspended'][] = ['player' => $p, 'games' => $st['games'], 'why' => $st['why']];
+        if ($st['yellow'] > 0) $out[$t]['yellows'][] = ['player' => $p, 'yellow' => $st['yellow']];
+    }
+    return $out;
+}
+
+/* ---------- estado do jogo (horário, janela, WO) ---------- */
+
+function match_state(array $m, array $comp): array
+{
+    $s = comp_settings($comp);
+    $now = time();
+    $at = ts($m['sched_at']);
+    $st = ['open' => false, 'can_wo' => false, 'present' => [], 'opens_at' => null, 'wo_at' => null];
+    if ($m['status'] !== 'scheduled' || !$at) return $st;
+    $st['opens_at'] = $at - $s['open_before_min'] * 60;
+    $st['wo_at'] = $at + $s['wo_after_min'] * 60;
+    $st['open'] = $now >= $st['opens_at'];
+    foreach (all('SELECT * FROM presence WHERE match_id = ?', [$m['id']]) as $p)
+        if (ts($p['seen']) >= $st['opens_at'] && $now - ts($p['seen']) < 120) $st['present'][(int)$p['team_id']] = $p;
+    $st['can_wo'] = $now >= $st['wo_at'] && count($st['present']) === 1;
+    return $st;
+}
+
+function user_side(array $m): ?string
+{
+    $t = my_team();
+    if (!$t) return null;
+    if ($t == $m['home_id']) return 'home';
+    if ($t == $m['away_id']) return 'away';
+    return null;
+}
+
+function status_badge(array $m): string
+{
+    $cls = ['pending' => 'gray', 'proposed' => 'amber', 'scheduled' => 'blue', 'preliminary' => 'amber', 'approved' => 'green', 'wo' => 'red', 'cancelled' => 'gray'][$m['status']] ?? 'gray';
+    return '<span class="badge ' . $cls . '">' . h(STATUS[$m['status']] ?? $m['status']) . '</span>';
+}
+
+function score_html(array $m): string
+{
+    if ($m['hg'] === null || !in_array($m['status'], PLAYED, true)) return '<span class="vs">x</span>';
+    $p = ($m['hp'] !== null && $m['ap'] !== null) ? '<small>(' . (int)$m['hp'] . '–' . (int)$m['ap'] . ' pên.)</small>' : '';
+    return '<span class="score">' . (int)$m['hg'] . ' : ' . (int)$m['ag'] . '</span>' . $p;
+}

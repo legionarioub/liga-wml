@@ -14,9 +14,17 @@ cp "$HERE/apache/.htaccess" "$DIST/cm0102/.htaccess"
 cp "$HERE/apache/game.htaccess" "$HERE/make_manifest.py" "$HERE/make_manifest.ps1" "$HERE/dist/make_manifest.bat" "$DIST/ferramentas/"
 cp "$HERE/relay/game-relay.js" "$HERE/dist/start-relay.bat" "$DIST/relay/"
 cp "$HERE/apache/httpd-cm0102.conf" "$DIST/apache/"
+# Cliente da liga: a mesma página com a barra da liga (site/liga-client.js).
+cp "$HERE/site/liga-client.js" "$DIST/cm0102/"
+sed -e 's#<title>[^<]*</title>#<title>CM 01/02 · Liga</title>#' -e 's#</body>#<script src="liga-client.js"></script>\n</body>#' \
+    "$DIST/cm0102/index.html" > "$DIST/cm0102/liga.html"
+# Site da liga (PHP), sem config.php nem banco local.
+mkdir -p "$DIST/liga"
+( cd "$HERE/liga" && tar cf - --exclude=config.php --exclude='*.sqlite*' --exclude='uploads/shots' --exclude='uploads/var' --exclude='uploads/logos' . ) | ( cd "$DIST/liga" && tar xf - )
 cp "$HERE/dist/LEIAME.md" "$DIST/LEIAME.md"
 # Windows line ends for the text files a Windows user opens or runs.
-for f in "$DIST/LEIAME.md" "$DIST/apache/httpd-cm0102.conf" "$DIST/cm0102/.htaccess" "$DIST/ferramentas/game.htaccess" \
+cp "$HERE/dist/LEIAME-LIGA.md" "$DIST/LEIAME-LIGA.md"
+for f in "$DIST/LEIAME.md" "$DIST/LEIAME-LIGA.md" "$DIST/liga/config.sample.php" "$DIST/apache/httpd-cm0102.conf" "$DIST/cm0102/.htaccess" "$DIST/ferramentas/game.htaccess" \
          "$DIST/ferramentas/make_manifest.ps1"; do
     sed -i 's/\r$//; s/$/\r/' "$f"
 done
