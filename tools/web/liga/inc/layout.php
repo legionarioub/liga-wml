@@ -12,14 +12,14 @@ function page_head(string $title, ?array $comp = null, string $tab = ''): void
     $comps = all("SELECT c.name, c.slug, s.name season FROM comps c LEFT JOIN seasons s ON s.id = c.season_id WHERE c.format <> 'amistoso' ORDER BY c.season_id DESC, c.id DESC");
     $cname = $comp['name'] ?? cfg('site_name');
     $tabs = ['index.php' => ['Início', 'home'], 'classificacao.php' => ['Classificação', 'table'], 'jogos.php' => ['Jogos', 'ball'],
-             'rankings.php' => ['Rankings e votações', 'trophy'], 'ranking-wml.php' => ['Ranking WML', 'medal'], 'amistosos.php' => ['Amistosos', 'ball']];
+             'rankings.php' => ['Rankings da temporada', 'trophy'], 'equipe-da-rodada.php' => ['Equipe da rodada', 'shirt'], 'ranking-wml.php' => ['Ranking WML', 'medal'], 'amistosos.php' => ['Amistosos', 'ball']];
     ?><!doctype html>
 <html lang="pt-BR">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title><?= h($title) ?> · <?= h($cname) ?></title>
-<link rel="stylesheet" href="<?= $b ?>assets/style.css?v=13">
+<link rel="stylesheet" href="<?= $b ?>assets/style.css?v=14">
 <script defer src="<?= $b ?>assets/app.js?v=2"></script>
 </head>
 <body>

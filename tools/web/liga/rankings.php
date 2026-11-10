@@ -4,38 +4,26 @@ require __DIR__ . '/inc/layout.php';
 $comp = current_comp();
 if (!$comp) redirect('index.php');
 
-if ($_SERVER['REQUEST_METHOD'] === 'POST') {
-    check_csrf();
-    $u = require_login();
-    $p = one('SELECT * FROM polls WHERE id = ?', [(int)($_POST['poll'] ?? 0)]);
-    $opts = $p ? json_decode($p['options'], true) : [];
-    $c = (int)($_POST['choice'] ?? -1);
-    if (!$p || !isset($opts[$c])) flash('Opção inválida.', 'err');
-    elseif ($p['closes'] && ts($p['closes']) < time()) flash('Votação encerrada.', 'err');
-    else {
-        q('DELETE FROM votes WHERE poll_id = ? AND user_id = ?', [$p['id'], $u['id']]);
-        ins('votes', ['poll_id' => $p['id'], 'user_id' => $u['id'], 'choice' => $c]);
-        flash('Voto registrado.');
-    }
-    redirect('rankings.php#v' . (int)($p['id'] ?? 0));
-}
-
-page_head('Rankings e votações', $comp, 'rankings.php');
+page_head('Rankings da temporada', $comp, 'rankings.php');
 $tb = teams_by_id();
 $cid = $comp['id'];
+/* Artilharia, assistências, cartões e lesões: todas as competições da temporada (menos amistosos). Suspensos,
+ * pendurados, ataque e defesa: a competição escolhida (as suspensões são de cada competição). */
+$season = comp_season($comp);
+$sids = $season ? season_comp_ids((int)$season['id']) : [$cid];
+$in = implode(',', array_map('intval', $sids ?: [$cid]));
 $rank = fn(string $types) => all("SELECT e.player, e.team_id, COUNT(*) n FROM events e JOIN matches m ON m.id = e.match_id
-    WHERE m.comp_id = ? AND e.type IN ($types) AND m.status IN ('preliminary','approved') GROUP BY e.player, e.team_id ORDER BY n DESC, e.player LIMIT 20", [$cid]);
+    WHERE m.comp_id IN ($in) AND e.type IN ($types) AND m.status IN ('preliminary','approved') GROUP BY e.player, e.team_id ORDER BY n DESC, e.player LIMIT 20");
 $scorers = $rank("'goal','pen'");
 $assists = [];
-foreach (player_stats([$cid]) as $tid => $ps) foreach ($ps as $pl => $x) if ($x['a']) $assists[] = ['player' => $pl, 'team_id' => $tid, 'n' => $x['a']];
+foreach (player_stats($sids ?: [$cid]) as $tid => $ps) foreach ($ps as $pl => $x) if ($x['a']) $assists[] = ['player' => $pl, 'team_id' => $tid, 'n' => $x['a']];
 usort($assists, fn($a, $b) => [$b['n'], $a['player']] <=> [$a['n'], $b['player']]);
 $assists = array_slice($assists, 0, 20);
 $yellows = $rank("'yellow'");
 $reds = $rank("'red'");
-$injured = all("SELECT e.*, m.finished_at FROM events e JOIN matches m ON m.id = e.match_id WHERE m.comp_id = ? AND e.type = 'injury'
-                AND m.status IN ('preliminary','approved') ORDER BY m.finished_at DESC LIMIT 15", [$cid]);
+$injured = all("SELECT e.*, m.finished_at FROM events e JOIN matches m ON m.id = e.match_id WHERE m.comp_id IN ($in) AND e.type = 'injury'
+                AND m.status IN ('preliminary','approved') ORDER BY m.finished_at DESC LIMIT 15");
 $sus = suspensions($comp);
-$polls = all('SELECT * FROM polls WHERE comp_id = ? OR comp_id IS NULL ORDER BY id DESC', [$cid]);
 $attack = $defense = [];
 foreach (standings($comp) as $rows) foreach ($rows as $r) { $attack[] = $r; $defense[] = $r; }
 usort($attack, fn($a, $b) => $b['gp'] <=> $a['gp']);
@@ -53,7 +41,8 @@ function rank_list(array $rows, array $tb, string $unit, string $empty): void
     echo '</ul>';
 }
 ?>
-<h1>Rankings e votações</h1>
+<h1>Rankings da temporada<?= $season ? ' <small class="muted">' . h($season['name']) . '</small>' : '' ?></h1>
+<p class="muted">Artilharia, assistências, cartões e lesões somam todas as competições da temporada. Suspensos, pendurados, ataque e defesa são de <?= h($comp['name']) ?>.</p>
 <div class="grid-auto">
   <div class="card"><h2>Suspensos</h2>
     <ul class="list">
@@ -90,28 +79,4 @@ function rank_list(array $rows, array $tb, string $unit, string $empty): void
   </div>
 </div>
 
-<h1 style="margin-top:10px">Votações</h1>
-<?php if (!$polls): ?><p class="muted">Nenhuma votação aberta. A moderação cria em Painel → Votações.</p><?php endif ?>
-<div class="grid-auto">
-<?php foreach ($polls as $p):
-    $opts = json_decode($p['options'], true) ?: [];
-    $counts = array_fill(0, count($opts), 0);
-    foreach (all('SELECT choice, COUNT(*) n FROM votes WHERE poll_id = ? GROUP BY choice', [$p['id']]) as $v) $counts[$v['choice']] = (int)$v['n'];
-    $total = max(1, array_sum($counts));
-    $mine = me() ? val('SELECT choice FROM votes WHERE poll_id = ? AND user_id = ?', [$p['id'], me()['id']]) : null;
-    $open = !$p['closes'] || ts($p['closes']) >= time(); ?>
-  <div class="card" id="v<?= (int)$p['id'] ?>"><h2><?= h($p['title']) ?></h2>
-    <p class="muted"><?= $open ? ($p['closes'] ? 'Encerra ' . h(fmt_dt($p['closes'])) : 'Aberta') : 'Encerrada' ?> · <?= array_sum($counts) ?> voto(s)</p>
-    <form method="post"><?= csrf_field() ?><input type="hidden" name="poll" value="<?= (int)$p['id'] ?>">
-      <?php foreach ($opts as $i => $o): ?>
-        <div class="poll-opt">
-          <?php if ($open && me()): ?><input type="radio" name="choice" value="<?= $i ?>" <?= $mine !== null && (int)$mine === $i ? 'checked' : '' ?> onchange="this.form.submit()"><?php endif ?>
-          <span style="flex:0 0 40%"><?= h($o) ?></span><span class="bar"><i style="width:<?= round(100 * $counts[$i] / $total) ?>%"></i></span><small><?= round(100 * $counts[$i] / $total) ?>%</small>
-        </div>
-      <?php endforeach ?>
-    </form>
-    <?php if ($open && !me()): ?><p class="muted"><a href="login.php">Entre</a> para votar.</p><?php endif ?>
-  </div>
-<?php endforeach ?>
-</div>
 <?php page_foot();

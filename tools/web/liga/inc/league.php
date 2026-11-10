@@ -15,6 +15,7 @@ const FORMATS = [
 ];
 require_once __DIR__ . '/copa.php';
 require_once __DIR__ . '/amistosos.php';
+require_once __DIR__ . '/equipe.php';
 const STATUS = [
     'challenge' => 'Desafio', 'pending' => 'A marcar', 'proposed' => 'Horário proposto', 'scheduled' => 'Marcado',
     'preliminary' => 'Resultado preliminar', 'approved' => 'Aprovado', 'wo' => 'WO', 'cancelled' => 'Cancelado',

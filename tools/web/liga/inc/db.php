@@ -104,6 +104,9 @@ function install_schema(PDO $pdo): void
         /* Ranking de clubes WML (Painel → Ranking WML): pontos e números de todas as edições, e os títulos. */
         'rank_clubs' => "$id, name VARCHAR(100) NOT NULL, coach VARCHAR(100) NULL, team_id INT NULL, pg INT NOT NULL DEFAULT 0,
                     j INT NOT NULL DEFAULT 0, v INT NOT NULL DEFAULT 0, e INT NOT NULL DEFAULT 0, d INT NOT NULL DEFAULT 0, gp INT NOT NULL DEFAULT 0, gc INT NOT NULL DEFAULT 0, c_j INT NOT NULL DEFAULT 0, c_v INT NOT NULL DEFAULT 0, c_e INT NOT NULL DEFAULT 0, c_d INT NOT NULL DEFAULT 0, c_gp INT NOT NULL DEFAULT 0, c_gc INT NOT NULL DEFAULT 0, f_j INT NOT NULL DEFAULT 0, f_v INT NOT NULL DEFAULT 0, f_e INT NOT NULL DEFAULT 0, f_d INT NOT NULL DEFAULT 0, f_gp INT NOT NULL DEFAULT 0, f_gc INT NOT NULL DEFAULT 0",
+        /* Equipe da rodada (Painel → Equipe da rodada; inc/equipe.php) */
+        'team_week' => "$id, comp_id INT NOT NULL, round_id INT NOT NULL, formation VARCHAR(12) NOT NULL DEFAULT '4-4-2', data TEXT NULL,
+                    published INT NOT NULL DEFAULT 0, updated VARCHAR(19) NULL",
         'rank_titles' => "$id, comp VARCHAR(60) NOT NULL, edition VARCHAR(10) NULL, started VARCHAR(10) NULL, champion VARCHAR(100) NOT NULL,
                     vice VARCHAR(100) NULL, link VARCHAR(300) NULL",
     ];
