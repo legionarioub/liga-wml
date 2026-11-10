@@ -26,7 +26,7 @@ function save_shot(int $match, string $tmp, string $label): string
     $ext = [IMAGETYPE_PNG => 'png', IMAGETYPE_JPEG => 'jpg', IMAGETYPE_WEBP => 'webp'][$info[2] ?? 0] ?? null;
     if (!$ext) throw new RuntimeException('O print precisa ser PNG, JPEG ou WebP.');
     if (filesize($tmp) > 8 * 1024 * 1024) throw new RuntimeException('Print maior que 8 MB.');
-    $name = sprintf('%s-%s.%s', date('His'), substr(preg_replace('/[^a-z0-9]+/', '-', strtolower(iconv('UTF-8', 'ASCII//TRANSLIT', $label) ?: 'print')), 0, 40), $ext);
+    $name = sprintf('%s-%s.%s', date('His'), substr(preg_replace('/[^a-z0-9]+/', '-', strtolower(ascii($label) ?: 'print')), 0, 40), $ext);
     $dst = upload_dir('shots', $match) . '/' . $name;
     if (!(is_uploaded_file($tmp) ? move_uploaded_file($tmp, $dst) : rename($tmp, $dst))) throw new RuntimeException('Falha ao salvar o print.');
     $pub = "uploads/shots/$match/$name";

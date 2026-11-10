@@ -5,6 +5,7 @@ require __DIR__ . '/inc/layout.php';
 require __DIR__ . '/inc/ranking.php';
 
 rank_seed();
+rank_recompute();   /* com a atualização automática ligada */
 $team_of = rank_team_finder();
 $clubs = [];
 foreach (rank_clubs() as $i => $r) {

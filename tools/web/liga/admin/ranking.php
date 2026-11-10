@@ -14,6 +14,17 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     /* As tabelas grandes chegam como JSON (form.json-form, no fim da página): não esbarram no max_input_vars do PHP. */
     if (isset($_POST['payload'])) foreach (json_decode($_POST['payload'], true) ?: [] as $k => $v) $_POST[$k] = $v;
     $int = fn($v) => (int)preg_replace('/[^0-9\-]/', '', (string)$v);
+    if ($act === 'auto_on') {
+        rank_auto_start();
+        flash('Ranking automático ligado: a partir de agora cada resultado aprovado e cada campeão entram sozinhos no ranking.');
+        redirect('admin/ranking.php');
+    }
+    if ($act === 'auto_off') {
+        rank_recompute();
+        kv_set('rank_auto', null);
+        flash('Atualização automática cancelada. Os números ficam como estão e voltam a ser editados à mão.');
+        redirect('admin/ranking.php');
+    }
     db()->beginTransaction();
     if ($act === 'clubs') {
         $n = 0;
@@ -27,6 +38,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             if ($id === 'new') ins('rank_clubs', $row); else upd('rank_clubs', $row, 'id = ?', [(int)$id]);
             $n++;
         }
+        rank_rebase();   /* com o automático ligado, o que foi editado vale como o número de agora */
         flash("Ranking salvo ($n clubes). A posição sai da pontuação (PG).");
     } elseif ($act === 'titles') {
         $n = 0;
@@ -58,6 +70,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     redirect('admin/ranking.php' . ($act === 'titles' ? '#titulos' : ($act === 'rules' ? '#pontos' : '')));
 }
 
+rank_recompute();
 page_head('Ranking WML', current_comp());
 admin_nav('ranking.php');
 $clubs = rank_clubs();
@@ -76,6 +89,19 @@ $num = fn($name, $v) => '<input class="n" type="number" name="' . $name . '" val
     <h2>Clubes do ranking</h2>
     <a class="btn ghost small" href="../ranking-wml.php">Ver a página ↗</a>
   </div>
+  <?php $auto = rank_auto(); ?>
+  <form method="post" class="rk-auto <?= $auto ? 'on' : '' ?>"><?= csrf_field() ?>
+    <?php if ($auto): ?>
+      <span>🟢 <b>Atualização automática ligada</b> desde <?= h(date('d/m/Y H:i', $auto)) ?>: cada resultado aprovado (jogos, vitórias, gols, pontos da
+        tabela de pontos, passar de fase) e cada campeão/vice entram sozinhos. Corrigir um resultado corrige o ranking.
+        Editar a tabela aqui continua valendo (vira o número de agora).</span>
+      <button class="btn ghost small" name="act" value="auto_off" data-confirm="Cancelar a atualização automática? Os números ficam como estão.">Cancelar atualização automática</button>
+    <?php else: ?>
+      <span>Ajuste toda a pontuação aqui e, quando estiver certa, ligue a atualização automática: dali em diante os resultados aprovados e os
+        campeões das competições entram sozinhos no ranking (e o título na lista de títulos).</span>
+      <button class="btn green small" name="act" value="auto_on" data-confirm="Ligar a atualização automática a partir de agora? A tabela de agora vira a base.">▶ Atualizar ranking automaticamente a partir de agora</button>
+    <?php endif ?>
+  </form>
   <p class="muted">A posição é pela pontuação (PG). Saldo e aproveitamento são calculados (vitória 3, empate 1). "Time no site" liga o clube
     ao escudo e à página do time (se ficar vazio, o site procura pelo nome). Linha vazia no fim: novo clube.</p>
   <form method="post" class="json-form"><?= csrf_field() ?>

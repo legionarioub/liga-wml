@@ -67,7 +67,7 @@ $cands = $round ? tw_candidates($round) : [];
 /* os elencos da temporada (Painel → Temporadas → atualizar elencos): o nome sai da lista do time escolhido */
 $roster = [];
 foreach (all('SELECT team_id, player, position FROM team_players WHERE season_id = ? ORDER BY ord, player', [(int)val('SELECT season_id FROM comps WHERE id = ?', [$comp['id']])]) as $r)
-    $roster[(int)$r['team_id']][] = [$r['player'], tw_pos($r['position'])];
+    $roster[(int)$r['team_id']][] = [utf8($r['player']), tw_pos($r['position'])];
 /* as fotos que já existem (o rosto volta sozinho ao escrever o nome de novo) */
 $faces = [];
 foreach (glob(face_dir() . '/*.*') ?: [] as $ff) if (in_array(strtolower(pathinfo($ff, PATHINFO_EXTENSION)), FACE_EXT, true))
@@ -146,7 +146,7 @@ $teams = all('SELECT t.id, t.name FROM teams t JOIN comp_teams ct ON ct.team_id 
 <script>
 (function () {
   var C = <?= json_encode(array_map(fn($c) => ['n' => $c['name'], 't' => $c['team_id'], 'r' => $c['rating'], 'p' => $c['pos']], $cands), JSON_UNESCAPED_UNICODE) ?>;
-  var R = <?= json_encode($roster, JSON_UNESCAPED_UNICODE) ?>, F = <?= json_encode($faces, JSON_UNESCAPED_UNICODE) ?>;
+  var R = <?= json_encode($roster, JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE) ?>, F = <?= json_encode($faces, JSON_UNESCAPED_UNICODE) ?>;
   var by = {}; C.forEach(function (c) { by[c.n] = by[c.n] || c; });
   var team_of = {}; Object.keys(R).forEach(function (t) { R[t].forEach(function (p) { if (!team_of[p[0]]) team_of[p[0]] = { t: +t, p: p[1] }; }); });
   /* a chave do rosto, como face_key() do PHP */

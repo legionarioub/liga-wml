@@ -368,3 +368,7 @@ a.cbr-box:hover { border-color: var(--navy); }
 .cbr-col h3 { height: auto; min-height: 28px; }
 .cbr-col h3 small { display: block; font-weight: 500; color: #7a8299; font-size: .72rem; }
 .ic-card { --m: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Crect x='6' y='3' width='12' height='18' rx='2' fill='none' stroke='black' stroke-width='2'/%3E%3Cpath d='M9 8h6M9 12h6' stroke='black' stroke-width='2'/%3E%3C/svg%3E"); }
+.rk-auto { display: flex; gap: 12px; align-items: center; justify-content: space-between; flex-wrap: wrap; background: #f4f6fb; border: 1px solid var(--line);
+  border-radius: 10px; padding: 10px 12px; margin: 6px 0 10px; font-size: .88rem; }
+.rk-auto.on { background: #eaf7ef; border-color: #b7e1c6; }
+.rk-auto span { flex: 1 1 360px; }

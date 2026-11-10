@@ -22,7 +22,7 @@ const TW_BENCH = ['GR', 'DR', 'DC', 'DL', 'DMC', 'MC', 'AMR', 'AML', 'SC'];
 function tw_pos(?string $p): string
 {
     $k = mb_strtolower(trim((string)$p));
-    $k = iconv('UTF-8', 'ASCII//TRANSLIT', $k) ?: $k;
+    $k = ascii($k) ?: $k;
     $dir = str_contains($k, 'dir') || preg_match('/\br\b/', $k);
     $esq = str_contains($k, 'esq') || preg_match('/\bl\b/', $k);
     $side = fn($c, $r, $l) => $dir ? $r : ($esq ? $l : $c);
@@ -133,7 +133,7 @@ const FACE_EXT = ['png', 'jpg', 'jpeg', 'webp'];
 function face_key(string $name): string
 {
     $k = mb_strtolower(trim($name));
-    $k = iconv('UTF-8', 'ASCII//TRANSLIT', $k) ?: $k;
+    $k = ascii($k) ?: $k;
     return trim(preg_replace('/[^a-z0-9]+/', '-', $k), '-');
 }
 

@@ -25,7 +25,7 @@ if (isset($_GET['tct'])) {
     if (!is_file($f)) { http_response_code(404); exit('Arquivo não encontrado.'); }
     $m = one('SELECT * FROM matches WHERE id = ?', [$mid]);
     $t = team((int)($side === 'home' ? $m['home_id'] : $m['away_id']));
-    $name = preg_replace('/[^A-Za-z0-9]+/', '_', iconv('UTF-8', 'ASCII//TRANSLIT', $t['name'] ?? $side)) . "_jogo$mid.tct";
+    $name = preg_replace('/[^A-Za-z0-9]+/', '_', ascii($t['name'] ?? $side)) . "_jogo$mid.tct";
     header('Content-Type: application/octet-stream');
     header('Content-Disposition: attachment; filename="' . $name . '"');
     readfile($f);

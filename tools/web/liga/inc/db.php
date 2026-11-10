@@ -277,6 +277,8 @@ function team_logo(?array $t, int $size = 40): string
     return '<span class="logo logo-ini" style="width:' . $size . 'px;height:' . $size . 'px">' . h($ini) . '</span>';
 }
 cfg();
+/* avisos do PHP não aparecem para quem usa o site (vão para o log do Apache); config.php 'debug' => true mostra */
+if (!cfg('debug')) ini_set('display_errors', '0');
 
 /* Logo da liga (cabeçalho do site quando a competição não tem escudo): Painel → Temporadas. */
 const SITE_LOGO_DEFAULT = 'https://firebasestorage.googleapis.com/v0/b/copafacil-web.appspot.com/o/evts%2F-nrzjccdyjygvxvuqfj01679948622244.png?alt=media';
@@ -297,4 +299,20 @@ function cache_logo(?string $url): ?string
     if ($data === false || strlen($data) < 100) return $url;
     file_put_contents(__DIR__ . '/../' . $rel, $data);
     return $rel;
+}
+
+/* Texto sem acentos (para chaves e nomes de arquivo). Aceita texto que não é UTF-8 válido (nomes e posições lidos do
+ * save vêm em Windows-1252): converte antes, sem os avisos do iconv. */
+function ascii(string $s): string
+{
+    if (!mb_check_encoding($s, 'UTF-8')) $s = mb_convert_encoding($s, 'UTF-8', 'Windows-1252');
+    $t = @iconv('UTF-8', 'ASCII//TRANSLIT//IGNORE', $s);
+    return $t === false ? preg_replace('/[^\x20-\x7e]/', '', $s) : $t;
+}
+
+/* Texto lido do save que pode não ser UTF-8 (Windows-1252): em UTF-8. */
+function utf8(?string $s): string
+{
+    $s = (string)$s;
+    return mb_check_encoding($s, 'UTF-8') ? $s : mb_convert_encoding($s, 'UTF-8', 'Windows-1252');
 }

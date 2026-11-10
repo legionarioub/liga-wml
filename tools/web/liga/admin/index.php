@@ -18,7 +18,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['act'] ?? '') === 'delete')
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     check_csrf();
     $name = trim($_POST['name'] ?? '');
-    $slug = trim(preg_replace('/[^a-z0-9]+/', '-', strtolower(iconv('UTF-8', 'ASCII//TRANSLIT', $_POST['slug'] ?: $name) ?: '')), '-');
+    $slug = trim(preg_replace('/[^a-z0-9]+/', '-', strtolower(ascii($_POST['slug'] ?: $name) ?: '')), '-');
     if ($name === '' || $slug === '' || !isset(FORMATS[$_POST['format'] ?? ''])) { flash('Preencha nome e formato.', 'err'); redirect('admin/'); }
     if (val('SELECT id FROM comps WHERE slug = ?', [$slug])) $slug .= '-' . date('His');
     $id = ins('comps', ['name' => $name, 'slug' => $slug, 'format' => $_POST['format'], 'logo' => trim($_POST['logo'] ?? '') ?: null,

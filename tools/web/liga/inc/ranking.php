@@ -17,7 +17,7 @@ const RANK_RULES_DEFAULT = [
 function club_key(string $s): string
 {
     $s = mb_strtolower(trim($s));
-    $s = iconv('UTF-8', 'ASCII//TRANSLIT', $s) ?: $s;
+    $s = ascii($s) ?: $s;
     $s = preg_replace('/[^a-z0-9 ]+/', ' ', $s);
     $s = preg_replace('/\b(fc|ec|cm|club|clube|futebol)\b/', ' ', $s);
     return trim(preg_replace('/\s+/', ' ', $s));
@@ -120,4 +120,158 @@ function rank_seed(): void
     }
     if ($own) db()->commit();
     kv_set('rank_seeded', '1');
+}
+
+/* ---------- Ranking automático (Painel → Ranking WML → "Atualizar automaticamente a partir de agora") ----------
+ * Ao ligar, guarda a tabela do jeito que a moderação deixou (a base, kv rank_base) e a hora (kv rank_auto). Daí em
+ * diante o ranking é sempre base + o que aconteceu depois: cada jogo aprovado (J/V/E/D/GP/GC no geral e em casa ou
+ * fora, e os pontos da tabela de pontos: vitória, empate, passar de fase na copa) e cada competição terminada (campeão e
+ * vice ganham os pontos e o título entra na lista de títulos). Recalcula tudo a cada vez: corrigir um resultado corrige
+ * o ranking. Amistosos não contam. Editar a tabela com o automático ligado ajusta a base. Desligar mantém os números. */
+function rank_auto(): int { return (int)(kv_get('rank_auto') ?? 0); }
+
+/* a regra de pontos de uma competição (pela família: Série A, Série B, Copa, Recopa) */
+function rank_rule_for(array $comp): array
+{
+    $fam = rank_family($comp['name']);
+    foreach (rank_rules() as $r) if (rank_family($r['comp']) === $fam) return $r;
+    return ['comp' => $fam, 'champ' => 0, 'vice' => 0, 'win' => 0, 'draw' => 0, 'adv' => 0];
+}
+
+/* campeão e vice de uma competição terminada (null enquanto não terminou) */
+function rank_comp_result(array $comp): ?array
+{
+    if (is_friendly($comp)) return null;
+    $open = (int)val("SELECT COUNT(*) FROM matches WHERE comp_id = ? AND home_id <> away_id AND status NOT IN ('approved','wo','cancelled')", [$comp['id']]);
+    if ($open || !(int)val('SELECT COUNT(*) FROM matches WHERE comp_id = ?', [$comp['id']])) return null;
+    /* com mata-mata: a final */
+    $last = one("SELECT * FROM rounds WHERE comp_id = ? AND stage IN ('ko','pre') ORDER BY num DESC LIMIT 1", [$comp['id']]);
+    if ($last) {
+        $legs = all('SELECT * FROM matches WHERE round_id = ? ORDER BY leg, id', [$last['id']]);
+        $ties = [];
+        foreach ($legs as $m) $ties[$m['tie'] ?: $m['id']][] = $m;
+        if (count($ties) !== 1) return null;   /* a final ainda não foi criada */
+        $legs = reset($ties);
+        $w = $comp['format'] === 'copa' ? copa_tie_winner($legs, copa_seeds($comp)) : tie_winner($legs);
+        if (!$w) return null;
+        $o = (int)$legs[0]['home_id'] === $w ? (int)$legs[0]['away_id'] : (int)$legs[0]['home_id'];
+        return [$w, $o];
+    }
+    /* pontos corridos / grupos: o primeiro e o segundo (todos os grupos juntos, pelos critérios da tabela) */
+    $all = [];
+    foreach (standings($comp) as $rows) foreach ($rows as $r) $all[] = $r;
+    usort($all, fn($a, $b) => [$b['p'], $b['v'], $b['gp'] - $b['gc'], $b['gp']] <=> [$a['p'], $a['v'], $a['gp'] - $a['gc'], $a['gp']]);
+    return count($all) >= 2 ? [(int)$all[0]['team_id'], (int)$all[1]['team_id']] : null;
+}
+
+/* o que mudou desde que o automático foi ligado: [clube => [coluna => +n]] e os títulos [[comp, edição, início, campeão, vice]] */
+function rank_contrib(int $since, array &$clubs): array
+{
+    $find = rank_team_finder();
+    /* time do site → clube do ranking (o ligado no painel, senão pelo nome); time sem clube: clube novo */
+    $club_of = function (int $team) use (&$clubs, $find): int {
+        foreach ($clubs as $c) if ((int)$c['team_id'] === $team) return (int)$c['id'];
+        foreach ($clubs as $c) { $t = $find($c['name'], $c['team_id'] ? (int)$c['team_id'] : null); if ($t && (int)$t['id'] === $team) return (int)$c['id']; }
+        $t = team($team);
+        $id = ins('rank_clubs', ['name' => mb_substr($t['name'] ?? ('Time ' . $team), 0, 100), 'team_id' => $team, 'pg' => 0]);
+        $clubs[] = one('SELECT * FROM rank_clubs WHERE id = ?', [$id]);
+        return $id;
+    };
+    $add = [];
+    $plus = function (int $club, string $k, int $n) use (&$add) { if ($n) $add[$club][$k] = ($add[$club][$k] ?? 0) + $n; };
+    $after = date('Y-m-d H:i:s', $since);
+    $titles = [];
+    foreach (all("SELECT * FROM comps WHERE format <> 'amistoso'") as $comp) {
+        $rule = rank_rule_for($comp);
+        $ms = all("SELECT * FROM matches WHERE comp_id = ? AND status IN ('approved','wo') AND home_id <> away_id AND hg IS NOT NULL
+                   AND COALESCE(approved_at, finished_at) >= ?", [$comp['id'], $after]);
+        foreach ($ms as $m) {
+            $h = $club_of((int)$m['home_id']); $a = $club_of((int)$m['away_id']);
+            foreach ([[$h, 'c_', (int)$m['hg'], (int)$m['ag']], [$a, 'f_', (int)$m['ag'], (int)$m['hg']]] as [$c, $p, $f, $s]) {
+                $r = $f > $s ? 'v' : ($f < $s ? 'd' : 'e');
+                foreach (['', $p] as $pre) { $plus($c, $pre . 'j', 1); $plus($c, $pre . $r, 1); $plus($c, $pre . 'gp', $f); $plus($c, $pre . 'gc', $s); }
+                $plus($c, 'pg', $r === 'v' ? (int)$rule['win'] : ($r === 'e' ? (int)$rule['draw'] : 0));
+            }
+        }
+        /* passar de fase no mata-mata (confronto inteiro aprovado depois de ligar) */
+        if ((int)$rule['adv'] && in_array($comp['format'], ['copa', 'cup'], true)) {
+            $seeds = $comp['format'] === 'copa' ? copa_seeds($comp) : [];
+            foreach (all("SELECT * FROM rounds WHERE comp_id = ? AND stage IN ('ko','pre')", [$comp['id']]) as $rd) {
+                $ties = [];
+                foreach (all('SELECT * FROM matches WHERE round_id = ? ORDER BY leg, id', [$rd['id']]) as $m) $ties[$m['tie'] ?: $m['id']][] = $m;
+                foreach ($ties as $legs) {
+                    if ((int)$legs[0]['home_id'] === (int)$legs[0]['away_id']) continue;
+                    $lastAt = max(array_map(fn($m) => (string)($m['approved_at'] ?? $m['finished_at'] ?? ''), $legs));
+                    if ($lastAt < $after) continue;
+                    $w = $comp['format'] === 'copa' ? copa_tie_winner($legs, $seeds) : tie_winner($legs);
+                    if ($w) $plus($club_of($w), 'pg', (int)$rule['adv']);
+                }
+            }
+        }
+        /* campeão e vice de competição que terminou depois de ligar */
+        $res = rank_comp_result($comp);
+        $endAt = (string)val("SELECT MAX(COALESCE(approved_at, finished_at)) FROM matches WHERE comp_id = ?", [$comp['id']]);
+        if ($res && $endAt >= $after) {
+            [$w, $v] = $res;
+            $cw = $club_of($w); $cv = $club_of($v);
+            $plus($cw, 'pg', (int)$rule['champ']);
+            $plus($cv, 'pg', (int)$rule['vice']);
+            $name = fn($id) => (string)(array_values(array_filter($clubs, fn($c) => (int)$c['id'] === $id))[0]['name'] ?? '');
+            preg_match('/(\d+)\s*[ªº°]?\s*Edi/u', $comp['name'], $ed);
+            $titles[] = ['comp' => rank_family($comp['name']), 'edition' => $ed[1] ?? null,
+                         'started' => substr((string)val('SELECT MIN(starts) FROM rounds WHERE comp_id = ?', [$comp['id']]), 0, 10) ?: null,
+                         'champion' => $name($cw), 'vice' => $name($cv), 'key' => 'comp-' . $comp['id']];
+        }
+    }
+    return [$add, $titles];
+}
+
+const RANK_COLS = ['pg', 'j', 'v', 'e', 'd', 'gp', 'gc', 'c_j', 'c_v', 'c_e', 'c_d', 'c_gp', 'c_gc', 'f_j', 'f_v', 'f_e', 'f_d', 'f_gp', 'f_gc'];
+
+/* Liga: a tabela de agora vira a base. */
+function rank_auto_start(): void
+{
+    $base = [];
+    foreach (all('SELECT * FROM rank_clubs') as $c) foreach (RANK_COLS as $k) $base[(int)$c['id']][$k] = (int)$c[$k];
+    kv_set('rank_base', json_encode($base));
+    kv_set('rank_auto', (string)time());
+}
+
+/* Com o automático ligado: base + o que aconteceu depois, nos clubes; e os títulos novos. */
+function rank_recompute(): void
+{
+    $since = rank_auto();
+    if (!$since) return;
+    $own = !db()->inTransaction();
+    if ($own) db()->beginTransaction();
+    $clubs = all('SELECT * FROM rank_clubs');
+    [$add, $titles] = rank_contrib($since, $clubs);
+    $base = json_decode(kv_get('rank_base') ?? '', true) ?: [];
+    foreach ($clubs as $c) {
+        $id = (int)$c['id'];
+        $row = [];
+        foreach (RANK_COLS as $k) $row[$k] = (int)($base[$id][$k] ?? 0) + (int)($add[$id][$k] ?? 0);
+        upd('rank_clubs', $row, 'id = ?', [$id]);
+    }
+    /* os títulos automáticos: um por competição (a moderação pode editar depois na lista) */
+    $done = json_decode(kv_get('rank_auto_titles') ?? '', true) ?: [];
+    foreach ($titles as $t) {
+        if (isset($done[$t['key']]) && one('SELECT id FROM rank_titles WHERE id = ?', [$done[$t['key']]])) continue;
+        $k = $t['key']; unset($t['key']);
+        $done[$k] = ins('rank_titles', $t);
+    }
+    kv_set('rank_auto_titles', json_encode($done));
+    if ($own) db()->commit();
+}
+
+/* Editar a tabela com o automático ligado: o que a moderação deixou passa a ser o valor de agora (a base se ajusta). */
+function rank_rebase(): void
+{
+    $since = rank_auto();
+    if (!$since) return;
+    $clubs = all('SELECT * FROM rank_clubs');
+    [$add] = rank_contrib($since, $clubs);
+    $base = [];
+    foreach (all('SELECT * FROM rank_clubs') as $c) foreach (RANK_COLS as $k) $base[(int)$c['id']][$k] = (int)$c[$k] - (int)($add[(int)$c['id']][$k] ?? 0);
+    kv_set('rank_base', json_encode($base));
 }

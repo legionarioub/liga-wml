@@ -42,6 +42,7 @@ function copa_seed_from_ranking(array $comp): int
 {
     require_once __DIR__ . '/ranking.php';
     rank_seed();
+    rank_recompute();
     $find = rank_team_finder();
     $order = [];
     foreach (rank_clubs() as $c) { $t = $find($c['name'], $c['team_id'] ? (int)$c['team_id'] : null); if ($t && !in_array((int)$t['id'], $order, true)) $order[] = (int)$t['id']; }
