@@ -6,12 +6,19 @@ require __DIR__ . '/_api.php';
 $c = api_caller();
 if (!$c['host']) json_out(['error' => 'Só o mediador.'], 403);
 $cur = current_season();
+/* O painel mostra se o mediador está vivo e a versão dele (Painel → Temporadas). */
+kv_set('mediator_seen', (string)time());
+kv_set('mediator_version', substr(preg_replace('/[^0-9A-Za-z.\-]/', '', (string)($_GET['v'] ?? 'antiga')), 0, 20) ?: 'antiga');
 $out = [];
 $rows = all("SELECT m.* FROM matches m WHERE m.status = 'scheduled' AND m.sched_at IS NOT NULL ORDER BY m.sched_at");
 foreach ($rows as $m) {
     $comp = one('SELECT * FROM comps WHERE id = ?', [$m['comp_id']]);
     $st = match_state($m, $comp);
-    if (!$st['open'] || time() > ts($m['sched_at']) + 4 * 3600) continue;
+    /* O mediador recebe o jogo uns minutos antes (prepara o save) e abre o host na hora marcada. Sem partida
+     * iniciada, o host fecha 1 h depois do horário; partida iniciada vai até o fim (no máximo 4 h, por segurança). */
+    $at = ts($m['sched_at']);
+    if (time() < $at - room_cfg('host_lead_min') * 60) continue;
+    if ($m['kicked_off'] ? time() > $at + 4 * 3600 : time() > $st['deadline']) continue;
     $round = one('SELECT * FROM rounds WHERE id = ?', [$m['round_id']]);
     $sus = suspensions($comp);
     $side = function (int $id) use ($sus) {
@@ -20,7 +27,9 @@ foreach ($rows as $m) {
                 'suspended' => array_column($sus[$id]['suspended'] ?? [], 'player'),
                 'injured' => array_column($sus[$id]['injured'] ?? [], 'player')];
     };
-    $out[] = ['match' => (int)$m['id'], 'sched_at' => $m['sched_at'], 'sched_ts' => ts($m['sched_at']), 'wo_ts' => $st['wo_at'],
+    $out[] = ['match' => (int)$m['id'], 'sched_at' => $m['sched_at'], 'sched_ts' => $at, 'wo_ts' => $st['wo_at'], 'deadline_ts' => $st['deadline'],
+              'kicked_off' => (bool)$m['kicked_off'], 'interrupt' => (bool)$m['interrupt_req'],
+              'offset' => (int)$m['part_min'], 'limit' => (int)$m['part_min'] > 0 ? 90 - (int)$m['part_min'] : 0,
               'game_date' => $round['game_date'] ?: (cfg('game_date') ?: '28/12/2002'),
               'save' => val('SELECT save_file FROM seasons WHERE id = ?', [(int)$comp['season_id']]),
               'home' => $side((int)$m['home_id']), 'away' => $side((int)$m['away_id'])];

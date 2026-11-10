@@ -25,8 +25,11 @@ return [
     'host_key' => 'troque-esta-chave',
 
     /* Regras padrão de uma competição nova. */
-    'open_before_min' => 30,   /* o jogo abre X minutos antes do horário */
-    'wo_after_min'    => 15,   /* WO pode ser pedido X minutos depois do horário */
+    /* A sala do jogo abre na hora marcada (o mediador prepara o save uns minutos antes). WO e remarcação ficam
+       disponíveis depois do prazo de WO de cada competição (padrão 20 min). */
+    'host_lead_min'   => 5,    /* o mediador começa a preparar o save X minutos antes do horário */
+    'host_window_min' => 60,   /* se a partida não começar até X min depois do horário, o host fecha */
+    'drop_wait_min'   => 20,   /* quem caiu durante a partida tem X min para voltar; depois: WO ou remarcar */
     'wo_goals'        => 3,    /* placar do WO: 3 x 0 */
     'yellow_limit'    => 3,    /* amarelos para 1 jogo de suspensão */
     'red_games'       => 1,    /* jogos de suspensão por vermelho */

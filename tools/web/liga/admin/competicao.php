@@ -55,11 +55,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             break;
         case 'delete':
             if (($_POST['confirm'] ?? '') !== $comp['slug']) { flash('Digite o endereço curto para confirmar.', 'err'); break; }
-            q('DELETE FROM events WHERE match_id IN (SELECT id FROM matches WHERE comp_id = ?)', [$cid]);
-            foreach (['matches', 'rounds', 'comp_teams'] as $t) q("DELETE FROM $t WHERE comp_id = ?", [$cid]);
-            q('DELETE FROM comps WHERE id = ?', [$cid]);
-            unset($_SESSION['comp']);
-            flash('Competição apagada.');
+            delete_comp($cid);
+            flash('Competição "' . $comp['name'] . '" excluída.');
             redirect('admin/');
     }
     redirect('admin/competicao.php?id=' . $cid);
@@ -128,10 +125,11 @@ admin_nav('index.php');
       <button class="btn" name="act" value="settings">Salvar</button>
     </form>
   </div>
-  <div class="card"><h2>Apagar competição</h2>
+  <div class="card" id="apagar"><h2>Excluir competição</h2>
+    <p class="muted">Apaga a competição com todos os jogos, súmulas, prints, VAR e estatísticas. Não dá para desfazer.</p>
     <form method="post" class="row"><?= csrf_field() ?>
-      <label>Digite <code><?= h($comp['slug']) ?></code><input name="confirm"></label>
-      <button class="btn red" name="act" value="delete" style="flex:0 0 auto">Apagar</button>
+      <label>Para confirmar, digite <code><?= h($comp['slug']) ?></code><input name="confirm" autocomplete="off"></label>
+      <button class="btn red" name="act" value="delete" style="flex:0 0 auto" data-confirm="Excluir de vez a competição &quot;<?= h($comp['name']) ?>&quot; e todos os jogos dela? Não dá para desfazer.">Excluir</button>
     </form>
   </div>
 </div>

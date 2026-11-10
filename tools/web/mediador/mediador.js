@@ -45,6 +45,8 @@ function loadScript() {
   ].join('; ');
 }
 
+const VERSION = '2026-11-10';
+
 async function api(file, opts = {}) {
   const url = new URL(file, SITE + 'api/');
   const r = await fetch(url, { ...opts, headers: { 'X-Liga-Host': conf.key, ...(opts.headers || {}) } });
@@ -134,6 +136,13 @@ async function startJob(j) {
   const official = seasonSave(j.save);
   const save = conf.prepare === false ? official : await prepare(j, dir, base, official);
   if (!job || job.match !== j.match) return;
+  // The save is ready a few minutes early; the host opens at the scheduled time.
+  const wait = (j.sched_ts || 0) * 1000 - Date.now();
+  if (wait > 0) {
+    log('jogo', j.match, `save pronto; o host abre na hora marcada (em ${Math.round(wait / 1000)} s)`);
+    await new Promise(r => setTimeout(r, wait));
+    if (!job || job.match !== j.match) return;
+  }
   job.preparing = false;
   fs.copyFileSync(save, path.join(user, path.basename(official)));
   const lines = [...base, `out=${out}`];
@@ -142,6 +151,7 @@ async function startJob(j) {
   for (const p of j.home.injured || []) lines.push(`injured=home;${p}`);
   for (const p of j.away.injured || []) lines.push(`injured=away;${p}`);
   if (conf.healAll === false) lines.push('heal_all=0');      // default: the save's injuries end for the match
+  if (j.limit > 0) lines.push(`limite=${j.limit}`);           // the rest of an interrupted match: ends at this minute
   for (const l of conf.jobExtra || []) lines.push(l);          // tests: ["test=1"]
   const proc = runGame(dir, user, lines, restoreScript(conf.gameName || 'LigaWML'));
   job.proc = proc;
@@ -193,7 +203,13 @@ function resultJson(r) {
     if (e) e.info = info; else events.push({ side, type: 'injury', minute: null, player, info });
   }
   const ratings = r.lines.filter(([k]) => k === 'rating').map(([, v]) => { const [side, player, n] = v.split(';'); return { side, player, rating: +n }; });
-  const out = { m: job.match, hg: +r.hg, ag: +r.ag, events, report: { ratings, source: 'mediador' } };
+  const drops = r.lines.filter(([k]) => k === 'drop').map(([, v]) => {
+    const [side, who, minute, back] = v.split(';');
+    return { side, who, minute: +minute, back_s: +back };
+  });
+  const out = { m: job.match, hg: +r.hg, ag: +r.ag, events, report: { ratings, drops, source: 'mediador' } };
+  if (+r.interrupted > 0) out.interrupted = +r.interrupted;
+  if (+r.limit > 0) out.report.limit = +r.limit;
   if (r.hp !== undefined) { out.hp = +r.hp; out.ap = +r.ap; }
   return out;
 }
@@ -247,15 +263,44 @@ async function pump() {
     for (const side of (status.present || '').split(',').filter(Boolean))
       await api('presence.php', { method: 'POST', body: form({ m: job.match, team: side }) }).catch(e => log(e.message));
   }
+  // The match as the host sees it (started, minute, paused, who dropped), to the site at once on a change and every 30 s.
+  // The site answers whether a coach asked to reschedule a paused match: then the host ends it at the current minute.
+  if (status && !job.resultSent) {
+    const drops = [];
+    const dfile = path.join(out, 'desconexoes.txt');
+    if (fs.existsSync(dfile))
+      for (const ln of fs.readFileSync(dfile, 'utf8').split(/\r?\n/)) {
+        const [k, v] = [ln.slice(0, ln.indexOf('=')), ln.slice(ln.indexOf('=') + 1)];
+        const [side, who, n] = v.split(';');
+        if (k === 'drop') drops.push({ side, who, minute: +n, back_s: -1 });
+        else if (k === 'back') { const d = [...drops].reverse().find(x => x.side === side && x.back_s < 0); if (d) d.back_s = +n; }
+      }
+    const live = { m: job.match, started: status.started === '1', minute: +status.minute || 0, paused: status.paused === '1',
+                   absent: (status.absent || '').split(',').filter(Boolean), drops };
+    const key = JSON.stringify(live);
+    if (key !== job.lastLive || Date.now() - (job.liveAt || 0) > 30000) {
+      job.lastLive = key; job.liveAt = Date.now();
+      const res = await api('live.php', { method: 'POST', body: key, headers: { 'Content-Type': 'application/json' } }).catch(e => { log(e.message); return null; });
+      if (res && res.interrupt && !job.interruptSent) {
+        job.interruptSent = true;
+        fs.writeFileSync(path.join(out, 'cmd.txt'), 'interromper=1\n');
+        log('jogo', job.match, 'remarcacao pedida: encerrando a partida no minuto em que parou');
+      }
+    }
+  }
+  if (fs.existsSync(path.join(out, 'cancelado.txt')) && !job.resultSent) { stopJob('partida nao iniciada; host encerrado'); return; }
   if (!job.resultSent && fs.existsSync(path.join(out, 'result.txt'))) {
     const body = JSON.stringify(resultJson(readKv(path.join(out, 'result.txt'))));
     await api('result.php', { method: 'POST', body, headers: { 'Content-Type': 'application/json' } });
     job.resultSent = true;
+    job.interrupted = JSON.parse(body).interrupted || 0;
     log('jogo', job.match, 'resultado enviado', body.slice(0, 120));
   }
   if (job.resultSent && !job.statsSent && fs.existsSync(path.join(out, 'stats.txt'))) {
     job.statsSent = true;
     const s = statsJson(path.join(out, 'stats.txt'));
+    s.offset = job.info.offset || 0;                           // minutes played before this part (interrupted match)
+    s.to = job.interrupted ? s.offset + job.interrupted : 90;
     await api('stats.php', { method: 'POST', body: JSON.stringify(s), headers: { 'Content-Type': 'application/json' } })
       .then(() => log('jogo', job.match, `estatisticas enviadas (${s.players.length} jogadores, ${s.lines.length} lances)`))
       .catch(e => log('jogo', job.match, 'estatisticas:', e.message));
@@ -267,7 +312,9 @@ async function pump() {
       await api('tactic.php', { method: 'POST', body: form({ m: job.match, side: f.includes('mandante') ? 'home' : 'away' }, full) });
       job.sent.add(f);
     } else if (/\.png$/.test(f) && job.resultSent) {
-      const label = (LABELS[f.slice(0, 2)] || f).replace('{home}', job.info.home.name).replace('{away}', job.info.away.name);
+      let label = (LABELS[f.slice(0, 2)] || f).replace('{home}', job.info.home.name).replace('{away}', job.info.away.name);
+      const off = job.info.offset || 0;
+      if (off || job.interrupted) label = `Min ${off + 1}-${job.interrupted ? off + job.interrupted : 90} · ${label}`;
       await api('shot.php', { method: 'POST', body: form({ m: job.match, label }, full, f) });
       job.sent.add(f);
       log('jogo', job.match, 'print enviado:', label);
@@ -318,6 +365,8 @@ function startRoster(r) {
     } catch (e) {
       log('elencos: erro:', e.message, '(tento de novo em 10 min)');
       rosterFailed = Date.now();
+      await api('roster.php', { method: 'POST', body: JSON.stringify({ season: r.season, error: e.message }),
+        headers: { 'Content-Type': 'application/json' } }).catch(() => {});
     }
     rosterRun = null;
   });
@@ -334,11 +383,13 @@ async function tick() {
       const { jobs } = await api('jobs.php');
       const still = jobs.find(x => x.match === job.match);
       const tooLong = Date.now() - job.started > (conf.maxHours || 4) * 3600e3;
-      if ((!still && !job.resultSent) || tooLong || job.exited) stopJob(!still ? 'o jogo saiu da sala no site' : tooLong ? 'tempo esgotado' : 'o jogo fechou');
+      if ((!still && !job.resultSent) || tooLong || job.exited)
+        stopJob(!still ? 'o jogo saiu da sala no site (WO, remarcado, ou 1 h sem a partida comecar)' : tooLong ? 'tempo esgotado' : 'o jogo fechou');
+      else if (still) job.info = { ...job.info, interrupt: still.interrupt };
       return;
     }
     if (rosterRun) return;
-    const { jobs, roster } = await api('jobs.php');
+    const { jobs, roster } = await api('jobs.php?v=' + VERSION + (rosterFailed ? '&roster_wait=1' : ''));
     if (jobs.length) await startJob(jobs[0]);
     else if (roster && roster.teams && roster.teams.length && Date.now() - rosterFailed > 10 * 60e3) startRoster(roster);
   } catch (e) {
@@ -346,7 +397,7 @@ async function tick() {
   }
 }
 
-log('mediador da liga: site', SITE, 'jogo', conf.exe);
+log('mediador da liga (versao ' + VERSION + '): site', SITE, 'jogo', conf.exe);
 setInterval(tick, 20000);
 tick();
 process.on('SIGINT', () => { stopJob('mediador fechado'); if (rosterRun) try { rosterRun.proc.kill(); } catch (_) {} process.exit(0); });

@@ -4,13 +4,24 @@
 $ms_row = one('SELECT * FROM match_stats WHERE match_id = ?', [$m['id']]);
 if (!$ms_row) return;
 $ms = json_decode($ms_row['data'], true) ?: [];
-$ms_teams = $ms['teams'] ?? [];
-$ms_lines = $ms['lines'] ?? [];
-$ms_players = ['home' => [], 'away' => []];
-foreach (all('SELECT * FROM match_players WHERE match_id = ? ORDER BY id', [$m['id']]) as $r) {
-    $p = json_decode($r['data'], true) ?: [];
-    $side = $r['team_id'] == $m['home_id'] ? 'home' : 'away';
-    $ms_players[$side][] = $p + ['name' => $r['player']];
+if (!isset($ms['parts'])) $ms = ['parts' => ['0' => $ms]];          /* formato antigo: uma parte */
+/* Jogo em partes (interrompido por desconexão e remarcado): cada parte com seus números; a narração junta todas com os
+ * minutos da súmula (minutos já jogados + minuto da parte). */
+$ms_parts = [];
+$ms_lines = [];
+$offs = array_map('intval', array_keys($ms['parts']));
+foreach ($ms['parts'] as $off => $pt) {
+    $off = (int)$off;
+    $next = array_values(array_filter($offs, fn($o) => $o > $off));
+    $to = $next ? $next[0] : ((int)($m['part_min'] ?? 0) > $off && $m['status'] === 'pending' ? (int)$m['part_min'] : 90);
+    $players = ['home' => [], 'away' => []];
+    foreach (all('SELECT * FROM match_players WHERE match_id = ? AND part = ? ORDER BY id', [$m['id'], $off + 1]) as $r) {
+        $p = json_decode($r['data'], true) ?: [];
+        $players[$r['team_id'] == $m['home_id'] ? 'home' : 'away'][] = $p + ['name' => $r['player']];
+    }
+    $ms_parts[] = ['off' => $off, 'to' => $to, 'teams' => $pt['teams'] ?? [], 'players' => $players];
+    if (count($ms['parts']) > 1 || $off > 0) $ms_lines[] = [$off + 1, -1, $off ? "— Jogo remarcado: valem os minutos " . ($off + 1) . " a 90 —" : "— Minutos 1 a $to (partida interrompida por desconexão) —"];
+    foreach ($pt['lines'] ?? [] as $l) { $l[0] = (int)($l[0] ?? 0) + $off; $ms_lines[] = $l; }
 }
 /* Posição de cada jogador pelo elenco da temporada (o jogo não guarda a posição na partida). */
 $season_id = (int)val('SELECT season_id FROM comps WHERE id = ?', [$m['comp_id']]);
@@ -50,8 +61,10 @@ function ms_kind(string $t): string
     return '';
 }
 ?>
-<div class="card" id="estatisticas">
-  <h2>Estatísticas da partida</h2>
+<?php foreach ($ms_parts as $pi => $pt): $ms_teams = $pt['teams']; $ms_players = $pt['players'];
+    $ms_label = count($ms_parts) > 1 || $pt['off'] > 0 || $pt['to'] < 90 ? ' · minutos ' . ($pt['off'] + 1) . '–' . $pt['to'] : ''; ?>
+<div class="card"<?= $pi ? '' : ' id="estatisticas"' ?>>
+  <h2>Estatísticas da partida<?= h($ms_label) ?></h2>
   <div class="stat-head"><span><?= team_logo($home, 28) ?> <?= h($home['name']) ?></span><span><?= h($away['name']) ?> <?= team_logo($away, 28) ?></span></div>
   <?php foreach ($team_rows as [$k, $label, $suf]):
       $a = $ms_teams['home'][$k] ?? null; $b = $ms_teams['away'][$k] ?? null;
@@ -70,7 +83,7 @@ function ms_kind(string $t): string
     usort($rows, fn($x, $y) => ($x['slot'] ?? 0) <=> ($y['slot'] ?? 0));
     $sum = array_fill_keys(array_column($pcols, 0), 0); ?>
 <div class="card">
-  <h2><?= team_logo($t, 28) ?> Jogadores – <?= h($t['name']) ?></h2>
+  <h2><?= team_logo($t, 28) ?> Jogadores – <?= h($t['name']) ?><?= h($ms_label) ?></h2>
   <div class="scroll-x">
   <table class="tbl players">
     <tr><th title="Número da camisa">Nº</th><th class="t">Jogador</th><th title="Posição no elenco da temporada">Pos</th><th title="Nota">Nota</th>
@@ -96,6 +109,7 @@ function ms_kind(string $t): string
   </div>
 </div>
 <?php endforeach ?>
+<?php endforeach /* partes */ ?>
 
 <?php if ($ms_lines): ?>
 <div class="card narr">
@@ -109,8 +123,8 @@ function ms_kind(string $t): string
     <input type="search" placeholder="Buscar jogador ou lance..." data-q>
   </div>
   <ol class="narr-list">
-    <?php $prev = null; foreach ($ms_lines as $l): [$min, $ev, $txt] = $l + [0, 0, '']; $k = ms_kind((string)$txt); ?>
-      <li data-k="<?= $k ?>"<?= $k === 'gol' || $k === 'cartao' ? ' class="hl ' . $k . '"' : '' ?>><span class="min<?= $min === $prev ? ' rep' : '' ?>"><?= (int)$min ?>'</span><span><?= h($txt) ?></span></li>
+    <?php $prev = null; foreach ($ms_lines as $l): [$min, $ev, $txt] = $l + [0, 0, '']; $k = $ev == -1 ? 'sep' : ms_kind((string)$txt); ?>
+      <li data-k="<?= $k ?>"<?= $k === 'gol' || $k === 'cartao' || $k === 'sep' ? ' class="hl ' . $k . '"' : '' ?>><span class="min<?= $min === $prev ? ' rep' : '' ?>"><?= (int)$min ?>'</span><span><?= h($txt) ?></span></li>
     <?php $prev = $min; endforeach ?>
   </ol>
   <p class="muted narr-empty" hidden>Nenhum lance encontrado.</p>
@@ -121,7 +135,7 @@ function ms_kind(string $t): string
   function apply() {
     var n = 0, items = box.querySelectorAll('.narr-list li');
     items.forEach(function (li) {
-      var k = li.dataset.k, ok = !f || (f === 'gol' ? (k === 'gol' || k === 'cartao') : k !== '');
+      var k = li.dataset.k, ok = !f || k === 'sep' || (f === 'gol' ? (k === 'gol' || k === 'cartao') : k !== '');
       if (ok && q) ok = li.textContent.toLowerCase().indexOf(q) >= 0;
       li.hidden = !ok; if (ok) n++;
     });

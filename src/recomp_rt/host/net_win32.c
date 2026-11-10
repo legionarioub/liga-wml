@@ -80,6 +80,16 @@ int hn_set_keepalive(hn_sock s, int idle_s, int interval_s, int count)
     k.onoff = 1;
     k.keepalivetime = (ULONG)idle_s * 1000u;
     k.keepaliveinterval = (ULONG)interval_s * 1000u;
+#ifdef RECOMP_LIGA
+    {   /* League host: a player whose line dies while the host is sending (the match) is dropped after 30 s instead of
+         * the system's retransmission limit, so the match is paused at once (liga_host.c). TCP_MAXRT: Vista and later. */
+#ifndef TCP_MAXRT
+#define TCP_MAXRT 5
+#endif
+        DWORD maxrt = 30;
+        setsockopt((SOCKET)s, IPPROTO_TCP, TCP_MAXRT, (const char *)&maxrt, sizeof maxrt);
+    }
+#endif
     return WSAIoctl((SOCKET)s, SIO_KEEPALIVE_VALS, &k, sizeof k, NULL, 0, &n, NULL, NULL) ? fail_wsa() : 0;
 }
 

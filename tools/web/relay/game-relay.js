@@ -71,8 +71,10 @@ class Ws {
   constructor(sock) {
     this.sock = sock; this.done = false; this.onData = () => {}; this.onClose = () => {};
     let buf = Buffer.alloc(0), parts = [];
+    this.heard = Date.now();
     sock.setNoDelay(true);
     sock.on('data', d => {
+      this.heard = Date.now();
       buf = buf.length ? Buffer.concat([buf, d]) : d;
       for (;;) {
         if (buf.length < 2) return;
@@ -97,8 +99,13 @@ class Ws {
     const gone = () => { if (this.done) return; this.done = true; clearInterval(this.ping); this.onClose(); };
     sock.on('error', gone);
     sock.on('close', gone);
-    // Pings keep proxies (Apache's mod_proxy_wstunnel) from closing a quiet connection.
-    this.ping = setInterval(() => this.raw(frame(9, Buffer.alloc(0))), 20000);
+    // Pings keep proxies (Apache's mod_proxy_wstunnel) from closing a quiet connection. Browsers answer them by
+    // themselves: a peer that sent nothing (pong included) for 45 s has lost its line, so the connection is closed and
+    // the game on the other side sees the player leave at once (the league host then pauses the match).
+    this.ping = setInterval(() => {
+      if (Date.now() - this.heard > 45000) { this.close(4408, 'no answer'); return; }
+      this.raw(frame(9, Buffer.alloc(0)));
+    }, 15000);
   }
   raw(b) { if (!this.done) try { this.sock.write(b); } catch (_) { /* gone */ } }
   send(data) { for (let o = 0; o < data.length; o += MAX_FRAME) this.raw(frame(2, data.subarray(o, o + MAX_FRAME))); }

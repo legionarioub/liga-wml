@@ -102,6 +102,26 @@ function install_schema(PDO $pdo): void
     foreach ($t as $name => $cols)
         $pdo->exec("CREATE TABLE IF NOT EXISTS $name ($cols)$tail");
     ensure_column($pdo, 'comps', 'season_id', 'INT NULL');
+    /* A partida ao vivo (o mediador informa) e o jogo em partes (interrompido por desconexão e remarcado). */
+    ensure_column($pdo, 'matches', 'kicked_off', 'VARCHAR(19) NULL');
+    ensure_column($pdo, 'matches', 'live', 'TEXT NULL');
+    ensure_column($pdo, 'matches', 'interrupt_req', 'INT NOT NULL DEFAULT 0');
+    ensure_column($pdo, 'matches', 'part_min', 'INT NOT NULL DEFAULT 0');
+    ensure_column($pdo, 'matches', 'part_hg', 'INT NULL');
+    ensure_column($pdo, 'matches', 'part_ag', 'INT NULL');
+    ensure_column($pdo, 'matches', 'part_data', 'TEXT NULL');
+    ensure_column($pdo, 'match_players', 'part', 'INT NOT NULL DEFAULT 1');
+    ensure_column($pdo, 'seasons', 'rules', 'TEXT NULL');
+    /* Regras da sala (v2): o jogo abre na hora marcada e o WO vale 20 min depois. */
+    if (!$pdo->query("SELECT v FROM kv WHERE k = 'mig_sala_v2'")->fetchColumn()) {
+        foreach ($pdo->query('SELECT id, settings FROM comps')->fetchAll() as $c) {
+            $s = json_decode($c['settings'] ?? '', true) ?: [];
+            $s['open_before_min'] = 0;
+            if (($s['wo_after_min'] ?? 15) == 15) $s['wo_after_min'] = 20;
+            $pdo->prepare('UPDATE comps SET settings = ? WHERE id = ?')->execute([json_encode($s), $c['id']]);
+        }
+        $pdo->exec("INSERT INTO kv (k, v) VALUES ('mig_sala_v2', '1')");
+    }
 }
 
 /* Acrescenta uma coluna que uma versão nova do site precisa, num banco já criado. */
@@ -118,6 +138,31 @@ function kv_set(string $k, ?string $v): void
 {
     q('DELETE FROM kv WHERE k = ?', [$k]);
     if ($v !== null) ins('kv', ['k' => $k, 'v' => $v]);
+}
+
+/* Regras da temporada (Painel → Temporadas): valem para todas as competições dela e para a sala de cada jogo. */
+const RULES_DEFAULT = ['wo_after_min' => 20, 'host_window_min' => 60, 'drop_wait_min' => 20, 'wo_goals' => 3, 'yellow_limit' => 3, 'red_games' => 1];
+const RULES_LABELS = [
+    'wo_after_min' => 'WO: minutos depois do horário para o adversário entrar',
+    'host_window_min' => 'Host aberto: minutos depois do horário para a partida começar',
+    'drop_wait_min' => 'Desconexão: minutos para quem caiu voltar',
+    'wo_goals' => 'Gols do WO',
+    'yellow_limit' => 'Amarelos para 1 jogo de suspensão',
+    'red_games' => 'Jogos de suspensão por vermelho',
+];
+function season_rules(?array $season): array
+{
+    $r = json_decode($season['rules'] ?? '', true) ?: [];
+    $out = [];
+    foreach (RULES_DEFAULT as $k => $v) $out[$k] = isset($r[$k]) && $r[$k] !== '' ? max(0, (int)$r[$k]) : $v;
+    return $out;
+}
+function comp_season(array $comp): ?array
+{
+    static $cache = [];
+    $id = (int)($comp['season_id'] ?? 0);
+    if (!$id) { try { return current_season(); } catch (Throwable $e) { return null; } }
+    return $cache[$id] ??= one('SELECT * FROM seasons WHERE id = ?', [$id]);
 }
 
 /* A temporada atual (a última aberta). Na primeira vez cria a "Temporada 21" e põe nela as competições sem temporada. */
@@ -172,9 +217,8 @@ function comp_settings(array $comp): array
     return $s + [
         'legs' => 1, 'pairs' => [], 'swiss_rounds' => 8, 'swiss_other' => 0, 'ko_qualify' => 0, 'ko_legs' => 1, 'final_legs' => 1,
         'interval_days' => 7, 'start' => date('Y-m-d'), 'game_start' => '', 'game_step' => 7,
-        'open_before_min' => cfg('open_before_min'), 'wo_after_min' => cfg('wo_after_min'), 'wo_goals' => cfg('wo_goals'),
-        'yellow_limit' => cfg('yellow_limit'), 'red_games' => cfg('red_games'), 'count_preliminary' => 1,
-    ];
+        'open_before_min' => 0, 'count_preliminary' => 1,
+    ] + array_intersect_key(season_rules(comp_season($comp)), array_flip(['wo_after_min', 'wo_goals', 'yellow_limit', 'red_games']));
 }
 
 function logmsg(?int $match, string $msg): void

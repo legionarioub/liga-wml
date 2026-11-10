@@ -6,6 +6,15 @@ require __DIR__ . '/../inc/admin_forms.php';
 require_mod();
 if (!is_admin()) redirect('admin/var.php');
 
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['act'] ?? '') === 'delete') {
+    check_csrf();
+    $c = one('SELECT * FROM comps WHERE id = ?', [(int)$_POST['id']]);
+    if (!$c) redirect('admin/');
+    if (trim($_POST['confirm'] ?? '') !== $c['slug']) { flash('Para excluir, digite exatamente o endereço curto da competição (' . $c['slug'] . ').', 'err'); redirect('admin/'); }
+    delete_comp((int)$c['id']);
+    flash('Competição "' . $c['name'] . '" excluída.');
+    redirect('admin/');
+}
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     check_csrf();
     $name = trim($_POST['name'] ?? '');
@@ -28,8 +37,14 @@ $comps = all('SELECT c.*, (SELECT COUNT(*) FROM comp_teams WHERE comp_id = c.id)
   <div class="card"><h2>Competições</h2>
     <ul class="list"><?php foreach ($comps as $c): ?>
       <li><span class="grow"><a href="competicao.php?id=<?= (int)$c['id'] ?>"><b><?= h($c['name']) ?></b></a><br>
-        <small><?= h(FORMATS[$c['format']] ?? $c['format']) ?> · <?= (int)$c['nt'] ?> equipes · <?= (int)$c['nm'] ?> jogos · <?= h($c['status']) ?></small></span>
-        <a class="btn ghost small" href="../index.php?c=<?= h($c['slug']) ?>">Ver</a></li>
+        <small><?= h(FORMATS[$c['format']] ?? $c['format']) ?> · <?= (int)$c['nt'] ?> equipes · <?= (int)$c['nm'] ?> jogos · <?= $c['status'] === 'finished' ? 'Encerrada' : 'Em andamento' ?></small></span>
+        <a class="btn ghost small" href="../index.php?c=<?= h($c['slug']) ?>">Ver</a>
+        <details class="danger"><summary>Excluir</summary>
+          <form method="post" class="stack" style="margin-top:6px"><?= csrf_field() ?><input type="hidden" name="id" value="<?= (int)$c['id'] ?>">
+            <small>Apaga <?= (int)$c['nm'] ?> jogos, súmulas, prints e estatísticas. Digite <code><?= h($c['slug']) ?></code>:</small>
+            <input name="confirm" autocomplete="off">
+            <button class="btn red small" name="act" value="delete" data-confirm="Excluir de vez &quot;<?= h($c['name']) ?>&quot;? Não dá para desfazer.">Excluir de vez</button>
+          </form></details></li>
     <?php endforeach ?><?php if (!$comps): ?><li class="muted">Nenhuma. Crie ao lado ou <a href="importar.php">importe a Série A</a>.</li><?php endif ?></ul>
   </div>
   <div class="card"><h2>Nova competição</h2>

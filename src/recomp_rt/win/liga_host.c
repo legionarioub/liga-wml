@@ -10,6 +10,12 @@
  *   out=C:\liga\out\73       folder for status.txt, result.txt, the PNG screenshots and the .tct files
  *   suspend=home;Ronaldinho Gaucho
  *   test=1                   single player test: both clubs count as present
+ *   limite=30                the rest of an interrupted match: the friendly ends at this minute (the game's own full time)
+ *
+ * While the match runs the sidecar can write cmd.txt in the out folder: "interromper=1" ends the friendly at the
+ * current minute (a player dropped and did not come back; the site's "Remarcar"). A human who drops pauses the match
+ * with the match screen's own pause until he resumes his club; each drop goes to desconexoes.txt and result.txt
+ * (docs/research/2026-11-09-liga-disconnect.md).
  *
  * Phases:
  *   WAIT_PLAYERS  the host waits on Manager Status (the sidecar's restore script stops there, the host's own ABC
@@ -88,6 +94,16 @@ static int heal_n;
 static uint32_t club_home, club_away;                /* guest club records */
 static int fr_day = -1, fr_year = -1, start_day = -1;
 static uint32_t scratch;
+
+/* A drop during the match, and the friendly ended early (docs/research/2026-11-09-liga-disconnect.md). */
+static int limit_min;                                /* job limite=: the friendly ends at this minute */
+static int held, absent_home, absent_away;          /* a human club without its manager: days and match held */
+static int live_started, live_minute, interrupted_min;
+static int end_min, end_state, end_log_before;      /* end_state 1: the clock jumped to full time, 2: fixed up */
+static uint32_t end_eng;
+typedef struct { char side[8], who[128]; int minute, back_s; uint64_t at; } Drop;
+static Drop drops[32];
+static int drop_n;
 
 /* ---------- small helpers ---------- */
 
@@ -211,6 +227,11 @@ static void write_status(const char *present)
     fprintf(f, "phase=%s\ntoday=%02d/%02d/%d\npresent=%s\n", phase_name[phase], d, m, today_year(), present ? present : "");
     if (fr_day >= 0) { day_to_dmy(fr_day, fr_year, &d, &m); fprintf(f, "friendly=%02d/%02d/%d\n", d, m, fr_year); }
     if (status_msg[0]) fprintf(f, "msg=%s\n", status_msg);
+    fprintf(f, "started=%d\nminute=%d\npaused=%d\nabsent=%s%s%s\n", live_started, live_minute, held,
+            absent_home ? "home" : "", absent_home && absent_away ? "," : "", absent_away ? "away" : "");
+    if (interrupted_min) fprintf(f, "interrupted=%d\n", interrupted_min);
+    if (limit_min) fprintf(f, "limit=%d\n", limit_min);
+    fprintf(f, "drops=%d\n", drop_n);
     fclose(f);
     char q[1100];
     out_path(q, sizeof q, "status.txt");
@@ -248,6 +269,7 @@ static void load_job(void)
         else if (!strcmp(k, "roster")) roster_mode = atoi(v);
         else if (!strcmp(k, "team") && roster_n < 64) snprintf(roster_team[roster_n++], sizeof roster_team[0], "%s", v);
         else if (!strcmp(k, "record")) report_record = atoi(v);
+        else if (!strcmp(k, "limite") || !strcmp(k, "limit")) limit_min = atoi(v);
         else if (!strcmp(k, "date")) {
             int d, m, y = 0;
             if (sscanf(v, "%d/%d/%d", &d, &m, &y) >= 2) { job_day = dmy_to_day(d, m, y ? y : 2002); job_year = y; }
@@ -565,6 +587,150 @@ static int is_our(uint32_t fixture)
     return clubs && day == fr_day && year == fr_year;
 }
 
+/* ---------- the match clock: end the friendly at a minute (docs/research/2026-11-09-liga-disconnect.md, part 2) ----------
+ * Engine (this of run_match_steps 0x6b98c0): s16 +0x8ed0 the clock, 11 ticks a minute (event minute = tick / 11,
+ * shown + 1); s16 +0x8ed4 the end of the current period (495, then 990); s8 +0x8eb7 the added time; +0x4792 the
+ * fixture copy (+0x45/+0x46 half-time score); bytes +0xf5bd/+0xf5f3 the goals. period_completed 0x6bd930 ends the
+ * match when the clock passes 990 + added time (0x6bda68), through the normal full time: final whistle, state 2,
+ * record_match 0x7293f0, apply_result 0x6b5f00. A friendly has no extra time (fixture flags +0x38 = 0). */
+#define MATCH_DAY 0xb67a50u
+#define ENG_CLOCK 0x8ed0u
+#define ENG_PERIOD_END 0x8ed4u
+#define ENG_ADDED 0x8eb7u
+
+/* Our entry in today's match day: MATCH_DAY [0xb67a50], entries at [+0x19], 0x69 bytes, count [+0x21]; entry +0 the
+ * fixture, +0x57 the engine (once the match is made), +0x5b the view block, +0x67 the state (2 or 8 finished). */
+static uint32_t our_entry(void)
+{
+    uint32_t md = rd32(g_mem, MATCH_DAY);
+    if (!md) return 0;
+    uint32_t arr = rd32(g_mem, md + 0x19);
+    int n = (int32_t)rd32(g_mem, md + 0x21);
+    for (int i = 0; arr && i < n && i < 2000; i++) {
+        uint32_t e = arr + (uint32_t)i * 0x69u;
+        if (is_our(rd32(g_mem, e))) return e;
+    }
+    return 0;
+}
+
+static int entry_over(uint32_t e) { return e && (g_mem[e + 0x67] == 2 || g_mem[e + 0x67] == 8); }
+
+/* The clock jumps past the end of the second half (990 + 127 keeps any added time drawn later in the same tick,
+ * 0x6b9f96, below it), so the next tick is full time. In the first half the half-time score is the score now. */
+static void jump_to_full_time(uint32_t eng, int minute)
+{
+    uint32_t log = rd32(g_mem, eng + 0x8f7au), fx = rd32(g_mem, eng + 0x4792u);
+    end_log_before = log ? (int16_t)rd16(g_mem, log + 6) : 0;
+    end_eng = eng;
+    end_min = minute;
+    if ((int16_t)rd16(g_mem, eng + ENG_PERIOD_END) == 495 && fx) {
+        g_mem[fx + 0x45] = g_mem[eng + 0xf5bdu];
+        g_mem[fx + 0x46] = g_mem[eng + 0xf5f3u];
+    }
+    fprintf(stderr, "recomp: liga: the friendly ends at %d' (tick %d, period end %d)\n", minute,
+            (int16_t)rd16(g_mem, eng + ENG_CLOCK), (int16_t)rd16(g_mem, eng + ENG_PERIOD_END));
+    wr16(g_mem, eng + ENG_CLOCK, 990 + 127);
+    wr16(g_mem, eng + ENG_PERIOD_END, 990);
+    g_mem[eng + ENG_ADDED] = 0;
+    end_state = 1;
+}
+
+/* After that full time: the clock back to the minute (record +0x4d "last minute" = the minute, as 90 for a whole
+ * match), and every log entry and player minute byte (MATCH_PLAYER +0x17/+0x20/+0x21/+0x22, engine + 0x4796 + k *
+ * 0x1be, which fill_match_record 0x729ff0 copies) after the jump put on the last minute. */
+static void end_fixup(uint32_t eng)
+{
+    if (end_state != 1 || eng != end_eng) return;
+    end_state = 2;
+    int m = end_min - 1;                                   /* stored minute, shown as the limit */
+    wr16(g_mem, eng + ENG_CLOCK, (uint16_t)(end_min * 11));
+    uint32_t log = rd32(g_mem, eng + 0x8f7au);
+    int n = log ? (int16_t)rd16(g_mem, log + 6) : 0;
+    for (int i = end_log_before; i < n && i < 700; i++) {
+        uint32_t e = log + 0x720u + 14u * (uint32_t)i;
+        if (g_mem[e + 4] > m) g_mem[e + 4] = (uint8_t)m;
+    }
+    static const int fields[4] = {0x17, 0x20, 0x21, 0x22};
+    for (int k = 0; k < 40; k++) {
+        uint32_t mp = eng + 0x4796u + (uint32_t)k * 0x1beu;
+        for (int f = 0; f < 4; f++)
+            if (g_mem[mp + fields[f]] != 0xff && g_mem[mp + fields[f]] > m) g_mem[mp + fields[f]] = (uint8_t)m;
+    }
+}
+
+/* The limit of the job: checked inside the tick, from the game's random (RT_WRAP 0x90cfc0 in user32.c), which the
+ * engine calls many times a tick, so the match ends right at the limit, watched or played in the background. */
+extern uint32_t (*win_random_hook)(uint32_t esp, uint32_t edi, uint32_t result);
+static uint32_t limit_entry;
+static uint32_t liga_random(uint32_t esp, uint32_t edi, uint32_t result)
+{
+    (void)esp; (void)edi;
+    if (limit_min <= 0 || end_state || phase != P_RUN) return result;
+    if (!rd32(g_mem, MATCH_DAY)) { limit_entry = 0; return result; }
+    if (!limit_entry) limit_entry = our_entry();
+    uint32_t eng = limit_entry ? rd32(g_mem, limit_entry + 0x57) : 0;
+    if (!eng) return result;
+    int tick = (int16_t)rd16(g_mem, eng + ENG_CLOCK), end = (int16_t)rd16(g_mem, eng + ENG_PERIOD_END);
+    /* in the first half's added time the clock passes 495..519 before the second half restarts at 495 */
+    if (tick >= limit_min * 11 && (end == 990 || (end == 495 && limit_min <= 45))) jump_to_full_time(eng, limit_min);
+    return result;
+}
+
+/* ---------- a human who drops: hold the days and pause the match (part 1 of the same doc) ----------
+ * View block V = [entry + 0x5b]: +0x05 + 4*ch / byte +0x105 the viewers, +0x45 + 4*ch / +0x106 ready, +0xc5 + 4*ch /
+ * byte +0x108 the pause flags and count. While the count is not 0, MATCH_DAY 0x6b55c0 does not step the engine
+ * (0x6b5657); the other human's match screen shows "Paused" (0x725b54). Channel 0 (the host) is never a viewer, so
+ * its flag is ours. */
+#define MATCH_SCREEN 0x718e90u          /* build of the match screen */
+#define FN_OPEN_MATCH 0x718aa0u         /* cdecl (staff, entry) */
+#define FN_SCREENS_BASE 0x803d80u       /* thiscall SCREENS () */
+#define SCREENS 0xb74450u
+#define CUR_CHANNEL 0xb77c7au
+#define TOP_SCREEN(ch) (CHANNEL_RECORDS + 0x0eu + 0x300u * (uint32_t)(ch))
+
+static uint32_t paused_view;
+
+static void pause_match(uint32_t e, int on)
+{
+    uint32_t v = e ? rd32(g_mem, e + 0x5b) : 0;
+    if (v != paused_view && paused_view) paused_view = 0;     /* the match day ended */
+    if (!v) return;
+    if (on && !paused_view) {
+        wr32(g_mem, v + 0xc5, 1);
+        g_mem[v + 0x108]++;
+        paused_view = v;
+        fprintf(stderr, "recomp: liga: match paused\n");
+    } else if (!on && paused_view == v) {
+        wr32(g_mem, v + 0xc5, 0);
+        if (g_mem[v + 0x108]) g_mem[v + 0x108]--;
+        paused_view = 0;
+        fprintf(stderr, "recomp: liga: match resumed\n");
+    }
+}
+
+/* The channel (>= 1) whose resumed manager runs this club, with the staff; 0 none. */
+static int channel_of(uint32_t club, uint32_t *staff_out)
+{
+    for (int ch = 1; ch < 16; ch++) {
+        int count = (int16_t)rd16(g_mem, CHANNEL_COUNTS + (uint32_t)ch * 2);
+        for (int r = 0; r < count && r < 16; r++) {
+            uint32_t st = rd32(g_mem, CHANNEL_RECORDS + (uint32_t)ch * 0x300u + (uint32_t)r * 0x30u + 2);
+            if (st && g_mem[st + STAFF_STATE] == 1 && rd32(g_mem, st + STAFF_CLUB) == club) {
+                if (staff_out) *staff_out = st;
+                return ch;
+            }
+        }
+    }
+    return 0;
+}
+
+/* This channel watches the match, running (top screen the match screen of our entry, state 4). */
+static int watching(int ch, uint32_t e)
+{
+    uint32_t node = rd32(g_mem, TOP_SCREEN(ch));
+    return node && rd32(g_mem, node) == MATCH_SCREEN && rd32(g_mem, node + 0x14) == e && rd32(g_mem, node + 0x1c) == 4;
+}
+
 /* The full statistics of the match for the site (docs/research/2026-11-09-liga-match-stats.md): the team blocks
  * (Estatisticas Jogo 0x71e750, Zonas Accao 0x720a32), the player rows (Dados <club> 0x721cd0) and the commentary,
  * each logged entry through its own text function 0x6d8d10 (thiscall, entry, record, fixture id, line; ret 0x10). */
@@ -643,6 +809,7 @@ RT_WRAP(007293f0, liga_record_match)
     uint32_t eng = rt_arg(0), rec = rt_arg(1);
     uint32_t fix = eng ? rd32(g_mem, eng + 0x4792u) : 0;
     if (phase == P_RUN && is_our(fix)) {
+        end_fixup(eng);                                     /* an early end: the minutes after the limit */
         card_n = 0;
         card_record = rec;
         uint32_t ev = rd32(g_mem, eng + 0x8f7au);
@@ -695,6 +862,10 @@ static void report(uint32_t fix, uint32_t entry, uint32_t rec)
     fprintf(f, "hg=%d\nag=%d\n", home_first ? hg : ag, home_first ? ag : hg);
     if (g[6] >= 0) fprintf(f, "hp=%d\nap=%d\n", home_first ? g[6] : g[7], home_first ? g[7] : g[6]);
     fprintf(f, "record=%d\n", (int32_t)rd32(g_mem, fix + 8));
+    if (interrupted_min) fprintf(f, "interrupted=%d\n", interrupted_min);
+    if (limit_min) fprintf(f, "limit=%d\n", limit_min);
+    for (int i = 0; i < drop_n; i++)
+        fprintf(f, "drop=%s;%s;%d;%d\n", drops[i].side, drops[i].who, drops[i].minute, drops[i].back_s);
     for (int i = 0; i < 50; i++) {
         uint32_t e = rec + 0x57u + 4u * (uint32_t)i;
         if (g_mem[e] == 0xff) break;
@@ -762,6 +933,35 @@ void o_007615d0(void);
 /* The menu bar handler, cdecl (s16 widget): most screens' inputs end here. */
 RT_WRAP(007615d0, liga_menu_bar)
 {
+    /* A manager who dropped during the match and took his club back (Manager Status, which passes every widget here,
+     * -1 too, 0x820d14): straight back to the match screen as Continue -> "Proceed to the match?" does
+     * (0x725d6d..0x725dc5), registered as a viewer and ready (as 0x6b46d3, 0x6b52d1). He presses Kick Off Match and
+     * the pause ends when both watch it. */
+    int ch = (int16_t)rd16(g_mem, CUR_CHANNEL);
+    if (held && paused_view && ch > 0 && ch < 16 && phase == P_RUN) {
+        uint32_t e = our_entry(), v = e ? rd32(g_mem, e + 0x5b) : 0, sh = 0, sa = 0;
+        int ch_h = channel_of(club_home, &sh), ch_a = channel_of(club_away, &sa);
+        uint32_t staff = ch_h == ch ? sh : ch_a == ch ? sa : 0;
+        int mine = staff != 0;
+        uint32_t node = rd32(g_mem, TOP_SCREEN(ch));
+        uint32_t a1[1] = {staff};
+        if (v && mine && staff && !entry_over(e) && !(node && rd32(g_mem, node) == MATCH_SCREEN) &&
+            !call_this(FN_IS_HOLIDAY, rd32(g_mem, HUMANS), 1, a1)) {
+            Cpu saved = cpu;
+            cpu.ecx = SCREENS;
+            rt_callback(FN_SCREENS_BASE, 0, NULL);
+            uint32_t a[2] = {staff, e};
+            rt_callback(FN_OPEN_MATCH, 2, a);
+            cpu = saved;
+            uint32_t at = v + 5u + 4u * (uint32_t)ch;
+            if (!rd32(g_mem, at)) { wr32(g_mem, at, 1); g_mem[v + 0x105]++; }
+            at = v + 0x45u + 4u * (uint32_t)ch;
+            if (!rd32(g_mem, at)) { wr32(g_mem, at, 1); g_mem[v + 0x106]++; }
+            fprintf(stderr, "recomp: liga: channel %d back at the match screen\n", ch);
+            rt_ret_cdecl((uint32_t)-4);
+            return;
+        }
+    }
     if (want_open) {
         Cpu saved = cpu;
         if (want_open == S_OPEN_DETAILS) {
@@ -853,6 +1053,119 @@ static int match_finished(void)
     return 0;
 }
 
+/* ---------- a human who drops (docs/research/2026-11-09-liga-disconnect.md) ---------- */
+
+static int interrupting;
+
+static void add_drop(const char *side, uint32_t staff)
+{
+    if (drop_n >= 32) return;
+    Drop *d = &drops[drop_n++];
+    snprintf(d->side, sizeof d->side, "%s", side);
+    snprintf(d->who, sizeof d->who, "%s", staff ? staff_name(staff) : "?");
+    d->minute = live_started && !end_state ? live_minute : -1;
+    d->back_s = -1;
+    d->at = SDL_GetTicks64();
+    char p[1100];
+    out_path(p, sizeof p, "desconexoes.txt");
+    FILE *f = fopen(p, "a");
+    if (f) { fprintf(f, "drop=%s;%s;%d\n", d->side, d->who, d->minute); fclose(f); }
+    char m[256];
+    snprintf(m, sizeof m, "jogo pausado: o tecnico %s (%s) desconectou%s", d->who, side, d->minute > 0 ? "" : " antes da partida");
+    set_msg(m);
+}
+
+static void add_back(const char *side)
+{
+    for (int i = drop_n - 1; i >= 0; i--)
+        if (!strcmp(drops[i].side, side) && drops[i].back_s < 0) {
+            drops[i].back_s = (int)((SDL_GetTicks64() - drops[i].at) / 1000);
+            char p[1100];
+            out_path(p, sizeof p, "desconexoes.txt");
+            FILE *f = fopen(p, "a");
+            if (f) { fprintf(f, "back=%s;%s;%d\n", side, drops[i].who, drops[i].back_s); fclose(f); }
+            char m[256];
+            snprintf(m, sizeof m, "o tecnico %s (%s) voltou depois de %d s", drops[i].who, side, drops[i].back_s);
+            set_msg(m);
+            return;
+        }
+}
+
+/* cmd.txt from the sidecar: "interromper=1" ends the friendly now (the site's Remarcar after a drop). */
+static void read_cmd(void)
+{
+    char p[1100];
+    out_path(p, sizeof p, "cmd.txt");
+    FILE *f = fopen(p, "r");
+    if (!f) return;
+    char line[128];
+    int stop = 0;
+    while (fgets(line, sizeof line, f)) if (!strncmp(line, "interromper=1", 13)) stop = 1;
+    fclose(f);
+    remove(p);
+    if (!stop || interrupting) return;
+    uint32_t e = our_entry(), eng = e ? rd32(g_mem, e + 0x57) : 0;
+    if (!eng || entry_over(e)) {
+        /* nothing played: no result; the sidecar ends the program */
+        char q[1100];
+        out_path(q, sizeof q, "cancelado.txt");
+        FILE *c = fopen(q, "w");
+        if (c) { fputs("ok\n", c); fclose(c); }
+        set_msg("partida nao iniciada: host encerrado");
+        phase = P_DONE;
+        write_status("");
+        win_quit_now();
+        return;
+    }
+    interrupting = 1;
+    interrupted_min = (int16_t)rd16(g_mem, eng + ENG_CLOCK) / 11 + 1;
+    jump_to_full_time(eng, interrupted_min);
+    pause_match(e, 0);
+    held = 0;
+    char m[128];
+    snprintf(m, sizeof m, "partida interrompida aos %d'", interrupted_min);
+    set_msg(m);
+    write_status("");
+}
+
+/* Every input poll in RUN: who is here, the drops, the pause and the held days. */
+static void liga_hold(void)
+{
+    uint32_t sh = 0, sa = 0;
+    int h = test_mode || channel_of(club_home, &sh), a = test_mode || channel_of(club_away, &sa);
+    static uint32_t last_staff[2];
+    if (sh) last_staff[0] = sh;
+    if (sa) last_staff[1] = sa;
+    uint32_t e = our_entry(), eng = e ? rd32(g_mem, e + 0x57) : 0;
+    int over = entry_over(e);
+    if (eng) {
+        live_started = 1;
+        if (!over && !end_state) live_minute = (int16_t)rd16(g_mem, eng + ENG_CLOCK) / 11 + 1;
+    }
+    if (end_state == 1 && over) { end_fixup(eng); live_minute = end_min; }   /* the screens show the last minute */
+    if (limit_min > 0 && !win_random_hook) win_random_hook = liga_random;
+    int changed = 0;
+    if (!h != absent_home) { absent_home = !h; changed = 1; if (absent_home) add_drop("home", last_staff[0]); else add_back("home"); }
+    if (!a != absent_away) { absent_away = !a; changed = 1; if (absent_away) add_drop("away", last_staff[1]); else add_back("away"); }
+    int ch_h = channel_of(club_home, NULL), ch_a = channel_of(club_away, NULL);
+    int both_watch = !eng || (watching(ch_h, e) && watching(ch_a, e));
+    int hold = !interrupting && !over && (absent_home || absent_away || (paused_view && !both_watch));
+    if (!test_mode) pause_match(e, hold);
+    if (hold) {
+        /* the day and the match day cannot end with a club missing: the host's channel stays not ready and its holiday
+         * stamp fresh (as Latest Scores does, 0x71b436..0x71b444), so the holiday continue does not fire */
+        g_mem[CHANNEL_RECORDS + 0x1e] = 0;
+        uint32_t staff = host_staff();
+        if (staff) {
+            uint32_t ms = call_c(FN_MS, 0, NULL);
+            uint32_t args[2] = {ms, staff};
+            call_this(FN_STAMP, rd32(g_mem, HUMANS), 2, args);
+        }
+    }
+    if (hold != held) { held = hold; changed = 1; if (!hold && live_started) set_msg("partida retomada"); }
+    if (changed) write_status(!absent_home && !absent_away ? "home,away" : absent_home && absent_away ? "" : absent_home ? "away" : "home");
+}
+
 /* ---------- each input poll of the host ---------- */
 
 static void liga_poll(void)
@@ -867,8 +1180,11 @@ static void liga_poll(void)
         report_screens(now);
         return;
     }
+    if (phase == P_RUN && club_home && club_away && !prep_mode) liga_hold();
     if (now - last < 1000) return;
     last = now;
+    if (phase == P_RUN && !prep_mode) read_cmd();
+    if (phase != P_RUN && phase != P_WAIT_PLAYERS && phase != P_START) return;
     if (!club_home) club_home = club_by_name(job_home);
     if (!club_away) club_away = club_by_name(job_away);
     uint32_t staff = host_staff();
@@ -944,7 +1260,7 @@ static void liga_poll(void)
          * call (the news screen calls it only for Continue, 0x7896a7..0x7896be; the squad screen on a stop day):
          * after 10 s on such a screen, the host's channel is marked ready (record 0 +0x1e). */
         static uint64_t idle_since;
-        if (build && build != 0x81ff10u && !g_mem[0xb74c42u]) {
+        if (!held && build && build != 0x81ff10u && !g_mem[0xb74c42u]) {
             if (!idle_since) idle_since = now;
             else if (now - idle_since > 10000) {
                 g_mem[0xb74c42u] = 1;
@@ -965,7 +1281,7 @@ static void liga_poll(void)
          * connection still open): after 90 s on Latest Scores with the match finished, every channel is marked
          * ready (record 0 +0x1e), so the monitor returns and the result is recorded (0x6b481a..0x6b48bc). */
         static uint64_t over_since;
-        if (build == 0x71b300u && match_finished()) {
+        if (!held && build == 0x71b300u && match_finished()) {
             if (!over_since) over_since = now;
             else if (now - over_since > 90000) {
                 for (uint32_t ch = 0; ch < 16; ch++)

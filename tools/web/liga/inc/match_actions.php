@@ -59,12 +59,25 @@ function save_result(array $m, array $r, string $source): void
     $ag = (int)($r['ag'] ?? -1);
     if ($hg < 0 || $ag < 0 || $hg > 99 || $ag > 99) throw new RuntimeException('Placar inválido.');
     $pen = fn($k) => isset($r[$k]) && $r[$k] !== '' && $r[$k] !== null ? (int)$r[$k] : null;
+    /* Jogo em partes: a parte anterior (interrompida por desconexão) soma; os minutos desta parte vêm depois dela. */
+    $off = (int)($m['part_min'] ?? 0);
+    $prev = json_decode($m['part_data'] ?? '', true) ?: [];
+    if (!empty($r['interrupted'])) { save_part($m, $r, $source); return; }
+    $events = $r['events'] ?? null;
+    if ($off > 0 && $events !== null) {
+        foreach ($events as &$e) if (isset($e['minute']) && $e['minute'] !== null && $e['minute'] !== '') $e['minute'] = (int)$e['minute'] + $off;
+        unset($e);
+        $events = array_merge($prev['events'] ?? [], $events);
+    }
+    if ($off > 0) { $hg += (int)$m['part_hg']; $ag += (int)$m['part_ag']; }
+    $report = $r['report'] ?? null;
+    if ($off > 0 && is_array($report)) $report['parts'] = array_merge($prev['parts'] ?? [], [['from' => $off + 1, 'to' => 90, 'hg' => (int)$r['hg'], 'ag' => (int)$r['ag']]]);
     db()->beginTransaction();
     upd('matches', ['hg' => $hg, 'ag' => $ag, 'hp' => $pen('hp'), 'ap' => $pen('ap'), 'status' => 'preliminary', 'finished_at' => now(),
-        'wo_team' => null, 'report' => json_encode($r['report'] ?? null, JSON_UNESCAPED_UNICODE)], 'id = ?', [$m['id']]);
-    if (isset($r['events'])) {
+        'wo_team' => null, 'report' => json_encode($report, JSON_UNESCAPED_UNICODE), 'interrupt_req' => 0], 'id = ?', [$m['id']]);
+    if ($events !== null) {
         q("DELETE FROM events WHERE match_id = ? AND type NOT IN ('suspend','injury_out','clear')", [$m['id']]);
-        foreach ($r['events'] as $e) {
+        foreach ($events as $e) {
             $side = $e['side'] ?? $e[0] ?? '';
             $tid = $side === 'home' ? $m['home_id'] : ($side === 'away' ? $m['away_id'] : (int)$side);
             if (!in_array((int)$tid, [(int)$m['home_id'], (int)$m['away_id']], true)) continue;
@@ -77,7 +90,33 @@ function save_result(array $m, array $r, string $source): void
         }
     }
     db()->commit();
-    logmsg((int)$m['id'], "Resultado preliminar $hg x $ag ($source)");
+    logmsg((int)$m['id'], "Resultado preliminar $hg x $ag ($source)" . ($off > 0 ? " — soma das duas partes (minutos 1–$off e " . ($off + 1) . '–90)' : ''));
+}
+
+/* Uma parte interrompida (técnico caiu e não voltou; o outro pediu para remarcar): o mediador encerrou a partida no
+ * minuto em que parou. Placar, eventos e estatísticas dessa parte ficam guardados; o jogo volta para "a marcar" e,
+ * no jogo remarcado, valem só os minutos que faltam (o mediador encerra a partida nesse minuto). */
+function save_part(array $m, array $r, string $source): void
+{
+    $off = (int)($m['part_min'] ?? 0);
+    $min = max(1, min(89, (int)$r['interrupted']));
+    $prev = json_decode($m['part_data'] ?? '', true) ?: [];
+    $events = $prev['events'] ?? [];
+    foreach ($r['events'] ?? [] as $e) {
+        if (isset($e['minute']) && $e['minute'] !== null && $e['minute'] !== '') $e['minute'] = min((int)$e['minute'], $min) + $off;
+        $events[] = $e;
+    }
+    $hg = (int)$m['part_hg'] + (int)$r['hg'];
+    $ag = (int)$m['part_ag'] + (int)$r['ag'];
+    $total = $off + $min;
+    $parts = array_merge($prev['parts'] ?? [], [['from' => $off + 1, 'to' => $total, 'hg' => (int)$r['hg'], 'ag' => (int)$r['ag'],
+        'drops' => $r['report']['drops'] ?? []]]);
+    upd('matches', ['status' => 'pending', 'sched_at' => null, 'prop_team' => null, 'ok_home' => 0, 'ok_away' => 0, 'reschedules' => (int)$m['reschedules'] + 1,
+        'part_min' => $total, 'part_hg' => $hg, 'part_ag' => $ag, 'kicked_off' => null, 'live' => null, 'interrupt_req' => 0,
+        'part_data' => json_encode(['events' => $events, 'parts' => $parts], JSON_UNESCAPED_UNICODE)], 'id = ?', [$m['id']]);
+    q('DELETE FROM presence WHERE match_id = ?', [$m['id']]);
+    logmsg((int)$m['id'], "Partida interrompida aos {$total}' (desconexão), placar parcial $hg x $ag ($source). Faltam " . (90 - $total) .
+        ' minutos: no jogo remarcado valem só os minutos 1 a ' . (90 - $total) . ' (' . ($total + 1) . "' a 90' na súmula).");
 }
 
 /* Linhas do formulário de súmula ("Jogador; tipo; minuto" por linha) para eventos. */
@@ -123,7 +162,7 @@ function match_action(array $m, array $comp, string $act, array $in, array $file
             if ($m['status'] !== 'proposed' || $m['prop_team'] == $mine) throw new RuntimeException('Não há horário do adversário para confirmar.');
             upd('matches', ['ok_home' => 1, 'ok_away' => 1, 'status' => 'scheduled'], 'id = ?', [$id]);
             logmsg($id, 'Horário confirmado pelos dois: ' . fmt_dt($m['sched_at']));
-            return 'Jogo marcado! Ele abre aqui ' . $s['open_before_min'] . ' minutos antes.';
+            return 'Jogo marcado! A sala do jogo abre aqui na hora marcada.';
         case 'reject':
             $need_owner();
             upd('matches', ['status' => 'pending', 'sched_at' => null, 'prop_team' => null, 'ok_home' => 0, 'ok_away' => 0], 'id = ?', [$id]);
@@ -133,7 +172,17 @@ function match_action(array $m, array $comp, string $act, array $in, array $file
             if (!$mod) {
                 $need_owner();
                 if ($m['status'] !== 'scheduled') throw new RuntimeException('Só um jogo marcado pode ser remarcado.');
-                if ($st['open'] && time() < $st['wo_at']) throw new RuntimeException('A sala já abriu; espere ' . $s['wo_after_min'] . ' minutos após o horário para remarcar.');
+                if ($st['phase'] === 'live') throw new RuntimeException('A partida está em andamento: ela vai até o fim.');
+                if ($st['phase'] === 'paused' && !$st['can_resched'])
+                    throw new RuntimeException('O adversário caiu: ele tem ' . room_cfg('drop_wait_min', $comp) . ' minutos para voltar antes de poder remarcar.');
+                if ($st['phase'] === 'room' && !$st['can_resched']) throw new RuntimeException('A sala já abriu; espere ' . $s['wo_after_min'] . ' minutos após o horário para remarcar.');
+            }
+            if ($m['kicked_off'] && $m['status'] === 'scheduled') {
+                /* A partida começou: o mediador encerra no minuto em que parou e guarda essa parte (placar, estatísticas,
+                 * prints); o jogo volta para "a marcar" quando o resultado parcial chegar (api/result.php). */
+                upd('matches', ['interrupt_req' => 1], 'id = ?', [$id]);
+                logmsg($id, 'Remarcação pedida com a partida pausada: o mediador encerra a partida no minuto em que parou');
+                return 'Pedido enviado: o mediador encerra a partida no minuto em que parou e guarda o placar parcial. Em seguida o jogo volta para "a marcar".';
             }
             upd('matches', ['status' => 'pending', 'sched_at' => null, 'prop_team' => null, 'ok_home' => 0, 'ok_away' => 0, 'reschedules' => (int)$m['reschedules'] + 1], 'id = ?', [$id]);
             q('DELETE FROM presence WHERE match_id = ?', [$id]);
@@ -141,10 +190,13 @@ function match_action(array $m, array $comp, string $act, array $in, array $file
             return 'Jogo voltou para "a marcar". Combinem o novo horário.';
         case 'wo':
             $need_owner();
-            if (!$st['can_wo'] || !isset($st['present'][$mine])) throw new RuntimeException('O WO só pode ser pedido por quem está na sala, ' . $s['wo_after_min'] . ' minutos após o horário, com o adversário ausente.');
+            if ($m['status'] !== 'scheduled' || !wo_team_ok($st, $mine))
+                throw new RuntimeException($st['phase'] === 'paused'
+                    ? 'O WO por desconexão só pode ser pedido ' . room_cfg('drop_wait_min', $comp) . ' minutos depois da queda, por quem ficou no jogo.'
+                    : 'O WO só pode ser pedido por quem está na sala, ' . $s['wo_after_min'] . ' minutos após o horário, com o adversário ausente.');
             $g = (int)$s['wo_goals'];
             upd('matches', ['status' => 'wo', 'wo_team' => $mine, 'hg' => $side === 'home' ? $g : 0, 'ag' => $side === 'away' ? $g : 0, 'finished_at' => now()], 'id = ?', [$id]);
-            logmsg($id, 'WO pedido por ' . team($mine)['name']);
+            logmsg($id, 'WO pedido por ' . team($mine)['name'] . ($st['phase'] === 'paused' ? ' (o adversário caiu durante a partida e não voltou)' : ''));
             return 'WO registrado. A moderação pode revisar.';
         case 'result':
             if (!$mod) { $need_owner(); if ($m['status'] !== 'scheduled') throw new RuntimeException('Resultado já enviado.'); }

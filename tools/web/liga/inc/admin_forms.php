@@ -14,7 +14,7 @@ function settings_from_post(array $p): array
         'ko_legs' => max(1, min(2, (int)($p['ko_legs'] ?? 1))), 'final_legs' => max(1, min(2, (int)($p['final_legs'] ?? 1))),
         'start' => $p['start'] ?: date('Y-m-d'), 'interval_days' => max(1, (int)($p['interval_days'] ?? 7)),
         'game_start' => trim($p['game_start'] ?? ''), 'game_step' => max(0, (int)($p['game_step'] ?? 7)),
-        'open_before_min' => (int)($p['open_before_min'] ?? 30), 'wo_after_min' => (int)($p['wo_after_min'] ?? 15),
+        'open_before_min' => 0, 'wo_after_min' => (int)($p['wo_after_min'] ?? 20),
         'wo_goals' => (int)($p['wo_goals'] ?? 3), 'yellow_limit' => max(1, (int)($p['yellow_limit'] ?? 3)), 'red_games' => max(1, (int)($p['red_games'] ?? 1)),
         'count_preliminary' => !empty($p['count_preliminary']) ? 1 : 0,
     ];
@@ -44,8 +44,8 @@ function settings_fields(array $s): void
     <label>Data no jogo da 1ª rodada (dd/mm/aaaa)<input name="game_start" placeholder="28/08/2002" value="<?= h($s['game_start']) ?>"></label>
     <label>Dias no jogo entre rodadas<input type="number" name="game_step" min="0" value="<?= (int)$s['game_step'] ?>"></label>
   </div>
+  <p class="muted" style="margin:0">WO, gols do WO e suspensões vêm das regras da temporada (Painel → Temporadas); aqui dá para mudar só nesta competição.</p>
   <div class="row">
-    <label>Abre X min antes<input type="number" name="open_before_min" value="<?= (int)$s['open_before_min'] ?>"></label>
     <label>WO após X min<input type="number" name="wo_after_min" value="<?= (int)$s['wo_after_min'] ?>"></label>
     <label>Gols do WO<input type="number" name="wo_goals" value="<?= (int)$s['wo_goals'] ?>"></label>
   </div>

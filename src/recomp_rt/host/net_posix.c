@@ -160,6 +160,12 @@ int hn_set_keepalive(hn_sock s, int idle_s, int interval_s, int count)
 #ifdef TCP_KEEPCNT
     if (setsockopt((int)s, IPPROTO_TCP, TCP_KEEPCNT, &count, sizeof count) < 0) return fail_errno();
 #endif
+#if defined(RECOMP_LIGA) && defined(TCP_USER_TIMEOUT)
+    /* League host: a player whose line dies while the host is sending (the match) is dropped after 30 s instead of the
+     * system's retransmission limit (about 15 min), so the match is paused at once (liga_host.c). */
+    unsigned int user_timeout_ms = 30000;
+    setsockopt((int)s, IPPROTO_TCP, TCP_USER_TIMEOUT, &user_timeout_ms, sizeof user_timeout_ms);
+#endif
     (void)interval_s, (void)count;
     return 0;
 }

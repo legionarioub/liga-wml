@@ -9,6 +9,10 @@ if (!$c['host']) json_out(['error' => 'Só o mediador.'], 403);
 $in = json_body();
 $season = (int)($in['season'] ?? 0);
 if (!val('SELECT id FROM seasons WHERE id = ?', [$season])) json_out(['error' => 'Temporada desconhecida.'], 400);
+if (!empty($in['error'])) {                      /* a leitura falhou no mediador: o painel mostra o motivo */
+    kv_set('roster_error', date('d/m H:i') . ' — ' . mb_substr((string)$in['error'], 0, 300));
+    json_out(['ok' => true]);
+}
 $done = 0;
 db()->beginTransaction();
 foreach ($in['clubs'] ?? [] as $club) {
@@ -26,4 +30,5 @@ foreach ($in['clubs'] ?? [] as $club) {
 }
 db()->commit();
 kv_set('roster_request', null);
+kv_set('roster_error', null);
 json_out(['ok' => true, 'clubs' => $done]);

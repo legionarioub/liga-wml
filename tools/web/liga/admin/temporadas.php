@@ -5,6 +5,32 @@ require __DIR__ . '/_nav.php';
 require_admin();
 $cur = current_season();
 
+/* As regras do formulário; ao salvar, valem também para as competições da temporada (WO, suspensões). */
+function rules_from_post(array $p): array
+{
+    $r = [];
+    foreach (RULES_DEFAULT as $k => $v) $r[$k] = isset($p['rules'][$k]) && $p['rules'][$k] !== '' ? max(0, (int)$p['rules'][$k]) : $v;
+    $r['host_window_min'] = max($r['host_window_min'], $r['wo_after_min']);
+    return $r;
+}
+function apply_rules(int $season, array $r): int
+{
+    $n = 0;
+    foreach (all('SELECT id, settings FROM comps WHERE season_id = ?', [$season]) as $c) {
+        $s = json_decode($c['settings'] ?? '', true) ?: [];
+        foreach (['wo_after_min', 'wo_goals', 'yellow_limit', 'red_games'] as $k) $s[$k] = $r[$k];
+        upd('comps', ['settings' => json_encode($s)], 'id = ?', [$c['id']]);
+        $n++;
+    }
+    return $n;
+}
+function rules_fields(array $r): void
+{
+    echo '<div class="rules">';
+    foreach (RULES_LABELS as $k => $l) echo '<label>' . h($l) . '<input type="number" min="0" name="rules[' . $k . ']" value="' . (int)$r[$k] . '"></label>';
+    echo '</div>';
+}
+
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     check_csrf();
     $act = $_POST['act'] ?? '';
@@ -13,13 +39,17 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         if ($name === '') { flash('Dê um nome à temporada.', 'err'); redirect('admin/temporadas.php'); }
         q("UPDATE seasons SET status = 'closed', closed = ? WHERE status = 'active'", [now()]);
         q("UPDATE comps SET status = 'finished' WHERE season_id IN (SELECT id FROM seasons WHERE status = 'closed') AND status = 'active'");
-        $id = ins('seasons', ['name' => $name, 'status' => 'active', 'save_file' => trim($_POST['save_file'] ?? '') ?: null, 'created' => now()]);
+        $id = ins('seasons', ['name' => $name, 'status' => 'active', 'save_file' => trim($_POST['save_file'] ?? '') ?: null, 'created' => now(),
+            'rules' => json_encode(rules_from_post($_POST))]);
         kv_set('roster_request', (string)$id);
         unset($_SESSION['comp']);
         flash("Temporada \"$name\" criada; a anterior foi encerrada. Crie ou importe as competições dela e os elencos serão lidos do save.");
     } elseif ($act === 'save') {
-        upd('seasons', ['name' => trim($_POST['name'] ?? '') ?: $cur['name'], 'save_file' => trim($_POST['save_file'] ?? '') ?: null], 'id = ?', [(int)$_POST['id']]);
-        flash('Temporada salva.');
+        $r = rules_from_post($_POST);
+        upd('seasons', ['name' => trim($_POST['name'] ?? '') ?: $cur['name'], 'save_file' => trim($_POST['save_file'] ?? '') ?: null,
+            'rules' => json_encode($r)], 'id = ?', [(int)$_POST['id']]);
+        $n = apply_rules((int)$_POST['id'], $r);
+        flash("Temporada salva. Regras aplicadas a $n competição(ões) dela; os jogos marcados passam a seguir os novos prazos.");
     } elseif ($act === 'close') {
         q("UPDATE seasons SET status = 'closed', closed = ? WHERE id = ?", [now(), (int)$_POST['id']]);
         q("UPDATE comps SET status = 'finished' WHERE season_id = ?", [(int)$_POST['id']]);
@@ -39,7 +69,21 @@ admin_nav('temporadas.php');
 $seasons = all('SELECT s.*, (SELECT COUNT(*) FROM comps WHERE season_id = s.id) nc, (SELECT COUNT(*) FROM team_players WHERE season_id = s.id) np
                 FROM seasons s ORDER BY id DESC');
 $pending = kv_get('roster_request');
+$seen = (int)kv_get('mediator_seen');
+$ver = kv_get('mediator_version');
+$rerr = kv_get('roster_error');
 ?>
+<div class="card">
+  <?php if (!$seen || time() - $seen > 120): ?>
+    <p class="note warn"><b>Mediador sem contato com o site</b><?= $seen ? ' desde ' . h(date('d/m H:i', $seen)) : '' ?>. Os elencos e os jogos só andam com a janela
+      "Liga - Mediador" aberta no servidor (atalho na área de trabalho), com a mesma chave do config.php.</p>
+  <?php elseif ($ver === 'antiga'): ?>
+    <p class="note warn"><b>O mediador aberto é de uma versão antiga</b> e não lê elencos. Rode o atualizar.bat do pacote novo e abra de novo o atalho "Liga - Mediador".</p>
+  <?php else: ?>
+    <p class="note ok">Mediador conectado (visto há <?= time() - $seen ?> s, versão <?= h($ver) ?>).</p>
+  <?php endif ?>
+  <?php if ($pending && $rerr): ?><p class="note warn">Última tentativa de ler os elencos falhou: <?= h($rerr) ?>. O mediador tenta de novo a cada 10 minutos.</p><?php endif ?>
+</div>
 <div class="grid2">
   <div>
   <?php foreach ($seasons as $s): ?>
@@ -55,6 +99,8 @@ $pending = kv_get('roster_request');
           <label>Nome<input name="name" value="<?= h($s['name']) ?>"></label>
           <label>Save da temporada (arquivo na pasta do GS Mod)<input name="save_file" value="<?= h($s['save_file']) ?>" placeholder="WML ED22 Oficial.sav"></label>
         </div>
+        <h3 style="margin:6px 0 0">Regras da temporada</h3>
+        <?php rules_fields(season_rules($s)) ?>
         <div class="btns">
           <button class="btn" name="act" value="save">Salvar</button>
           <button class="btn ghost" name="act" value="roster">Atualizar elencos do save</button>
@@ -74,6 +120,9 @@ $pending = kv_get('roster_request');
     <form method="post" class="stack"><?= csrf_field() ?>
       <label>Nome<input name="name" required placeholder="Temporada 22"></label>
       <label>Save da temporada (arquivo na pasta do GS Mod)<input name="save_file" placeholder="WML ED22 Oficial.sav"></label>
+      <h3 style="margin:6px 0 0">Regras</h3>
+      <p class="muted" style="margin:0">Começam iguais às da temporada atual; mude o que quiser para a nova.</p>
+      <?php rules_fields(season_rules($cur)) ?>
       <button class="btn" name="act" value="new" data-confirm="Encerrar a temporada atual e começar uma nova?">Criar temporada</button>
     </form>
     <p class="muted">O mediador usa o save da temporada da competição de cada jogo. Coloque o arquivo na pasta do GS Mod do servidor.</p>

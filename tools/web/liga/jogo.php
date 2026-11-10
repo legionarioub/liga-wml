@@ -82,41 +82,95 @@ page_head($home['name'] . ' x ' . $away['name'], $comp, 'jogos.php');
   </div>
 <?php endif ?>
 
-<?php /* ---------- sala do jogo ---------- */ if ($m['status'] === 'scheduled'): ?>
-  <div class="card" <?= $mine && $st['open'] ? 'data-presence="' . (int)$m['id'] . '" data-url="api/presence.php"' : '' ?>>
+<?php /* ---------- sala do jogo ---------- */ if ($m['status'] === 'scheduled'):
+    $absent_names = implode(' e ', array_map(fn($t) => $tb[$t]['name'] ?? '', $st['absent']));
+    $hm = fn($t) => date('H:i', $t);
+    $resched_note = $m['kicked_off'] ? 'a partida é encerrada no minuto em que parou (placar, estatísticas e prints dessa parte ficam guardados) e o jogo volta para "a marcar"; no jogo remarcado valem só os minutos que faltam'
+                                     : 'o jogo volta para "a marcar"'; ?>
+  <div class="card" <?= $mine && $st['open'] && in_array($st['phase'], ['room', 'live', 'paused'], true) ? 'data-presence="' . (int)$m['id'] . '" data-url="api/presence.php"' : '' ?>>
     <h2>Sala do jogo</h2>
-    <?php if (!$st['open']): ?>
-      <p>O jogo abre <?= (int)$s['open_before_min'] ?> minutos antes do horário: em <span class="countdown" data-until="<?= $st['opens_at'] ?>" data-done="agora" data-reload="1"></span>.</p>
+    <?php if ((int)$m['part_min'] > 0): ?>
+      <p class="note warn">Continuação de partida interrompida: valem só os minutos <b>1 a <?= 90 - (int)$m['part_min'] ?></b> deste jogo
+        (<?= (int)$m['part_min'] + 1 ?>' a 90' na súmula). O mediador encerra a partida nesse minuto. Placar até aqui: <b><?= (int)$m['part_hg'] ?> x <?= (int)$m['part_ag'] ?></b>.</p>
+    <?php endif ?>
+    <?php if ($st['phase'] === 'wait'): ?>
+      <p>A sala abre na hora marcada (<?= $hm($st['opens_at']) ?>): em <span class="countdown" data-until="<?= $st['opens_at'] ?>" data-done="agora" data-reload="1"></span>.</p>
+      <p class="muted">Os dois técnicos têm até <?= $hm($st['wo_at']) ?> para entrar. A partida precisa começar até <?= $hm($st['deadline']) ?>; depois disso o host fecha.</p>
     <?php else: ?>
-      <?php if ($mine): ?>
+      <?php if ($m['interrupt_req']): ?>
+        <p class="note warn">Remarcação pedida: o mediador está encerrando a partida no minuto em que parou e guardando o placar parcial. Em instantes o jogo volta para "a marcar".</p>
+      <?php elseif ($st['phase'] === 'live'): ?>
+        <p class="note ok">⚽ Partida em andamento<?= !empty($st['live']['minute']) ? ' — ' . (int)$st['live']['minute'] . "'" : '' ?>. Ela vai até o fim.</p>
+      <?php elseif ($st['phase'] === 'paused'): ?>
+        <div class="note warn">⏸ Partida pausada<?= !empty($st['live']['minute']) ? ' aos ' . (int)$st['live']['minute'] . "'" : '' ?>: <b><?= h($absent_names) ?></b> desconectou.
+          <?php if ($mine && in_array($mine, $st['absent'], true)): ?>
+            <br>Entre de novo no jogo e reassuma seu treinador (Gerir → seu nome): você volta direto para a partida; clique em "Começar jogo" e ela continua.
+            Você tem até <b><?= $hm($st['drop_wo_at']) ?></b>.
+          <?php else: ?>
+            <br>Ele tem até <b><?= $hm($st['drop_wo_at']) ?></b> para voltar<?= $now < $st['drop_wo_at'] ? ' (<span class="countdown" data-until="' . $st['drop_wo_at'] . '" data-done="agora" data-reload="1"></span>)' : '' ?>.
+            Se não voltar, quem ficou pode pedir o WO ou remarcar.
+          <?php endif ?>
+        </div>
+      <?php elseif ($st['phase'] === 'expired'): ?>
+        <p class="note warn">Passou 1 hora do horário e a partida não começou: o host do jogo fechou.</p>
+      <?php endif ?>
+
+      <?php if ($mine && in_array($st['phase'], ['room', 'live', 'paused'], true) && !$m['interrupt_req']): ?>
         <p><a class="btn big green" href="<?= h(cfg('client_url')) ?>?m=<?= (int)$m['id'] ?>&t=<?= h(user_token((int)me()['id'])) ?>" target="_blank" rel="noopener">▶ Entrar no jogo</a></p>
         <?php if (cfg('mediator_ip')): ?><p class="note">Prefere o CM do seu PC? Ligue o Radmin VPN e entre no jogo de rede do endereço
           <b><?= h(cfg('mediator_ip')) ?></b>. O mediador (ABC) espera os dois técnicos e só avança quando os dois times do jogo estiverem lá.
           No jogo: Adicionar Treinador → seu nome → nacionalidade → seu time (só os dois times do jogo aparecem) → Assumir Controlo → Terminar.</p><?php endif ?>
-        <p class="muted">O jogo já abre na partida <?= h($home['name']) ?> x <?= h($away['name']) ?><?= $round['game_date'] ? ', no dia ' . h($round['game_date']) : '' ?>, esperando os dois técnicos.</p>
+        <?php if ($st['phase'] === 'room'): ?><p class="muted">O jogo já abre na partida <?= h($home['name']) ?> x <?= h($away['name']) ?><?= $round['game_date'] ? ', no dia ' . h($round['game_date']) : '' ?>, esperando os dois técnicos.</p><?php endif ?>
       <?php endif ?>
-      <h3>Presentes</h3>
-      <ul class="list" id="presence-list">
-        <?php foreach ($st['present'] as $tid => $p): ?><li>✅ <?= h($tb[$tid]['name']) ?></li><?php endforeach ?>
-        <?php if (!$st['present']): ?><li class="muted">Ninguém na sala ainda.</li><?php endif ?>
-      </ul>
-      <?php if ($now < $st['wo_at']): ?>
-        <p class="muted">Se o adversário não aparecer, o WO fica disponível <?= (int)$s['wo_after_min'] ?> min depois do horário: em
-          <span class="countdown" data-until="<?= $st['wo_at'] ?>" data-done="agora" data-reload="1"></span>.</p>
-      <?php elseif ($mine): ?>
-        <?php if ($st['can_wo'] && isset($st['present'][$mine])): ?>
-          <div class="note warn"><b><?= h($tb[$other]['name']) ?></b> não entrou e já passaram <?= (int)$s['wo_after_min'] ?> minutos do horário.
-            Você pode pedir o WO (vitória por <?= (int)$s['wo_goals'] ?> x 0) ou remarcar com o adversário.</div>
-          <form method="post" class="btns" style="margin-top:10px"><?= csrf_field() ?>
-            <button class="btn red" name="act" value="wo" data-confirm="Confirmar WO a favor do seu time?">Pedir WO</button>
-            <button class="btn ghost" name="act" value="reschedule">Remarcar</button>
-          </form>
-        <?php else: ?>
-          <form method="post" class="btns"><?= csrf_field() ?>
-            <button class="btn ghost" name="act" value="reschedule" data-confirm="Voltar o jogo para 'a marcar'?">Remarcar</button>
-          </form>
+
+      <?php if ($st['phase'] === 'room' || $st['phase'] === 'expired'): ?>
+        <h3>Presentes</h3>
+        <ul class="list" id="presence-list">
+          <?php foreach ($st['phase'] === 'expired' ? $st['seen'] : $st['present'] as $tid => $p): ?><li>✅ <?= h($tb[$tid]['name']) ?></li><?php endforeach ?>
+          <?php if (!($st['phase'] === 'expired' ? $st['seen'] : $st['present'])): ?><li class="muted">Ninguém na sala<?= $st['phase'] === 'expired' ? '' : ' ainda' ?>.</li><?php endif ?>
+        </ul>
+        <?php if ($st['phase'] === 'room' && $now < $st['wo_at']): ?>
+          <p class="muted">Prazo para os dois entrarem: <?= $hm($st['wo_at']) ?> (<span class="countdown" data-until="<?= $st['wo_at'] ?>" data-done="agora" data-reload="1"></span>).
+            Depois disso, quem estiver na sala pode pedir o WO, remarcar ou esperar até <?= $hm($st['deadline']) ?>.</p>
+        <?php elseif ($st['phase'] === 'room'): ?>
+          <p class="muted">A partida precisa começar até <?= $hm($st['deadline']) ?> (<span class="countdown" data-until="<?= $st['deadline'] ?>" data-done="agora" data-reload="1"></span>); depois o host fecha.</p>
         <?php endif ?>
       <?php endif ?>
+
+      <?php if ($mine && !$m['interrupt_req'] && ($st['can_wo'] || $st['can_resched'])): ?>
+        <?php $wo_ok = wo_team_ok($st, $mine); ?>
+        <div class="note" style="margin-top:10px"><b>O que fazer?</b>
+          <?php if ($wo_ok): ?><br>• <b>Pedir WO</b>: vitória por <?= (int)$s['wo_goals'] ?> x 0<?= $m['kicked_off'] ? ' (o placar parcial é descartado)' : '' ?>; o host fecha.<?php endif ?>
+          <br>• <b>Remarcar</b>: <?= h($resched_note) ?>; o host fecha.
+          <?php if ($st['phase'] === 'room'): ?><br>• <b>Esperar</b>: o host fica aberto até <?= $hm($st['deadline']) ?>.<?php elseif ($st['phase'] === 'paused'): ?><br>• <b>Esperar</b>: a partida segue pausada até ele voltar.<?php endif ?>
+        </div>
+        <form method="post" class="btns" style="margin-top:10px"><?= csrf_field() ?>
+          <?php if ($wo_ok): ?><button class="btn red" name="act" value="wo" data-confirm="Confirmar WO a favor do seu time?">Pedir WO</button><?php endif ?>
+          <button class="btn ghost" name="act" value="reschedule" data-confirm="<?= h($m['kicked_off'] ? 'Encerrar a partida no minuto em que parou e remarcar o restante?' : "Voltar o jogo para 'a marcar'?") ?>">Remarcar</button>
+        </form>
+      <?php endif ?>
+    <?php endif ?>
+    <?php if ((is_mod() || $mine) && !empty($st['live']['drops'])): ?>
+      <h3>Desconexões</h3>
+      <ul class="list"><?php foreach ($st['live']['drops'] as $d): ?>
+        <li>🔌 <span class="grow"><?= h($d['who']) ?> <small><?= h(($d['side'] === 'home' ? $home : $away)['name']) ?></small></span>
+          <small><?= $d['minute'] > 0 ? (int)$d['minute'] . "'" : 'antes do início' ?> · <?= $d['back_s'] >= 0 ? 'voltou em ' . intdiv($d['back_s'], 60) . ' min' : 'não voltou' ?></small></li>
+      <?php endforeach ?></ul>
+    <?php endif ?>
+  </div>
+<?php endif ?>
+
+<?php if ($m['status'] === 'pending' && (int)$m['part_min'] > 0): ?>
+  <div class="card"><h2>Partida interrompida</h2>
+    <p>A partida parou aos <b><?= (int)$m['part_min'] ?>'</b> por desconexão. Placar parcial: <b><?= h($home['name']) ?> <?= (int)$m['part_hg'] ?> x <?= (int)$m['part_ag'] ?> <?= h($away['name']) ?></b>.</p>
+    <p>Marquem um novo horário: no jogo remarcado valem só os minutos <b>1 a <?= 90 - (int)$m['part_min'] ?></b> (<?= (int)$m['part_min'] + 1 ?>' a 90' na súmula);
+      o mediador encerra a partida nesse minuto, tira os prints e soma ao placar parcial.</p>
+    <?php $pev = (json_decode($m['part_data'] ?? '', true) ?: [])['events'] ?? []; if ($pev): ?>
+    <table class="tbl events"><tr><th>Min</th><th class="t">Time</th><th class="t">Jogador</th><th class="t">Evento</th></tr>
+      <?php foreach ($pev as $e): $et = ($e['side'] ?? '') === 'home' ? $home : $away; ?>
+        <tr><td><?= isset($e['minute']) && $e['minute'] !== null ? (int)$e['minute'] . "'" : '' ?></td><td class="t"><?= h($et['name']) ?></td>
+          <td class="t"><?= h($e['player'] ?? '') ?></td><td class="t"><?= h(EVENT_TYPES[$e['type'] ?? ''] ?? ($e['type'] ?? '')) ?></td></tr>
+      <?php endforeach ?></table>
     <?php endif ?>
   </div>
 <?php endif ?>

@@ -362,20 +362,63 @@ function suspensions(array $comp): array
 
 /* ---------- estado do jogo (horário, janela, WO) ---------- */
 
+/* Regras da sala do jogo (config.php pode mudar): o mediador prepara uns minutos antes; o host fica aberto até 1 h
+ * depois do horário se a partida não começar; quem cai durante a partida tem 20 min para voltar. */
+function room_cfg(string $k, ?array $comp = null): int
+{
+    if ($k !== 'host_lead_min') return season_rules($comp ? comp_season($comp) : current_season())[$k];
+    return (int)(cfg($k) ?? 5);
+}
+
+/* A situação da sala de um jogo marcado:
+ *   phase: wait (antes do horário), room (sala aberta, partida não começou), expired (passou 1 h sem começar: host
+ *          fechado), live (partida em andamento), paused (pausada: um técnico caiu), off (não está marcado);
+ *   present: times na sala agora; seen: times que estiveram na sala desde o horário;
+ *   can_wo / can_resched para o técnico presente; absent: times que caíram durante a partida. */
 function match_state(array $m, array $comp): array
 {
     $s = comp_settings($comp);
     $now = time();
     $at = ts($m['sched_at']);
-    $st = ['open' => false, 'can_wo' => false, 'present' => [], 'opens_at' => null, 'wo_at' => null];
+    $st = ['open' => false, 'can_wo' => false, 'can_resched' => false, 'present' => [], 'seen' => [], 'opens_at' => null, 'wo_at' => null,
+           'deadline' => null, 'phase' => 'off', 'live' => [], 'absent' => [], 'paused_since' => null, 'drop_wo_at' => null];
     if ($m['status'] !== 'scheduled' || !$at) return $st;
-    $st['opens_at'] = $at - $s['open_before_min'] * 60;
-    $st['wo_at'] = $at + $s['wo_after_min'] * 60;
-    $st['open'] = $now >= $st['opens_at'];
-    foreach (all('SELECT * FROM presence WHERE match_id = ?', [$m['id']]) as $p)
-        if (ts($p['seen']) >= $st['opens_at'] && $now - ts($p['seen']) < 120) $st['present'][(int)$p['team_id']] = $p;
-    $st['can_wo'] = $now >= $st['wo_at'] && count($st['present']) === 1;
+    $st['opens_at'] = $at;
+    $st['wo_at'] = $at + (int)$s['wo_after_min'] * 60;
+    $st['deadline'] = $at + room_cfg('host_window_min', $comp) * 60;
+    $st['open'] = $now >= $at;
+    $st['live'] = json_decode($m['live'] ?? '', true) ?: [];
+    foreach (all('SELECT * FROM presence WHERE match_id = ?', [$m['id']]) as $p) {
+        if (ts($p['seen']) < $at - room_cfg('host_lead_min') * 60) continue;
+        $st['seen'][(int)$p['team_id']] = $p;
+        if ($now - ts($p['seen']) < 120) $st['present'][(int)$p['team_id']] = $p;
+    }
+    foreach ($st['live']['absent'] ?? [] as $side) $st['absent'][] = $side === 'home' ? (int)$m['home_id'] : (int)$m['away_id'];
+    if (!$st['open']) $st['phase'] = 'wait';
+    elseif ($m['kicked_off']) {
+        $st['phase'] = !empty($st['live']['paused']) && $st['absent'] ? 'paused' : 'live';
+        if ($st['phase'] === 'paused') {
+            $st['paused_since'] = ts($st['live']['paused_since'] ?? null) ?: $now;
+            $st['drop_wo_at'] = $st['paused_since'] + room_cfg('drop_wait_min', $comp) * 60;
+            $ok = $now >= $st['drop_wo_at'] && count($st['absent']) === 1;
+            $st['can_wo'] = $st['can_resched'] = $ok;
+        }
+    } else {
+        $st['phase'] = $now > $st['deadline'] ? 'expired' : 'room';
+        $here = $st['phase'] === 'expired' ? $st['seen'] : $st['present'];
+        $st['can_wo'] = $now >= $st['wo_at'] && count($here) === 1;
+        $st['can_resched'] = $now >= $st['wo_at'];
+    }
     return $st;
+}
+
+/* Quem pode pedir o WO: o técnico do time que ficou (o outro faltou ou caiu). */
+function wo_team_ok(array $st, int $team): bool
+{
+    if (!$st['can_wo'] || !$team) return false;
+    if ($st['phase'] === 'paused') return !in_array($team, $st['absent'], true);
+    $here = $st['phase'] === 'expired' ? $st['seen'] : $st['present'];
+    return isset($here[$team]);
 }
 
 function user_side(array $m): ?string
@@ -422,10 +465,12 @@ function player_stats(array $comp_ids, ?int $team = null): array
         $add((int)$e['team_id'], $e['player'], $k, 1);
         if ($k === 'a') $manual_ast[$e['match_id'] . '|' . $e['team_id']] = 1;
     }
+    $played = [];
     foreach (all("SELECT x.* FROM match_players x JOIN matches m ON m.id = x.match_id
                   WHERE m.comp_id IN ($in) AND m.status IN ('preliminary','approved')$tw") as $r) {
         $tid = (int)$r['team_id'];
-        $add($tid, $r['player'], 'j', 1);
+        $k = $r['match_id'] . '|' . $tid . '|' . $r['player'];
+        if (!isset($played[$k])) { $played[$k] = 1; $add($tid, $r['player'], 'j', 1); }   /* um jogo em duas partes conta 1 */
         $add($tid, $r['player'], 'f', (int)$r['fouls']);
         if (!isset($manual_ast[$r['match_id'] . '|' . $tid])) $add($tid, $r['player'], 'a', (int)$r['assists']);
     }
@@ -435,4 +480,23 @@ function player_stats(array $comp_ids, ?int $team = null): array
 function season_comp_ids(int $season): array
 {
     return array_map('intval', array_column(all('SELECT id FROM comps WHERE season_id = ?', [$season]), 'id'));
+}
+
+/* Apaga uma competição com tudo dela: jogos, rodadas, súmulas, prints (arquivos também), VAR, estatísticas, presença,
+ * histórico e votações. */
+function delete_comp(int $cid): void
+{
+    $ids = array_map('intval', array_column(all('SELECT id FROM matches WHERE comp_id = ?', [$cid]), 'id'));
+    foreach (all('SELECT file FROM shots WHERE match_id IN (SELECT id FROM matches WHERE comp_id = ?)', [$cid]) as $f) {
+        $p = __DIR__ . '/../' . ltrim((string)$f['file'], '/');
+        if (is_file($p)) @unlink($p);
+    }
+    db()->beginTransaction();
+    foreach (['events', 'shots', 'vars', 'presence', 'match_stats', 'match_players', 'log'] as $t)
+        q("DELETE FROM $t WHERE match_id IN (SELECT id FROM matches WHERE comp_id = ?)", [$cid]);
+    q('DELETE FROM votes WHERE poll_id IN (SELECT id FROM polls WHERE comp_id = ?)', [$cid]);
+    foreach (['polls', 'matches', 'rounds', 'comp_teams'] as $t) q("DELETE FROM $t WHERE comp_id = ?", [$cid]);
+    q('DELETE FROM comps WHERE id = ?', [$cid]);
+    db()->commit();
+    unset($_SESSION['comp']);
 }
