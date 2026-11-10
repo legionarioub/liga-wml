@@ -1,5 +1,6 @@
 /* The tools build (RECOMP_TOOLS, a pure build): the pure game plus two buttons and nothing else.
- * - Otimizar Tática on the tactics screen (tactic_assistant.c: tactic_optimiser_build, the input wrap 0x89f710).
+ * - Otimizar Tática and the engine marks of the tactics screen, drawn and run by this program alone, so they work
+ *   also when the host of a network game is another program (net_tactics.c).
  * - The Assistant drop-down of the squad screen in place of Clear Squad (assistant.c): Pick best team, Pick most
  *   match-fit team, Pick under-21 team and Clear squad (picker.c, engine_fit.c).
  * The gold ring and tooltips of the tactic assistant stay off (option tactic_assistant has the pure value off), as
@@ -10,17 +11,6 @@
 #include <SDL.h>
 #include <stdio.h>
 #include <string.h>
-
-void o_00899ea0(void);
-void tactic_optimiser_build(void);
-
-/* The tactics screen build (a screen node function): after the original build, the Otimizar Tática button.
- * columns.c does the same in the full build. */
-RT_WRAP(00899ea0, tactics_build)
-{
-    o_00899ea0();
-    if (!rt_unwinding) tactic_optimiser_build();
-}
 
 /* The squad list's clickable names (foreign.c) and the Team views screen (views.c): not in this build. */
 void foreign_cell_button(void) {}

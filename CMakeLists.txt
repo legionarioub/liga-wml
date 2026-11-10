@@ -517,7 +517,8 @@ if(EXISTS "${CM0102_EXE}")
             "${CMAKE_SOURCE_DIR}/src/recomp_rt/pure/stubs.c")
         if(RECOMP_TOOLS)
             list(APPEND RECOMP_WIN "${CMAKE_SOURCE_DIR}/src/recomp_rt/pure/tools.c"
-                "${CMAKE_SOURCE_DIR}/src/recomp_rt/pure/net_focus.c")
+                "${CMAKE_SOURCE_DIR}/src/recomp_rt/pure/net_focus.c"
+                "${CMAKE_SOURCE_DIR}/src/recomp_rt/pure/net_tactics.c")
         endif()
         # The switches of the generator are part of the build, not of the shell that runs make.
         set(RECOMP_GEN_ENV "${CMAKE_COMMAND}" -E env RECOMP_PURE=1 "RECOMP_ANY_EXE=${RECOMP_ANY_EXE}"

@@ -239,8 +239,16 @@ static int on_dialog(uint32_t *obj, int *slot)
     return *obj && *slot >= 0 && *slot <= 10;
 }
 
+#ifdef RECOMP_TOOLS   /* the tools build draws its own marks from the shown screen (net_tactics.c) */
+int net_tactics_active(void);
+void net_tactics_draw(SDL_Renderer *renderer);
+void net_tactics_draw_surface(SDL_Surface *s);
+#endif
 int tactic_assistant_active(void)
 {
+#ifdef RECOMP_TOOLS
+    return net_tactics_active();
+#endif
     uint32_t obj;
     int slot;
     return active(&obj) || on_dialog(&obj, &slot);
@@ -399,6 +407,10 @@ static int paint(void)
 
 void tactic_assistant_draw(SDL_Renderer *renderer)
 {
+#ifdef RECOMP_TOOLS
+    net_tactics_draw(renderer);
+    return;
+#endif
     if (!paint()) return;
     if (layer_owner != renderer || !layer_tex) {
         if (layer_tex) SDL_DestroyTexture(layer_tex);
@@ -413,6 +425,10 @@ void tactic_assistant_draw(SDL_Renderer *renderer)
 
 void tactic_assistant_draw_surface(SDL_Surface *s)
 {
+#ifdef RECOMP_TOOLS
+    net_tactics_draw_surface(s);
+    return;
+#endif
     if (!s || !paint()) return;
     SDL_SetSurfaceBlendMode(layer, SDL_BLENDMODE_BLEND);
     SDL_BlitSurface(layer, NULL, s, NULL);

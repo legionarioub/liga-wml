@@ -176,3 +176,39 @@ void instr_warnings(uint32_t staff, uint16_t pos, uint32_t lo, uint32_t hi, char
         }
     }
 }
+
+/* Every instruction the engine reads, as advice for this player in a slot with code pos: what to set ("Coloque")
+ * and what not to set ("Evite"), each with the first line of its reason. For a joiner, who cannot read the
+ * slot's instructions from the host's Overview (net_tactics.c). */
+void instr_summary(uint32_t staff, uint16_t pos, char *out, size_t size)
+{
+    static const struct { uint32_t v; int hi; const char *name; } opts[] = {
+        {0x4, 0, "Passe: Curto"}, {0x8, 0, "Passe: Direto"}, {0x10, 0, "Passe: Longo"},
+        {0x800, 0, "Desarme: Leve"}, {0x1000, 0, "Desarme: Duro"},
+        {0x8000, 0, "Press\xe3o: Sim"},
+        {0x200000, 0, "A\xe7\xe3o Livre: Sim"},
+        {0x800000, 0, "Movimentos Frente: Sim"},
+        {0x2000000, 0, "Correr com Bola: Sim"},
+        {0x8000000, 0, "Segurar Bola: Sim"},
+        {0x20000000, 0, "Remates Longe: Sim"},
+        {0x20000, 0, "Bolas Paradas (A): na \xe1rea"},
+        {0x80000, 0, "Bolas Paradas (D): na \xe1rea"},
+        {0x1, 1, "Passes Costas Defesa: Sim"}, {0x4, 1, "Cruzamentos: Sim"},
+    };
+    char one[700], good[1500] = "", bad[1500] = "";
+    for (unsigned i = 0; i < sizeof opts / sizeof *opts; i++) {
+        int r = instr_advice(staff, pos, opts[i].hi, opts[i].v, one, sizeof one);
+        if (r == 1) continue;
+        /* the reason: the first sentence, without the option's own name before ':' */
+        char *why = one, *colon = strchr(one, ':');
+        if (colon && colon - one < 24) why = colon + 1;
+        while (*why == ' ') why++;
+        char *end = why + strcspn(why, ".\n");
+        if (end - why > 58) end = why + 58;
+        *end = 0;
+        char *dst = r == 0 ? good : bad;
+        snprintf(dst + strlen(dst), sizeof good - strlen(dst), "  %s (%s)\n", opts[i].name, why);
+    }
+    if (good[0]) snprintf(out + strlen(out), size - strlen(out), "Coloque:\n%s", good);
+    if (bad[0]) snprintf(out + strlen(out), size - strlen(out), "Evite:\n%s", bad);
+}

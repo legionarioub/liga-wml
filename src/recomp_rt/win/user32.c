@@ -81,14 +81,33 @@ static uint64_t press_at;
 static int press_x, press_y;       /* where the press went down */
 
 static int start_screen_blocked(int x, int y);
+/* A runtime overlay may take a press and its release (the tools build's buttons, net_tactics.c): 1 = taken. */
+int (*win_click_hook)(uint32_t msg, int x, int y);
+static int macro_input;
 static void post_mouse(uint32_t msg, int x, int y)
 {
+    if (!macro_input && win_click_hook && msg != WM_MOUSEMOVE && win_click_hook(msg, x, y)) {
+        mouse_x = x, mouse_y = y;
+        return;
+    }
     mouse_x = x;
     mouse_y = y;
     if ((msg == WM_LBUTTONDOWN || msg == WM_LBUTTONUP || msg == WM_RBUTTONDOWN || msg == WM_RBUTTONUP) && start_screen_blocked(x, y))
         return;                                /* network only: a blocked start button takes no click */
     if (msg == WM_LBUTTONDOWN) { press_count++; press_at = SDL_GetTicks64(); press_x = x, press_y = y; }
     post(msg, (uint32_t)buttons, mouse_lparam());
+}
+
+/* The mouse as a person moves it, from runtime code (net_tactics.c drags a tactics dot): move, press, release. */
+void win_macro_mouse(uint32_t msg, int x, int y)
+{
+    if (msg == WM_LBUTTONDOWN) buttons |= 1;
+    else if (msg == WM_LBUTTONUP) buttons &= ~1;
+    else if (msg == WM_RBUTTONDOWN) buttons |= 2;
+    else if (msg == WM_RBUTTONUP) buttons &= ~2;
+    macro_input = 1;
+    post_mouse(msg, x, y);
+    macro_input = 0;
 }
 
 /* The scaling of the picture to the window (winscale.h). SDL_RenderSetLogicalSize keeps the shape, with

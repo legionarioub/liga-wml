@@ -202,6 +202,75 @@ static const uint8_t *player_row(Save *s, int32_t id)
     return NULL;
 }
 
+/* The players of a list of shown names (the tactics screen: "Schumacher", "Carlos Alberto"): their player rows go
+ * to engine_fit_local[base + k], found[k] = 1. A name is the person's common name, second name, first and second
+ * name, or first name; when a name fits several people, the club that most of the names share decides (staff
+ * +0x39). The saves are tried newest first; the one that finds the most names wins. Returns the count found. */
+static int name_is(Save *s, const uint8_t *r, const char *t)
+{
+    const char *first = name_of(s, 0, (int32_t)u32(r + 4)), *second = name_of(s, 1, (int32_t)u32(r + 8));
+    const char *common = name_of(s, 2, (int32_t)u32(r + 0xc));
+    if (*common) return !strcmp(common, t);
+    if (!strcmp(second, t)) return 1;
+    size_t f = strlen(first);
+    return (!strncmp(t, first, f) && t[f] == ' ' && !strcmp(t + f + 1, second)) || (f && !strcmp(first, t));
+}
+
+uint8_t netsave_staff[16][110];      /* the staff rows of the players found (age, birth date: instr_advice.c) */
+
+int netsave_players(const char *const *names, int n, int base, int *found)
+{
+    scan();
+    int best_count = -1;
+    for (int si = 0; si < nsaves; si++) {
+        Save *s = &saves[si];
+        if (!s->loaded) load(s);
+        if (!s->ok) continue;
+        enum { MAXC = 64 };
+        const uint8_t *cand[16][MAXC];
+        int nc[16] = {0};
+        for (long i = 0; i < s->staff_n; i++) {
+            const uint8_t *r = s->staff + s->staff_off + i * 110;
+            if ((int32_t)u32(r + 0x61) < 0) continue;
+            for (int k = 0; k < n && k < 16; k++)
+                if (names[k] && names[k][0] && nc[k] < MAXC && name_is(s, r, names[k])) cand[k][nc[k]++] = r;
+        }
+        /* the club of most names */
+        int32_t club = -1;
+        int club_votes = 0;
+        for (int k = 0; k < n && k < 16; k++)
+            for (int a = 0; a < nc[k]; a++) {
+                int32_t c = (int32_t)u32(cand[k][a] + 0x39), votes = 0;
+                if (c < 0) continue;
+                for (int j = 0; j < n && j < 16; j++)
+                    for (int b = 0; b < nc[j]; b++)
+                        if ((int32_t)u32(cand[j][b] + 0x39) == c) { votes++; break; }
+                if (votes > club_votes) club_votes = votes, club = c;
+            }
+        int count = 0;
+        const uint8_t *pick[16] = {0};
+        for (int k = 0; k < n && k < 16; k++) {
+            for (int a = 0; a < nc[k] && !pick[k]; a++)
+                if ((int32_t)u32(cand[k][a] + 0x39) == club) pick[k] = cand[k][a];
+            if (!pick[k] && nc[k] == 1) pick[k] = cand[k][0];
+            if (pick[k]) count++;
+        }
+        if (count <= best_count) continue;
+        best_count = count;
+        for (int k = 0; k < n && k < 16; k++) {
+            found[k] = 0;
+            const uint8_t *pr = pick[k] ? player_row(s, (int32_t)u32(pick[k] + 0x61)) : NULL;
+            if (pr && base + k < ENGINE_FIT_LOCAL_ROWS) {
+                memcpy(engine_fit_local[base + k], pr, 70);
+                memcpy(netsave_staff[base + k], pick[k], 110);
+                found[k] = 1;
+            }
+        }
+        if (count == n) break;
+    }
+    return best_count < 0 ? 0 : best_count;
+}
+
 /* ---------- the shown screen ---------- */
 
 static const char *wtext(uint32_t w) { return (const char *)g_mem + w + 0x80; }
@@ -284,6 +353,18 @@ static void analyse(uint32_t d)
     int n = (int16_t)rd16(g_mem, d + W_COUNT);
     if (n <= 0 || n > 1200) return;
     if (!attr_names_ok) load_attr_names();
+    if (getenv("RECOMP_WIDGET_DUMP")) {          /* research: every widget of each drawn screen */
+        static unsigned dumps;
+        fprintf(stderr, "recomp: widgets: screen %u display %#x count %d\n", dumps++, d, n);
+        for (int i = 0; i < n; i++) {
+            uint32_t w = d + W_BASE + (uint32_t)i * W_SIZE;
+            fprintf(stderr, "recomp: widgets: w%d id %d data %#x flags %#x style %#x area %d col %d row %d colour %04x/%04x/%04x rect %d %d %d %d x48 %#x x40 %#x [%.60s]\n",
+                    i, (int16_t)rd16(g_mem, w + 8), rd32(g_mem, w + 0x48), rd32(g_mem, w + 0xc), rd32(g_mem, w + 0x38),
+                    (int16_t)rd16(g_mem, w + 0x7a), (int)rd32(g_mem, w + 0x20), (int)rd32(g_mem, w + 0x24), rd16(g_mem, w + 0x72),
+                    rd16(g_mem, w + 0x74), rd16(g_mem, w + 0x78), (int)rd32(g_mem, w + 0x10), (int)rd32(g_mem, w + 0x14),
+                    (int)rd32(g_mem, w + 0x18), (int)rd32(g_mem, w + 0x1c), rd32(g_mem, w + 0x48), rd32(g_mem, w + 0x40), wtext(w));
+        }
+    }
     /* the attribute name cells, and the date of birth */
     int attrs = 0, dd = 0, mm = 0, yy = -1;
     for (int i = 0; i < n; i++) {
@@ -345,7 +426,7 @@ static void analyse(uint32_t d)
         }
         const uint8_t *pr = player_row(s, (int32_t)u32(best + 0x61));   /* player data id, as staff +0x61 in memory */
         if (!pr) return;
-        memcpy(engine_fit_local, pr, sizeof engine_fit_local);
+        memcpy(engine_fit_local[0], pr, sizeof engine_fit_local[0]);
         uint16_t pos = engine_best_position(ENGINE_FIT_LOCAL, NULL);
         uint32_t mask = 0;
         for (const uint8_t *k = engine_role_attributes(engine_role(pos, pos)); *k; k++) mask |= 1u << *k;
@@ -390,10 +471,14 @@ static void analyse(uint32_t d)
 
 void o_0055f300(void);
 
+void net_tactics_analyse(uint32_t d);
+void net_tactics_paint(SDL_Surface *layer);
+
 RT_WRAP(0055f300, draw_screen)
 {
     uint32_t d = cpu.ecx;
     if (d) analyse(d);
+    if (d) net_tactics_analyse(d);
     o_0055f300();
 }
 
