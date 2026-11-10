@@ -47,7 +47,7 @@ function loadScript() {
   ].join('; ');
 }
 
-const VERSION = '2026-11-10c';
+const VERSION = '2026-11-10d';
 
 async function api(file, opts = {}) {
   const url = new URL(file, SITE + 'api/');
@@ -443,8 +443,11 @@ async function tick() {
       if (job.preparing || job.stopped) continue;
       const still = jobs.find(x => (x.key || 'm-' + x.match) === job.key);
       const tooLong = Date.now() - job.started > (conf.maxHours || 4) * 3600e3;
-      if ((!still && !job.resultSent) || tooLong || job.exited)
-        stopJob(job, !still ? 'o jogo saiu da sala no site (WO, remarcado, ou 1 h sem a partida comecar)' : tooLong ? 'tempo esgotado' : 'o jogo fechou');
+      // Amistoso: 1 h desde o inicio para jogar e terminar (5 min a mais para mandar os prints de um resultado ja enviado).
+      const hard = job.info && job.info.hard_end_ts ? job.info.hard_end_ts + (job.resultSent ? 300 : 0) : 0;
+      const over = hard && Date.now() / 1000 > hard;
+      if ((!still && !job.resultSent) || tooLong || over || job.exited)
+        stopJob(job, over ? 'amistoso: passou 1 h do inicio' : !still ? 'o jogo saiu da sala no site (WO, remarcado, ou 1 h sem a partida comecar)' : tooLong ? 'tempo esgotado' : 'o jogo fechou');
       else if (still) job.info = { ...job.info, interrupt: still.interrupt };
     }
     if (rosterRun) return;

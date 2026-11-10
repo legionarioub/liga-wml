@@ -8,6 +8,9 @@ declare(strict_types=1);
 
 function is_friendly(?array $comp): bool { return ($comp['format'] ?? '') === 'amistoso'; }
 
+/* Depois de iniciado, o amistoso tem 1 hora para ser jogado (ida e volta) e terminar; aí o mediador fecha o jogo. */
+const FRIENDLY_MIN = 60;
+
 /* A competição dos amistosos da temporada em andamento (criada na primeira vez). */
 function friendly_comp(bool $create = true): ?array
 {
@@ -44,18 +47,18 @@ function mediator_busy(): int
     return $n;
 }
 
-/* Amistoso iniciado em que ninguém começou a partida dentro do prazo do host: volta para "a iniciar". */
+/* Amistoso iniciado há mais de 1 hora sem terminar (ninguém jogou, ou não deu tempo): o mediador já fechou o jogo;
+ * o que ficou sem resultado volta para "a iniciar". */
 function friendly_expire(): void
 {
     $fc = friendly_comp(false);
     if (!$fc) return;
-    foreach (all("SELECT * FROM matches WHERE comp_id = ? AND status = 'scheduled' AND kicked_off IS NULL", [$fc['id']]) as $m) {
-        $st = match_state($m, $fc);
-        if ($st['deadline'] && time() > $st['deadline']) {
-            upd('matches', ['status' => 'pending', 'sched_at' => null, 'ok_home' => 0, 'ok_away' => 0], 'id = ?', [$m['id']]);
-            q('DELETE FROM presence WHERE match_id = ?', [$m['id']]);
-            logmsg((int)$m['id'], 'Amistoso: ninguém começou a partida a tempo; o host fechou e o jogo voltou para "a iniciar"');
-        }
+    foreach (all("SELECT * FROM matches WHERE comp_id = ? AND status = 'scheduled' AND sched_at IS NOT NULL", [$fc['id']]) as $m) {
+        if (time() <= ts($m['sched_at']) + FRIENDLY_MIN * 60) continue;
+        upd('matches', ['status' => 'pending', 'sched_at' => null, 'ok_home' => 0, 'ok_away' => 0, 'kicked_off' => null, 'live' => null, 'interrupt_req' => 0], 'id = ?', [$m['id']]);
+        q('DELETE FROM presence WHERE match_id = ?', [$m['id']]);
+        logmsg((int)$m['id'], 'Amistoso: passou 1 hora do início sem terminar; o jogo fechou e voltou para "a iniciar"'
+            . ($m['kicked_off'] ? ' (a partida tinha começado e não terminou a tempo)' : ''));
     }
 }
 
@@ -123,7 +126,7 @@ function friendly_action(string $act, array $in): string
             $set(['status' => 'scheduled', 'sched_at' => date('Y-m-d H:i:00'), 'ok_home' => 1, 'ok_away' => 1, 'prop_team' => $mine, 'interrupt_req' => 0]);
             foreach ($open as $l) q('DELETE FROM presence WHERE match_id = ?', [$l['id']]);
             logmsg((int)$first['id'], 'Amistoso iniciado por ' . team($mine)['name'] . ': o mediador abre o jogo agora');
-            return 'Amistoso iniciado! O jogo abre em instantes; o adversário vê o aviso no site. Avise também no WhatsApp.';
+            return 'Amistoso iniciado! O jogo abre em instantes e fica aberto por ' . FRIENDLY_MIN . ' minutos; o adversário vê o aviso no site. Avise também no WhatsApp.';
     }
     throw new RuntimeException('Ação desconhecida.');
 }

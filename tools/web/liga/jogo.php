@@ -157,6 +157,11 @@ if ($sib):
                                      : 'o jogo volta para "a marcar"'; ?>
   <div class="card" <?= $mine && $st['open'] && in_array($st['phase'], ['room', 'live', 'paused'], true) ? 'data-presence="' . (int)$m['id'] . '" data-url="api/presence.php"' : '' ?>>
     <h2>Sala do jogo</h2>
+    <?php if ($fr && $st['deadline'] && in_array($st['phase'], ['room', 'live', 'paused'], true)): ?>
+      <p class="note warn">⏱ Amistoso: vocês têm até <b><?= date('H:i', $st['deadline']) ?></b> para jogar ida e volta
+        (<span class="countdown" data-until="<?= $st['deadline'] ?>" data-done="acabou" data-reload="1"></span>). Às <?= date('H:i', $st['deadline']) ?> o jogo fecha, terminado ou não;
+        o que não terminou volta para "a iniciar".</p>
+    <?php endif ?>
     <?php if ((int)$m['part_min'] > 0): ?>
       <p class="note warn">Continuação de partida interrompida: valem só os minutos <b>1 a <?= 90 - (int)$m['part_min'] ?></b> deste jogo
         (<?= (int)$m['part_min'] + 1 ?>' a 90' na súmula). O mediador encerra a partida nesse minuto. Placar até aqui: <b><?= (int)$m['part_hg'] ?> x <?= (int)$m['part_ag'] ?></b>.</p>
@@ -202,7 +207,7 @@ if ($sib):
           <?php if (!($st['phase'] === 'expired' ? $st['seen'] : $st['present'])): ?><li class="muted">Ninguém na sala<?= $st['phase'] === 'expired' ? '' : ' ainda' ?>.</li><?php endif ?>
         </ul>
         <?php if ($fr && $st['phase'] === 'room'): ?>
-          <p class="muted">A partida precisa começar até <?= $hm($st['deadline']) ?>; senão o jogo fecha e o amistoso volta para "a iniciar".</p>
+          <p class="muted">O amistoso fica aberto até <?= $hm($st['deadline']) ?> (1 hora depois de iniciado).</p>
         <?php elseif ($st['phase'] === 'room' && $now < $st['wo_at']): ?>
           <p class="muted">Prazo para os dois entrarem: <?= $hm($st['wo_at']) ?> (<span class="countdown" data-until="<?= $st['wo_at'] ?>" data-done="agora" data-reload="1"></span>).
             Depois disso, quem estiver na sala pode pedir o WO, remarcar ou esperar até <?= $hm($st['deadline']) ?>.</p>
@@ -215,7 +220,7 @@ if ($sib):
         <form method="post" class="btns" style="margin-top:10px"><?= csrf_field() ?>
           <button class="btn ghost" name="act" value="reschedule" data-confirm="<?= h($m['kicked_off'] ? 'Encerrar a partida no minuto em que parou e deixar o resto para depois?' : 'Fechar o jogo e voltar o amistoso para "a iniciar"?') ?>">Fechar e deixar para depois</button>
         </form>
-        <p class="muted">Amistoso não tem WO. Se ninguém começar a partida em <?= room_cfg('host_window_min', $comp) ?> minutos, o jogo fecha sozinho e volta para "a iniciar".</p>
+        <p class="muted">Amistoso não tem WO.</p>
       <?php elseif ($mine && !$m['interrupt_req'] && ($st['can_wo'] || $st['can_resched'])): ?>
         <?php $wo_ok = wo_team_ok($st, $mine); ?>
         <div class="note" style="margin-top:10px"><b>O que fazer?</b>

@@ -11,7 +11,8 @@ $m = api_match();
 $mine = caller_team($c, $m);
 if (!$c['host'] && !$mine) json_out(['error' => 'Você não é técnico deste jogo.'], 403);
 /* O mediador pode reenviar enquanto não foi aprovado; o técnico só envia uma vez, se o jogo está marcado. */
-$ok = $c['host'] ? in_array($m['status'], ['scheduled', 'preliminary'], true) && !$m['approved_at'] : $m['status'] === 'scheduled';
+$fr = is_friendly(one('SELECT * FROM comps WHERE id = ?', [$m['comp_id']]));   /* amistoso já entra aprovado: o mediador pode reenviar */
+$ok = $c['host'] ? in_array($m['status'], ['scheduled', 'preliminary'], true) && !$m['approved_at'] || $fr && $m['status'] === 'approved' : $m['status'] === 'scheduled';
 if (!$ok) json_out(['error' => 'Este jogo não aceita resultado agora (' . $m['status'] . ').'], 409);
 try {
     save_result($m, $in, $c['host'] ? 'cliente da liga (mediador)' : 'cliente da liga (' . team($mine)['name'] . ')');

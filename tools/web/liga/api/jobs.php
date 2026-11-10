@@ -23,7 +23,8 @@ foreach ($rows as $m) {
      * iniciada, o host fecha 1 h depois do horário; partida iniciada vai até o fim (no máximo 4 h, por segurança). */
     $at = ts($m['sched_at']);
     if (time() < $at - room_cfg('host_lead_min') * 60) continue;
-    if ($m['kicked_off'] ? time() > $at + 4 * 3600 : time() > $st['deadline']) continue;
+    $fr = is_friendly($comp);   /* amistoso: 1 hora desde o início, começada a partida ou não */
+    if ($fr ? time() > $st['deadline'] : ($m['kicked_off'] ? time() > $at + 4 * 3600 : time() > $st['deadline'])) continue;
     $round = one('SELECT * FROM rounds WHERE id = ?', [$m['round_id']]);
     $sus = suspensions($comp);
     $side = function (int $id) use ($sus, $comp) {
@@ -47,6 +48,7 @@ foreach ($rows as $m) {
                    'limit' => (int)$sib['part_min'] > 0 ? 90 - (int)$sib['part_min'] : 0];
     $out[] = ['key' => $sib ? 'tie-' . (int)$m['comp_id'] . '-' . $m['tie'] : 'm-' . (int)$m['id'], 'legs' => $legs,
               'match' => (int)$m['id'], 'sched_at' => $m['sched_at'], 'sched_ts' => $at, 'wo_ts' => $st['wo_at'], 'deadline_ts' => $st['deadline'],
+              'hard_end_ts' => $fr ? $st['deadline'] : 0, 'friendly' => $fr,
               'kicked_off' => (bool)$m['kicked_off'], 'interrupt' => (bool)$m['interrupt_req'],
               'offset' => (int)$m['part_min'], 'limit' => (int)$m['part_min'] > 0 ? 90 - (int)$m['part_min'] : 0,
               'game_date' => $round['game_date'] ?: (cfg('game_date') ?: '28/12/2002'),

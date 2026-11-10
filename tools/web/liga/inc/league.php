@@ -391,7 +391,7 @@ function match_state(array $m, array $comp): array
     if ($m['status'] !== 'scheduled' || !$at) return $st;
     $st['opens_at'] = $at;
     $st['wo_at'] = $at + (int)$s['wo_after_min'] * 60;
-    $st['deadline'] = $at + room_cfg('host_window_min', $comp) * 60;
+    $st['deadline'] = $at + (is_friendly($comp) ? FRIENDLY_MIN : room_cfg('host_window_min', $comp)) * 60;
     $st['open'] = $now >= $at;
     $st['live'] = json_decode($m['live'] ?? '', true) ?: [];
     foreach (all('SELECT * FROM presence WHERE match_id = ?', [$m['id']]) as $p) {

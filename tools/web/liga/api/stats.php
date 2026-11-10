@@ -9,7 +9,8 @@ if (!$c['host']) json_out(['error' => 'Só o mediador.'], 403);
 $in = json_body();
 $_GET['m'] = $in['m'] ?? null;
 $m = api_match();
-if ($m['approved_at']) json_out(['error' => 'Jogo já aprovado.'], 409);
+$fr = is_friendly(one('SELECT * FROM comps WHERE id = ?', [$m['comp_id']]));   /* amistoso já entra aprovado */
+if ($m['approved_at'] && !$fr) json_out(['error' => 'Jogo já aprovado.'], 409);
 $n = save_stats($m, $in);
 logmsg((int)$m['id'], "Estatísticas da partida recebidas ($n jogadores)");
 json_out(['ok' => true, 'players' => $n]);

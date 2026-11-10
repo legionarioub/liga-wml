@@ -261,3 +261,4 @@ a.alert-link { display: block; font-weight: 600; text-decoration: none; }
 .fr-legs .sc { padding: 0 4px; }
 .fr-act { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
 .fr-act form { margin: 0; }
+.fr-sum { font-size: 13px; }
