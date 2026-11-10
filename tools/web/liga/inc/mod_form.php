@@ -20,6 +20,14 @@
   <label>Observação pública<textarea name="notes" rows="2"><?= h($m['notes']) ?></textarea></label>
   <button class="btn" name="act" value="mod_save">Salvar</button>
 </form>
+<h3 style="margin-top:16px">Prazo do jogo</h3>
+<?php $mw = match_window($m); ?>
+<p class="muted" style="margin:0 0 6px">Prazo da rodada: até <?= date('d/m/Y', $mw['round_end']) ?><?= $mw['extended'] ? ' · <b>prorrogado até ' . date('d/m/Y', $mw['end']) . '</b>' : '' ?>.
+  Prorrogando, o jogo pode ser marcado até a nova data; os dois times só marcam jogos das rodadas seguintes depois de jogar este.</p>
+<form method="post" class="row"><?= csrf_field() ?>
+  <label>Prorrogar até (vazio = prazo da rodada)<input type="date" name="until" value="<?= $mw['extended'] ? date('Y-m-d', $mw['end']) : '' ?>"></label>
+  <button class="btn ghost" name="act" value="extend" style="flex:0 0 auto">Salvar prazo</button>
+</form>
 <h3 style="margin-top:16px">Adicionar evento</h3>
 <form method="post" class="stack"><?= csrf_field() ?>
   <div class="row">

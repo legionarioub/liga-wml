@@ -112,6 +112,7 @@ function install_schema(PDO $pdo): void
     ensure_column($pdo, 'matches', 'part_data', 'TEXT NULL');
     ensure_column($pdo, 'match_players', 'part', 'INT NOT NULL DEFAULT 1');
     ensure_column($pdo, 'seasons', 'rules', 'TEXT NULL');
+    ensure_column($pdo, 'matches', 'deadline_until', 'VARCHAR(19) NULL');   /* prazo prorrogado pela moderação */
     /* Regras da sala (v2): o jogo abre na hora marcada e o WO vale 20 min depois. */
     if (!$pdo->query("SELECT v FROM kv WHERE k = 'mig_sala_v2'")->fetchColumn()) {
         foreach ($pdo->query('SELECT id, settings FROM comps')->fetchAll() as $c) {

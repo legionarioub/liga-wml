@@ -48,6 +48,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     'game_date' => trim($r['game_date']) ?: null], 'id = ? AND comp_id = ?', [(int)$rid, $cid]);
             flash('Rodadas salvas.');
             break;
+        case 'this_week':
+            /* A rodada escolhida é a desta semana (segunda a domingo); as outras andam junto, uma por intervalo. */
+            $n = max(1, (int)($_POST['round_num'] ?? 1));
+            $s = comp_settings($comp);
+            $s['start'] = date('Y-m-d', strtotime('monday this week') - ($n - 1) * (int)$s['interval_days'] * 86400);
+            upd('comps', ['settings' => json_encode($s)], 'id = ?', [$cid]);
+            foreach (all('SELECT * FROM rounds WHERE comp_id = ?', [$cid]) as $r) upd('rounds', round_dates($s, (int)$r['num']), 'id = ?', [$r['id']]);
+            flash("Calendário ajustado: a rodada $n vai de " . date('d/m', strtotime('monday this week')) . ' a ' . date('d/m', strtotime('sunday this week')) . '; as outras andaram junto.');
+            break;
         case 'redate':
             $s = comp_settings($comp);
             foreach (all('SELECT * FROM rounds WHERE comp_id = ?', [$cid]) as $r) upd('rounds', round_dates($s, (int)$r['num']), 'id = ?', [$r['id']]);
@@ -95,6 +104,12 @@ admin_nav('index.php');
       <button class="btn ghost" name="act" value="next_ko">Gerar próxima fase do mata-mata</button>
       <button class="btn ghost" name="act" value="redate">Recalcular datas</button>
     </form>
+    <?php if ($rounds): ?>
+    <form method="post" class="row" style="margin-bottom:10px;align-items:end"><?= csrf_field() ?>
+      <label>A rodada desta semana (segunda a domingo) é a<select name="round_num"><?php foreach ($rounds as $r): ?><option value="<?= (int)$r['num'] ?>" <?= ts($r['starts']) <= time() && time() <= ts($r['ends']) ? 'selected' : '' ?>><?= h($r['title']) ?></option><?php endforeach ?></select></label>
+      <button class="btn ghost" name="act" value="this_week" style="flex:0 0 auto" data-confirm="Mudar as datas de todas as rodadas para que a rodada escolhida seja a desta semana?">Ajustar calendário</button>
+    </form>
+    <?php endif ?>
     <?php if ($rounds): ?>
     <form method="post"><?= csrf_field() ?>
       <div class="scroll-x"><table class="tbl">

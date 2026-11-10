@@ -61,9 +61,9 @@ function import_seed(array $seed, string $slug): array
     elseif (!$same && count($pairs) * 2 === $ng) $format = 'cross_groups';
     else { $format = 'swiss'; $pairs = []; }
     /* A rodada em andamento cai na semana atual; as anteriores ficam nas semanas passadas. */
-    $done = array_column(array_filter($seed['matches'], fn($m) => $m[4]), 0);
-    $first_open = $done ? max($done) : 0;  /* a última rodada com jogos disputados é a da semana atual */
-    $monday = strtotime('monday this week');
+    $open = array_column(array_filter($seed['matches'], fn($m) => !$m[4]), 0);
+    $first_open = $open ? min($open) : max(0, count($seed['rounds']) - 1);  /* a primeira rodada com jogo em aberto é a da semana atual */
+    $monday = strtotime('monday this week');   /* as rodadas vão de segunda a domingo */
     $start = date('Y-m-d', $monday - $first_open * 7 * 86400);
     $settings = ['legs' => 1, 'pairs' => array_values($pairs), 'start' => $start, 'interval_days' => 7, 'swiss_rounds' => count($seed['rounds'])];
     if (val('SELECT id FROM comps WHERE slug = ?', [$slug])) $slug .= '-' . date('His');

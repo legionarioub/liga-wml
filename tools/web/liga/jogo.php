@@ -69,13 +69,18 @@ page_head($home['name'] . ' x ' . $away['name'], $comp, 'jogos.php');
         <button class="btn ghost" name="act" value="reject">Não posso nesse horário</button>
       </form>
     <?php endif ?>
-    <?php if ($mine && ($m['status'] !== 'scheduled' || $now < $st['opens_at'])): ?>
+    <?php $mw = match_window($m, $round); $pb = in_array($m['status'], ['pending', 'proposed'], true) ? pending_before($m) : []; ?>
+    <?php foreach ($pb as $p): ?><p class="note warn">⚠ <?= h(pending_before_msg($p)) ?></p><?php endforeach ?>
+    <?php if ($mine && !$pb && ($m['status'] !== 'scheduled' || $now < $st['opens_at'])): ?>
       <form method="post" class="row" style="margin-top:10px"><?= csrf_field() ?>
         <label>Dia e hora combinados<input type="datetime-local" name="when" required value="<?= $m['sched_at'] ? date('Y-m-d\TH:i', $at) : '' ?>"
-          min="<?= date('Y-m-d\TH:i') ?>"></label>
+          min="<?= date('Y-m-d\TH:i', max($now, $mw['start'])) ?>" max="<?= date('Y-m-d\TH:i', $mw['end']) ?>"></label>
         <button class="btn" name="act" value="propose" style="flex:0 0 auto"><?= $m['status'] === 'pending' ? 'Informar horário' : 'Propor outro horário' ?></button>
       </form>
-      <p class="muted">Prazo da rodada: <?= h(fmt_d($round['starts'])) ?> a <?= h(fmt_d($round['ends'])) ?>.</p>
+    <?php endif ?>
+    <?php if (in_array($m['status'], ['pending', 'proposed', 'scheduled'], true)): ?>
+      <p class="muted">Prazo da rodada: <?= date('d/m/Y', $mw['start']) ?> a <?= date('d/m/Y', $mw['round_end']) ?><?= $mw['extended'] ? ' · <b>prorrogado pela moderação até ' . date('d/m/Y', $mw['end']) . '</b>' : '' ?>.
+        Não dá para marcar antes do início da rodada.</p>
     <?php elseif (!$mine && !me()): ?>
       <p class="muted"><a href="login.php">Entre</a> para marcar se você é técnico de um dos times.</p>
     <?php endif ?>

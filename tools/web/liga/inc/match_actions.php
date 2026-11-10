@@ -152,6 +152,10 @@ function match_action(array $m, array $comp, string $act, array $in, array $file
             if (!in_array($m['status'], ['pending', 'proposed', 'scheduled'], true)) throw new RuntimeException('Este jogo não pode mais ser marcado.');
             $t = strtotime(str_replace('T', ' ', (string)($in['when'] ?? '')));
             if (!$t || $t < time() + 5 * 60) throw new RuntimeException('Informe uma data e hora futuras.');
+            $w = match_window($m);
+            if ($t < $w['start'] || $t > $w['end'])
+                throw new RuntimeException('Só dá para marcar dentro do prazo da rodada: ' . date('d/m/Y', $w['start']) . ' a ' . date('d/m/Y H:i', $w['end']) . '.');
+            if ($pb = pending_before($m)) throw new RuntimeException(pending_before_msg($pb[0]));
             upd('matches', ['sched_at' => date('Y-m-d H:i:00', $t), 'prop_team' => $mine, 'ok_home' => (int)($side === 'home'), 'ok_away' => (int)($side === 'away'),
                 'status' => 'proposed'], 'id = ?', [$id]);
             q('DELETE FROM presence WHERE match_id = ?', [$id]);
@@ -160,6 +164,9 @@ function match_action(array $m, array $comp, string $act, array $in, array $file
         case 'confirm':
             $need_owner();
             if ($m['status'] !== 'proposed' || $m['prop_team'] == $mine) throw new RuntimeException('Não há horário do adversário para confirmar.');
+            if ($pb = pending_before($m)) throw new RuntimeException(pending_before_msg($pb[0]));
+            $w = match_window($m);
+            if (ts($m['sched_at']) < $w['start'] || ts($m['sched_at']) > $w['end']) throw new RuntimeException('O horário proposto está fora do prazo da rodada. Proponham outro.');
             upd('matches', ['ok_home' => 1, 'ok_away' => 1, 'status' => 'scheduled'], 'id = ?', [$id]);
             logmsg($id, 'Horário confirmado pelos dois: ' . fmt_dt($m['sched_at']));
             return 'Jogo marcado! A sala do jogo abre aqui na hora marcada.';
@@ -225,6 +232,19 @@ function match_action(array $m, array $comp, string $act, array $in, array $file
             upd('matches', $row, 'id = ?', [$id]);
             logmsg($id, 'Moderação: ' . (STATUS[$row['status']] ?? $row['status']) . ($row['hg'] !== null ? " {$row['hg']} x {$row['ag']}" : ''));
             return 'Jogo atualizado.';
+        case 'extend':
+            $need_mod();
+            $d = trim((string)($in['until'] ?? ''));
+            if ($d === '') {
+                upd('matches', ['deadline_until' => null], 'id = ?', [$id]);
+                logmsg($id, 'Moderação: prazo do jogo volta a ser o da rodada');
+                return 'Prazo do jogo voltou ao da rodada.';
+            }
+            $t = strtotime($d . ' 23:59:00');
+            if (!$t) throw new RuntimeException('Data inválida.');
+            upd('matches', ['deadline_until' => date('Y-m-d H:i:00', $t)], 'id = ?', [$id]);
+            logmsg($id, 'Moderação: prazo do jogo prorrogado até ' . date('d/m/Y', $t));
+            return 'Prazo prorrogado até ' . date('d/m/Y', $t) . '. Os dois times só marcam a rodada seguinte depois de jogar esta.';
         case 'approve':
             $need_mod();
             if ($m['hg'] === null) throw new RuntimeException('Sem placar para aprovar.');

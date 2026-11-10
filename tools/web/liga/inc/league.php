@@ -500,3 +500,37 @@ function delete_comp(int $cid): void
     db()->commit();
     unset($_SESSION['comp']);
 }
+
+/* O prazo de um jogo: de o início da rodada até o fim dela, ou até a data que a moderação prorrogou para este jogo.
+ * Antes do início da rodada o jogo não pode ser marcado, em hipótese nenhuma. */
+function match_window(array $m, ?array $round = null): array
+{
+    $round ??= one('SELECT * FROM rounds WHERE id = ?', [$m['round_id']]);
+    $start = ts($round['starts'] ?? null);
+    $end = ts($round['ends'] ?? null);
+    $ext = ts($m['deadline_until'] ?? null);
+    return ['start' => $start, 'end' => max($end, $ext), 'round_end' => $end, 'extended' => $ext > $end];
+}
+
+/* Jogos de rodadas anteriores que um dos dois times ainda não jogou (na mesma competição): enquanto houver, o jogo
+ * desta rodada não pode ser marcado. Devolve [['team' => id, 'match' => jogo, 'round' => título], ...]. */
+function pending_before(array $m): array
+{
+    $num = (int)val('SELECT num FROM rounds WHERE id = ?', [$m['round_id']]);
+    $out = [];
+    foreach ([(int)$m['home_id'], (int)$m['away_id']] as $t)
+        foreach (all("SELECT x.*, r.title round_title FROM matches x JOIN rounds r ON r.id = x.round_id
+                      WHERE x.comp_id = ? AND r.num < ? AND (x.home_id = ? OR x.away_id = ?) AND x.home_id <> x.away_id
+                      AND x.status NOT IN ('preliminary','approved','wo','cancelled') ORDER BY r.num", [$m['comp_id'], $num, $t, $t]) as $x)
+            $out[] = ['team' => $t, 'match' => $x, 'round' => $x['round_title']];
+    return $out;
+}
+
+function pending_before_msg(array $p): string
+{
+    $tb = teams_by_id();
+    $x = $p['match'];
+    $opp = (int)$x['home_id'] === $p['team'] ? (int)$x['away_id'] : (int)$x['home_id'];
+    return ($tb[$p['team']]['name'] ?? '') . ' ainda tem o jogo da ' . $p['round'] . ' contra ' . ($tb[$opp]['name'] ?? '') .
+           ' para jogar. O time precisa jogar a rodada anterior antes de marcar dia para a rodada nova.';
+}
