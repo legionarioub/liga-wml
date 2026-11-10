@@ -62,7 +62,8 @@
   <div id="rooms" class="muted"></div>
   <div class="muted">Host manual (jogo criado por outro jogador): digite o IP do Radmin de quem criou o jogo.</div>
 </div>
-<script src="cm0102.js"></script>
+<script>window.CM_BUILD = "20261110b";   /* muda a cada versão: o navegador não usa o jogo antigo do cache */</script>
+<script src="cm0102.js?v=20261110b"></script>
 <script>
 // O endereço do mediador (host automático da liga) e as salas abertas agora, do site da liga.
 (function () {
@@ -437,6 +438,7 @@ M.webNet = {
       onWebShared: s => { shared = s; },
       print: t => console.log(t),
       printErr: t => console.log(t),
+      locateFile: (p, dir) => dir + p + '?v=' + window.CM_BUILD,   // cm0102.wasm da mesma versão do cm0102.js
     });
     window.cm0102 = await CM0102(M);
   } catch (e) {
