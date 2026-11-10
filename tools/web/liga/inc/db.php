@@ -98,6 +98,11 @@ function install_schema(PDO $pdo): void
         'team_players' => "$id, season_id INT NOT NULL, team_id INT NOT NULL, player VARCHAR(100) NOT NULL, position VARCHAR(30) NULL,
                     ord INT NOT NULL DEFAULT 0",
         'kv' => "k VARCHAR(60) NOT NULL PRIMARY KEY, v TEXT NULL",
+        /* Ranking de clubes WML (Painel → Ranking WML): pontos e números de todas as edições, e os títulos. */
+        'rank_clubs' => "$id, name VARCHAR(100) NOT NULL, coach VARCHAR(100) NULL, team_id INT NULL, pg INT NOT NULL DEFAULT 0,
+                    j INT NOT NULL DEFAULT 0, v INT NOT NULL DEFAULT 0, e INT NOT NULL DEFAULT 0, d INT NOT NULL DEFAULT 0, gp INT NOT NULL DEFAULT 0, gc INT NOT NULL DEFAULT 0, c_j INT NOT NULL DEFAULT 0, c_v INT NOT NULL DEFAULT 0, c_e INT NOT NULL DEFAULT 0, c_d INT NOT NULL DEFAULT 0, c_gp INT NOT NULL DEFAULT 0, c_gc INT NOT NULL DEFAULT 0, f_j INT NOT NULL DEFAULT 0, f_v INT NOT NULL DEFAULT 0, f_e INT NOT NULL DEFAULT 0, f_d INT NOT NULL DEFAULT 0, f_gp INT NOT NULL DEFAULT 0, f_gc INT NOT NULL DEFAULT 0",
+        'rank_titles' => "$id, comp VARCHAR(60) NOT NULL, edition VARCHAR(10) NULL, started VARCHAR(10) NULL, champion VARCHAR(100) NOT NULL,
+                    vice VARCHAR(100) NULL, link VARCHAR(300) NULL",
     ];
     foreach ($t as $name => $cols)
         $pdo->exec("CREATE TABLE IF NOT EXISTS $name ($cols)$tail");

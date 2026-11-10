@@ -2,7 +2,7 @@
 /* Menu do painel. */
 function admin_nav(string $on): void
 {
-    $items = ['temporadas.php' => 'Temporadas', 'index.php' => 'Competições', 'equipes.php' => 'Equipes', 'usuarios.php' => 'Usuários', 'votacoes.php' => 'Votações',
+    $items = ['temporadas.php' => 'Temporadas', 'index.php' => 'Competições', 'equipes.php' => 'Equipes', 'usuarios.php' => 'Usuários', 'votacoes.php' => 'Votações', 'ranking.php' => 'Ranking WML',
               'var.php' => 'VAR', 'importar.php' => 'Importar Copa Fácil'];
     if (!is_admin()) $items = array_intersect_key($items, ['var.php' => 1, 'votacoes.php' => 1]);
     echo '<nav class="admin-nav">';

@@ -1,85 +1,27 @@
 <?php
-/* Ranking de clubes da WML: a pontuação acumulada de todas as edições e a galeria de títulos, como na planilha
- * "RANKING WML" (abas RANKING GERAL e TÍTULOS). Por enquanto vem da planilha (inc/ranking/*.csv); a moderação pode
- * puxar de novo da planilha pública com o botão "Atualizar da planilha". */
+/* Ranking de clubes WML: pontuação acumulada de todas as edições e a galeria de títulos. Tudo vem do banco e a
+ * moderação edita em Painel → Ranking WML (inc/ranking.php). */
 require __DIR__ . '/inc/layout.php';
+require __DIR__ . '/inc/ranking.php';
 
-const RANK_SHEET = '1w4vW35CTatik_evMYh4uRnp2dQx3jffPQa7m5Pxulkk';
-const RANK_GIDS = ['geral' => '1613907923', 'titulos' => '985759240'];
-$dir = __DIR__ . '/inc/ranking';
-$data = __DIR__ . '/data';
-
-if ($_SERVER['REQUEST_METHOD'] === 'POST' && is_mod()) {
-    check_csrf();
-    $ok = 0;
-    foreach (RANK_GIDS as $k => $gid) {
-        $ctx = stream_context_create(['http' => ['timeout' => 20, 'user_agent' => 'liga-wml']]);
-        $csv = @file_get_contents('https://docs.google.com/spreadsheets/d/' . RANK_SHEET . '/export?format=csv&gid=' . $gid, false, $ctx);
-        if ($csv !== false && str_contains($csv, ',') && strlen($csv) > 200) { @mkdir($data, 0775, true); file_put_contents("$data/ranking-$k.csv", $csv); $ok++; }
-    }
-    flash($ok === 2 ? 'Ranking atualizado com a planilha.' : 'Não consegui baixar a planilha (o servidor tem internet? a planilha está pública?).', $ok === 2 ? 'ok' : 'err');
-    redirect('ranking-wml.php');
-}
-
-/* A cópia baixada pela moderação (data/) vale sobre a que vem com o site (inc/ranking/). */
-function rank_csv(string $k, string $dir, string $data): array
-{
-    $f = is_file("$data/ranking-$k.csv") ? "$data/ranking-$k.csv" : "$dir/" . ($k === 'geral' ? 'geral' : 'titulos') . '.csv';
-    $rows = [];
-    $h = fopen($f, 'r');
-    while (($r = fgetcsv($h, 0, ',', '"', '')) !== false) $rows[] = $r;
-    fclose($h);
-    return $rows;
-}
-function num($v): float { return (float)str_replace(['.', ','], ['', '.'], trim((string)$v)); }
-/* Nome comparável: sem acento, caixa, "FC/EC/CM" e pontuação ("Fúria" = "Furia FC", "RW" = "RW FC"). */
-function club_key(string $s): string
-{
-    $s = mb_strtolower(trim($s));
-    $s = iconv('UTF-8', 'ASCII//TRANSLIT', $s) ?: $s;
-    $s = preg_replace('/[^a-z0-9 ]+/', ' ', $s);
-    $s = preg_replace('/\b(fc|ec|cm|club|clube|futebol)\b/', ' ', $s);
-    return trim(preg_replace('/\s+/', ' ', $s));
-}
-
-$geral = rank_csv('geral', $dir, $data);
+rank_seed();
+$team_of = rank_team_finder();
 $clubs = [];
-foreach (array_slice($geral, 1) as $r) {
-    if (trim($r[1] ?? '') === '') continue;
-    $c = ['pos' => (int)$r[0], 'name' => trim($r[1]), 'coach' => trim($r[2] ?? ''), 'key' => club_key($r[1])];
-    foreach (['g' => 4, 'c' => 12, 'f' => 20] as $p => $i)
-        $c[$p] = ['j' => num($r[$i]), 'v' => num($r[$i + 1]), 'e' => num($r[$i + 2]), 'd' => num($r[$i + 3]), 'gp' => num($r[$i + 4]),
-                  'gc' => num($r[$i + 5]), 's' => num($r[$i + 6]), 'pct' => num($r[$i + 7])];
-    $c['pg'] = num($r[3]);
+foreach (rank_clubs() as $i => $r) {
+    $c = ['pos' => $i + 1, 'id' => (int)$r['id'], 'name' => $r['name'], 'coach' => (string)$r['coach'], 'team_id' => $r['team_id'] ? (int)$r['team_id'] : null, 'pg' => (int)$r['pg']];
+    foreach (['g' => '', 'c' => 'c_', 'f' => 'f_'] as $k => $p) {
+        $c[$k] = [];
+        foreach (array_keys(RANK_NUMS) as $n) $c[$k][$n] = (int)$r[$p . $n];
+        $c[$k] += rank_calc($r, $p);
+    }
     $clubs[] = $c;
 }
-
-/* Escudos: os times cadastrados no site, pelo nome. */
-$logos = [];
-foreach (all('SELECT * FROM teams') as $t) { $logos[club_key($t['name'])] = $t; if ($t['game_name']) $logos[club_key($t['game_name'])] ??= $t; }
-$team_of = function (string $name) use ($logos): ?array {
-    $k = club_key($name);
-    if (isset($logos[$k])) return $logos[$k];
-    foreach ($logos as $lk => $t) if (strlen($k) >= 4 && strlen($lk) >= 4 && (str_contains($lk, $k) || str_contains($k, $lk))) return $t;
-    return null;
-};
-/* Um título com o nome escrito de outro jeito ("Fúria", "Devils") vai para o clube do ranking. */
-$club_of = function (string $name) use ($clubs): string {
-    $k = club_key($name);
-    foreach ($clubs as $c) if ($c['key'] === $k) return $c['name'];
-    foreach ($clubs as $c) if (strlen($k) >= 4 && (str_contains($c['key'], $k) || str_contains($k, $c['key']))) return $c['name'];
-    return trim($name);
-};
-
+$club_of = rank_club_name_finder($clubs);
 $titles = [];
-foreach (array_slice(rank_csv('titulos', $dir, $data), 1) as $r) {
-    if (trim($r[1] ?? '') === '' || trim($r[3] ?? '') === '') continue;
-    $comp = trim($r[1]);
-    $fam = str_starts_with($comp, 'Recopa') ? 'Recopa' : (str_starts_with($comp, 'Copa') ? 'Copa' : $comp);
-    $titles[] = ['date' => trim($r[0]), 'comp' => $comp, 'fam' => $fam, 'ed' => trim($r[2]), 'champ' => $club_of($r[3]), 'vice' => $club_of($r[4] ?? ''),
-                 'link' => preg_match('#^https?://#', trim($r[5] ?? '')) ? trim($r[5]) : ''];
-}
-$fams = ['Série A', 'Série B', 'Copa', 'Recopa'];
+foreach (rank_titles() as $r)
+    $titles[] = ['date' => $r['started'] ? date('d/m/Y', strtotime($r['started'])) : '', 'comp' => $r['comp'], 'fam' => rank_family($r['comp']),
+                 'ed' => (string)$r['edition'], 'champ' => $club_of($r['champion']), 'vice' => $club_of((string)$r['vice']), 'link' => (string)$r['link']];
+$fams = RANK_FAMS;
 $cab = [];   /* clube => [família => títulos], vices */
 foreach ($titles as $t) {
     $cab[$t['champ']]['t'][$t['fam']] = ($cab[$t['champ']]['t'][$t['fam']] ?? 0) + 1;
@@ -92,7 +34,8 @@ uksort($gallery, function ($a, $b) use ($gallery, $fams) {
     foreach ($fams as $f) { $ka[] = $gallery[$a]['t'][$f] ?? 0; $kb[] = $gallery[$b]['t'][$f] ?? 0; }
     return $kb <=> $ka ?: strcmp($a, $b);
 });
-$fam_ic = ['Série A' => '🥇', 'Série B' => '🥈', 'Copa' => '🏆', 'Recopa' => '⭐'];
+$fam_ic = RANK_FAM_IC;
+$rules = rank_rules();
 
 page_head('Ranking de clubes', current_comp(), 'ranking-wml.php');
 $top = array_slice($clubs, 0, 3);
@@ -103,12 +46,12 @@ $top = array_slice($clubs, 0, 3);
     <p>Pontuação acumulada de todas as edições: jogos, títulos e fases avançadas. <?= count($clubs) ?> clubes · <?= count($titles) ?> títulos disputados.</p>
   </div>
   <?php if (is_mod()): ?>
-    <form method="post"><?= csrf_field() ?><button class="btn ghost small rk-upd" title="Baixa de novo as abas RANKING GERAL e TÍTULOS da planilha">↻ Atualizar da planilha</button></form>
+    <a class="btn ghost small rk-upd" href="admin/ranking.php">✎ Editar ranking</a>
   <?php endif ?>
 </div>
 
 <div class="rk-podium">
-  <?php foreach ([1, 0, 2] as $i): if (!isset($top[$i])) continue; $c = $top[$i]; $t = $team_of($c['name']); ?>
+  <?php foreach ([1, 0, 2] as $i): if (!isset($top[$i])) continue; $c = $top[$i]; $t = $team_of($c['name'], $c['team_id']); ?>
     <div class="rk-step p<?= $i + 1 ?>">
       <div class="rk-medal"><?= ['🥇', '🥈', '🥉'][$i] ?></div>
       <?= team_logo($t ?? ['name' => $c['name'], 'logo' => ''], $i ? 64 : 84) ?>
@@ -135,7 +78,7 @@ $top = array_slice($clubs, 0, 3);
       <thead><tr><th>#</th><th class="t">Clube</th><th title="Pontos do ranking">PG</th><th title="Jogos">J</th><th title="Vitórias">V</th><th title="Empates">E</th>
         <th title="Derrotas">D</th><th title="Gols pró">GP</th><th title="Gols contra">GC</th><th title="Saldo">S</th><th title="Aproveitamento">%</th><th title="Títulos">🏆</th></tr></thead>
       <tbody>
-      <?php foreach ($clubs as $c): $t = $team_of($c['name']); $n = $cab[$c['name']]['n'] ?? 0; ?>
+      <?php foreach ($clubs as $c): $t = $team_of($c['name'], $c['team_id']); $n = $cab[$c['name']]['n'] ?? 0; ?>
         <tr class="<?= $c['pos'] <= 3 ? 'top' . $c['pos'] : '' ?>">
           <td><span class="pos <?= $c['pos'] <= 3 ? 'm' . $c['pos'] : '' ?>"><?= $c['pos'] ?></span></td>
           <td class="t"><?php if ($t): ?><a href="time.php?id=<?= (int)$t['id'] ?>"><?php else: ?><span class="rk-club"><?php endif ?>
@@ -159,11 +102,13 @@ $top = array_slice($clubs, 0, 3);
   <div>
     <div class="card rk-rules">
       <h2>Como pontua</h2>
-      <div class="rk-rule a"><b>Série A</b><span>Campeão <em>20 pts</em></span><span>Vice <em>10 pts</em></span><span>Vitória <em>6</em> · Empate <em>2</em></span></div>
-      <div class="rk-rule c"><b>Copa Zé Tulipa</b><span>Campeão <em>20 pts</em></span><span>Vice <em>10 pts</em></span><span>Vitória <em>6</em> · Empate <em>2</em></span></div>
-      <div class="rk-rule b"><b>Série B</b><span>Campeão <em>10 pts</em></span><span>Vice <em>5 pts</em></span><span>Vitória <em>3</em> · Empate <em>1</em></span></div>
-      <div class="rk-rule r"><b>Recopa</b><span>Campeão <em>10 pts</em></span><span>Vice <em>5 pts</em></span></div>
-      <div class="rk-rule f"><b>Fases avançadas</b><span>Série A <em>2 pts</em></span><span>Copa <em>2 pts</em></span><span>Série B <em>1 pt</em></span></div>
+      <?php foreach ($rules as $i => $r): $fam = rank_family($r['comp']); ?>
+        <div class="rk-rule <?= ['Série A' => 'a', 'Copa' => 'c', 'Série B' => 'b', 'Recopa' => 'r'][$fam] ?>"><b><?= h($r['comp']) ?></b>
+          <span>Campeão <em><?= (int)$r['champ'] ?> pts</em> · Vice <em><?= (int)$r['vice'] ?> pts</em></span>
+          <?php if ($r['win'] || $r['draw']): ?><span>Vitória <em><?= (int)$r['win'] ?></em> · Empate <em><?= (int)$r['draw'] ?></em></span><?php endif ?>
+          <?php if ($r['adv']): ?><span>Fases avançadas <em><?= (int)$r['adv'] ?> pt<?= $r['adv'] > 1 ? 's' : '' ?></em></span><?php endif ?>
+        </div>
+      <?php endforeach ?>
     </div>
 
     <div class="card">
