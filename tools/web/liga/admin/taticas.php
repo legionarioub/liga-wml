@@ -5,7 +5,7 @@
 require __DIR__ . '/../inc/layout.php';
 require __DIR__ . '/_nav.php';
 
-require_admin();
+require_mod();   /* moderadores também enviam táticas; o limite por time é do administrador */
 $dir = __DIR__ . '/../data/tactics';
 
 function tactic_name(string $file): string
@@ -61,7 +61,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     } elseif ($act === 'rename' && $t) {
         upd('tactics', ['name' => tactic_name((string)($_POST['name'] ?? '') . '.tct')], 'id = ?', [$t['id']]);
         flash('Nome salvo.');
-    } elseif ($act === 'limit') {
+    } elseif ($act === 'limit' && is_admin()) {
         kv_set('tactics_limit', (string)max(0, (int)($_POST['limit'] ?? 0)));
         flash('Limite salvo.');
     }
@@ -101,10 +101,10 @@ $list = all('SELECT x.*, t.name team FROM tactics x JOIN teams t ON t.id = x.tea
           <a class="chip<?= $sel === (int)$t['id'] ? ' on' : '' ?>" href="?team=<?= (int)$t['id'] ?>"><b><?= h($t['name']) ?></b><?= (int)$t['nt'] ?> tática(s)</a>
         <?php endforeach ?>
       </div>
-      <form method="post" class="row" style="margin-top:12px;align-items:end"><?= csrf_field() ?>
+      <?php if (is_admin()): ?><form method="post" class="row" style="margin-top:12px;align-items:end"><?= csrf_field() ?>
         <label>Limite de táticas por time (0 = sem limite)<input type="number" min="0" name="limit" value="<?= $limit ?>"></label>
         <button class="btn ghost small" name="act" value="limit" style="flex:0 0 auto">Salvar limite</button>
-      </form>
+      </form><?php endif ?>
     </div>
   </div>
 </div>

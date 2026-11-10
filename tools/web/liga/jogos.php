@@ -10,7 +10,7 @@ foreach ($rounds as $r) if ((int)$r['id'] === $rid) $round = $r;
 if (!$round) foreach ($rounds as $r) if (ts($r['ends']) >= time()) { $round = $r; break; }
 $round ??= end($rounds) ?: null;
 /* A moderação muda a semana da rodada (segunda a domingo) direto daqui. */
-if ($_SERVER['REQUEST_METHOD'] === 'POST' && is_mod() && $round) {
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && is_admin() && $round) {   /* mudar o calendário: só o administrador */
     check_csrf();
     $w = week_of((string)($_POST['week'] ?? ''));
     if ($w) {
@@ -50,7 +50,7 @@ page_head('Jogos', $comp, 'jogos.php');
   <?php if ($i < count($rounds) - 1): ?><a class="btn ghost small" href="?r=<?= (int)$rounds[$i + 1]['id'] ?>">›</a><?php endif ?>
   <span class="muted">Prazo <?= h(fmt_d($round['starts'])) ?> a <?= h(fmt_d($round['ends'])) ?><?= $round['game_date'] ? ' · data no jogo ' . h($round['game_date']) : '' ?></span>
 </form>
-<?php if (is_mod()): ?>
+<?php if (is_admin()): ?>
   <form method="post" class="row round-week"><?= csrf_field() ?>
     <label>Moderação: semana desta rodada (qualquer dia; vai de segunda a domingo)<input type="date" name="week" value="<?= h(substr((string)$round['starts'], 0, 10)) ?>"></label>
     <div style="display:flex;flex-direction:column;gap:4px;flex:0 0 auto">

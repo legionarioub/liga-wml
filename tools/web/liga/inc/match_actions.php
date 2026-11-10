@@ -266,7 +266,7 @@ function match_action(array $m, array $comp, string $act, array $in, array $file
             $row = ['status' => $in['status'] ?? $m['status'], 'notes' => trim((string)($in['notes'] ?? '')) ?: null];
             foreach (['hg', 'ag', 'hp', 'ap'] as $k) $row[$k] = ($in[$k] ?? '') === '' ? null : (int)$in[$k];
             $row['wo_team'] = $row['status'] === 'wo' ? (int)($in['wo_team'] ?? 0) ?: null : null;
-            if (!empty($in['sched_at'])) $row['sched_at'] = date('Y-m-d H:i:00', strtotime(str_replace('T', ' ', $in['sched_at'])));
+            if (!empty($in['sched_at']) && is_admin()) $row['sched_at'] = date('Y-m-d H:i:00', strtotime(str_replace('T', ' ', $in['sched_at'])));
             if (in_array($row['status'], PLAYED, true) && ($row['hg'] === null || $row['ag'] === null)) throw new RuntimeException('Informe o placar.');
             if (in_array($row['status'], PLAYED, true) && !$m['finished_at']) $row['finished_at'] = now();
             if ($row['status'] === 'approved') { $row['approved_by'] = $u['id']; $row['approved_at'] = now(); }
@@ -275,7 +275,7 @@ function match_action(array $m, array $comp, string $act, array $in, array $file
             logmsg($id, 'Moderação: ' . (STATUS[$row['status']] ?? $row['status']) . ($row['hg'] !== null ? " {$row['hg']} x {$row['ag']}" : ''));
             return 'Jogo atualizado.';
         case 'extend':
-            $need_mod();
+            if (!is_admin()) throw new RuntimeException('Só o administrador dá mais prazo a um jogo.');
             $d = trim((string)($in['until'] ?? ''));
             if ($d === '') {
                 upd('matches', ['deadline_until' => null], 'id = ?', [$id]);

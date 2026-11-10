@@ -3,7 +3,7 @@ require __DIR__ . '/../inc/layout.php';
 require __DIR__ . '/_nav.php';
 
 require_admin();
-const ROLES = ['owner' => 'Técnico', 'mod' => 'Moderador', 'admin' => 'Administrador'];
+const ROLES = ['owner' => 'Técnico', 'mod' => 'Moderador', 'admin' => 'Administrador (poder total)'];
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     check_csrf();
@@ -60,6 +60,9 @@ $sug = substr(str_shuffle('abcdefghjkmnpqrstuvwxyz23456789'), 0, 8);
       </div>
       <div class="row">
         <label>Papel<select name="role"><?php foreach (ROLES as $k => $v): ?><option value="<?= $k ?>" <?= ($edit['role'] ?? 'owner') === $k ? 'selected' : '' ?>><?= $v ?></option><?php endforeach ?></select></label>
+        <p class="muted" style="margin:0"><b>Moderador</b>: confere e aprova resultados, corrige súmulas, VAR, táticas, prints, resultado pelos prints, equipe da rodada e rostos.
+          Não cria nem apaga competições, não muda datas do calendário nem dá prazo extra a jogos, não mexe em temporadas, equipes, usuários e ranking.
+          <b>Administrador</b>: tudo.</p>
         <label>Time<select name="team_id"><option value="">—</option><?php foreach ($teams as $t): ?><option value="<?= (int)$t['id'] ?>" <?= ($edit['team_id'] ?? 0) == $t['id'] ? 'selected' : '' ?>><?= h($t['name']) ?></option><?php endforeach ?></select></label>
       </div>
       <label>WhatsApp<input name="phone" value="<?= h($edit['phone'] ?? '') ?>"></label>

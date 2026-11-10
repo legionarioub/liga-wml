@@ -7,7 +7,7 @@
 <form method="post" class="stack"><?= csrf_field() ?>
   <div class="row">
     <label>Situação<select name="status"><?php foreach (STATUS as $k => $v): ?><option value="<?= $k ?>" <?= $m['status'] === $k ? 'selected' : '' ?>><?= h($v) ?></option><?php endforeach ?></select></label>
-    <label>Horário<input type="datetime-local" name="sched_at" value="<?= $m['sched_at'] ? date('Y-m-d\TH:i', ts($m['sched_at'])) : '' ?>"></label>
+    <?php if (is_admin()): /* mudar data e prazo: só o administrador */ ?><label>Horário<input type="datetime-local" name="sched_at" value="<?= $m['sched_at'] ? date('Y-m-d\TH:i', ts($m['sched_at'])) : '' ?>"></label><?php endif ?>
   </div>
   <div class="row">
     <label>Gols <?= h($home['name']) ?><input type="number" name="hg" min="0" value="<?= h($m['hg']) ?>"></label>
@@ -20,6 +20,7 @@
   <label>Observação pública<textarea name="notes" rows="2"><?= h($m['notes']) ?></textarea></label>
   <button class="btn" name="act" value="mod_save">Salvar</button>
 </form>
+<?php if (is_admin()): ?>
 <h3 style="margin-top:16px">Prazo do jogo</h3>
 <?php $mw = match_window($m); ?>
 <p class="muted" style="margin:0 0 6px">Prazo da rodada: até <?= date('d/m/Y', $mw['round_end']) ?><?= $mw['extended'] ? ' · <b>prorrogado até ' . date('d/m/Y', $mw['end']) . '</b>' : '' ?>.
@@ -28,6 +29,7 @@
   <label>Prorrogar até (vazio = prazo da rodada)<input type="date" name="until" value="<?= $mw['extended'] ? date('Y-m-d', $mw['end']) : '' ?>"></label>
   <button class="btn ghost" name="act" value="extend" style="flex:0 0 auto">Salvar prazo</button>
 </form>
+<?php endif ?>
 <h3 style="margin-top:16px">Adicionar evento</h3>
 <form method="post" class="stack"><?= csrf_field() ?>
   <div class="row">
