@@ -23,7 +23,13 @@
 enum { R_GK = 0x0f, R_SW, R_D, R_DM, R_M, R_AM, R_F, R_WB, R_RIGHT, R_LEFT, R_CENTRE, R_FREE };
 #define VERSATILITY 0x42u
 
-static int rating(uint32_t pd, int at) { return (int)rd8(g_mem, pd + (uint32_t)at); }
+/* pd = ENGINE_FIT_LOCAL reads engine_fit_local (a player row from a save file, net_focus.c), not the game's memory. */
+uint8_t engine_fit_local[70];
+static int rating(uint32_t pd, int at)
+{
+    if (pd == ENGINE_FIT_LOCAL) return at >= 0 && at < (int)sizeof engine_fit_local ? engine_fit_local[at] : 0;
+    return (int)rd8(g_mem, pd + (uint32_t)at);
+}
 static int tr(double v) { return (int)v; }                 /* toward zero, as the game's 0x945640 */
 static int l1(int r) { return tr(-1.5 * (20 - r)); }
 static int l2(int r) { return tr(-0.75 * (20 - r)); }

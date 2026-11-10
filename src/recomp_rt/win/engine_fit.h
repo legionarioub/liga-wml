@@ -30,4 +30,8 @@ uint16_t engine_best_position(uint32_t pd, int *fit);
 /* A short name of a position code in Portuguese (GO, DC, MD, ...). */
 const char *engine_position_name(uint16_t code);
 
+/* A player row (the 70 bytes of player data, table 10 of a save) given by value: pass ENGINE_FIT_LOCAL as pd. */
+#define ENGINE_FIT_LOCAL 0xffffff00u
+extern uint8_t engine_fit_local[70];
+
 #endif

@@ -26,13 +26,41 @@ RT_WRAP(00899ea0, tactics_build)
 void foreign_cell_button(void) {}
 void views_open(uint32_t club, uint32_t team) { (void)club, (void)team; }
 
-/* The text of the 2D view (pitch2d.c), used only by the assistant's overlay, which is off here. */
-void p2_text(SDL_Surface *s, int x, int y, const char *t, int big, int r, int g, int b)
+/* Text in DejaVu Sans Bold (pitch2d_font.h, as pitch2d.c draws it): the overlays of net_focus.c. */
+#include "pitch2d_font.h"
+
+int p2_text_width(const char *t, int big)
 {
-    (void)s, (void)x, (void)y, (void)t, (void)big, (void)r, (void)g, (void)b;
+    const uint32_t (*meta)[3] = big ? font17_meta : font13_meta;
+    int w = 0;
+    for (const unsigned char *p = (const unsigned char *)t; *p; p++)
+        if (*p >= 0x20) w += (int)meta[*p - 0x20][2];
+    return w;
 }
-int p2_text_width(const char *t, int big) { (void)t, (void)big; return 0; }
-int p2_text_height(int big) { (void)big; return 0; }
+
+int p2_text_height(int big) { return big ? font17_h : font13_h; }
+
+void p2_text(SDL_Surface *s, int x, int y, const char *t, int big, int cr, int cg, int cb)
+{
+    const uint32_t (*meta)[3] = big ? font17_meta : font13_meta;
+    const uint8_t *px = big ? font17_px : font13_px;
+    int h = big ? font17_h : font13_h;
+    for (const unsigned char *p = (const unsigned char *)t; *p; p++) {
+        if (*p < 0x20) continue;
+        const uint32_t *m = meta[*p - 0x20];
+        for (int gy = 0; gy < h; gy++)
+            for (int gx = 0; gx < (int)m[1]; gx++) {
+                int a = px[m[0] + (uint32_t)(gy * (int)m[1] + gx)];
+                int X = x + gx - 1, Y = y + gy;
+                if (!a || X < 0 || Y < 0 || X >= s->w || Y >= s->h) continue;
+                uint32_t *d = (uint32_t *)((uint8_t *)s->pixels + Y * s->pitch) + X;
+                int r0 = (*d >> 16) & 255, g0 = (*d >> 8) & 255, b0 = *d & 255;
+                *d = 0xff000000u | (uint32_t)((r0 * (255 - a) + cr * a) / 255) << 16
+                     | (uint32_t)((g0 * (255 - a) + cg * a) / 255) << 8 | (uint32_t)((b0 * (255 - a) + cb * a) / 255);
+            }
+        x += (int)m[2];
+    }
+}
 
 /* The full player search (playersearch.c) is not in this build: the daily update of a player runs as in the
  * original outside a pick (picker.c's wrap of 0x62c680). */

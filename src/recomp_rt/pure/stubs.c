@@ -30,8 +30,10 @@ int tactic_assistant_active(void) { return 0; }
 void tactic_assistant_draw(struct SDL_Renderer *renderer) { (void)renderer; }
 void tactic_assistant_draw_surface(struct SDL_Surface *s) { (void)s; }
 #endif
+#ifndef RECOMP_TOOLS   /* the tools build draws it (net_focus.c) */
 void attr_focus_draw(struct SDL_Renderer *renderer) { (void)renderer; }
 void attr_focus_draw_surface(struct SDL_Surface *s) { (void)s; }
+#endif
 int pitch2d_active(void) { return 0; }
 int pitch2d_on_match(void) { return 0; }
 void pitch2d_toggle(void) {}
