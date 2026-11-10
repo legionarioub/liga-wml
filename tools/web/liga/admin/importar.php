@@ -100,7 +100,7 @@ function copafacil_cup_import(string $event, string $slug): array
         foreach ($others as $r) if (!isset($seedset[(int)$r['team_id']])) upd('comp_teams', ['seed' => $i++], 'comp_id = ? AND team_id = ?', [$cid, $r['team_id']]);
         foreach ($seedset as $t => $sd) upd('comp_teams', ['seed' => $sd], 'comp_id = ? AND team_id = ?', [$cid, $t]);
     }
-    $title = $base ? 'Fase 1 (playoff)' : copa_title($p);
+    $title = $base ? 'Playoff · ' . copa_title(2 * ($n - $p)) : copa_title($p);
     copa_round($comp, $title, $base ? 'pre' : 'ko', array_map(fn($x) => [$x[0], $x[1]], $pairs));
     $rid = (int)val('SELECT MAX(id) FROM rounds WHERE comp_id = ?', [$cid]);
     /* placares já disputados */
@@ -204,7 +204,7 @@ function copafacil_events_import(string $event, array $comp): array
     foreach ($tb as $t) $bykey[club_key($t['name'])] = (int)$t['id'];
     $rounds = [];
     foreach (all('SELECT * FROM rounds WHERE comp_id = ?', [$comp['id']]) as $r) $rounds[(int)preg_replace('/\D/', '', $r['title']) ?: (int)$r['num']] = $r;
-    $done = $skip = $ev = $miss = 0;
+    $done = $skip = $ev = $miss = $res = 0;
     $notes = [];
     db()->beginTransaction();
     foreach ($matchs as $id => $m) {
@@ -222,6 +222,26 @@ function copafacil_events_import(string $event, array $comp): array
         if (val("SELECT COUNT(*) FROM events WHERE match_id = ? AND type IN ('goal','pen','own','assist','yellow','red') AND COALESCE(info, '') <> 'Copa Fácil'", [$sm['id']])) { $skip++; continue; }
         q("DELETE FROM events WHERE match_id = ? AND info = 'Copa Fácil'", [$sm['id']]);
         $swap = (int)$sm['home_id'] !== $h;
+        /* o placar: o do Copa Fácil, ou (jogo encerrado lá sem placar salvo) pela contagem dos gols; o jogo ainda não
+         * registrado no site fica registrado (aprovado) */
+        if (!in_array($sm['status'], PLAYED, true)) {
+            $dt = (array)($m['dt'] ?? []);
+            if (isset($dt['qt_g1']) || isset($dt['qt_g2'])) { $g1 = (int)($dt['qt_g1'] ?? 0); $g2 = (int)($dt['qt_g2'] ?? 0); }
+            else {
+                $g1 = $g2 = 0;
+                foreach ($list as $e) {
+                    $ac = (int)($e['ac'] ?? 0);
+                    $mine = ($e['team1'] ?? '') === ($m['team1'] ?? '');
+                    if ($ac === 1) $mine ? $g1++ : $g2++;
+                    if ($ac === 8) $mine ? $g2++ : $g1++;     /* gol contra conta para o outro */
+                }
+            }
+            [$hg, $ag] = $swap ? [$g2, $g1] : [$g1, $g2];
+            upd('matches', ['hg' => $hg, 'ag' => $ag, 'status' => 'approved', 'finished_at' => now(), 'approved_at' => now(),
+                'sched_at' => null, 'prop_team' => null], 'id = ?', [$sm['id']]);
+            logmsg((int)$sm['id'], "Resultado importado do Copa Fácil: $hg x $ag");
+            $res++;
+        }
         foreach ($list as $e) {
             $type = $types[(int)($e['ac'] ?? 0)] ?? null;
             $name = trim((string)($players[$e['pl_id1'] ?? '']['name'] ?? ''));
@@ -234,7 +254,7 @@ function copafacil_events_import(string $event, array $comp): array
         $done++;
     }
     db()->commit();
-    return [$done, $ev, $skip, $miss, $notes];
+    return [$done, $ev, $skip, $miss, $notes, $res];
 }
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['src'] ?? '') === 'events') {
@@ -242,8 +262,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['src'] ?? '') === 'events')
     try {
         $c = one('SELECT * FROM comps WHERE id = ?', [(int)($_POST['comp'] ?? 0)]);
         if (!$c) throw new RuntimeException('Escolha a competição.');
-        [$done, $ev, $skip, $miss, $notes] = copafacil_events_import($_POST['event'] ?? '', $c);
-        flash("{$c['name']}: $ev lance(s) em $done jogo(s) do Copa Fácil" . ($skip ? "; $skip jogo(s) com lances do mediador ficaram como estavam" : '') .
+        [$done, $ev, $skip, $miss, $notes, $res] = copafacil_events_import($_POST['event'] ?? '', $c);
+        flash("{$c['name']}: $ev lance(s) em $done jogo(s) do Copa Fácil" . ($res ? "; $res resultado(s) que faltavam no site registrados" : '') . ($skip ? "; $skip jogo(s) com lances do mediador ficaram como estavam" : '') .
               ($miss ? "; $miss jogo(s) não encontrados no site (" . implode('; ', array_slice($notes, 0, 5)) . ')' : '') . '. Artilharia e suspensões já contam.', $miss ? 'warn' : 'ok');
     } catch (Throwable $e) {
         if (db()->inTransaction()) db()->rollBack();

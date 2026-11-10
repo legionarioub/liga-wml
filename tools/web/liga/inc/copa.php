@@ -1,8 +1,9 @@
 <?php
 /* Copa pelo ranking (formato "copa", ex.: Copa Zé Tulipa): mata-mata de ida e volta com cabeças de chave do ranking.
- *  - Fase 1 (playoff): quando o número de times não é potência de 2, os 2E piores (E = times além de 32, 16...) jogam
- *    entre si, 1º contra último deles (1×8, 4×5, 2×7, 3×6); os vencedores completam a fase seguinte nas vagas
- *    29..32 (o vencedor do confronto do 1º fica com a vaga 29, e assim por diante).
+ *  - Playoff: quando o número de times não é potência de 2, os 2E piores (E = times além de 32, 16...) jogam um
+ *    mata-mata entre si até a final, como no Copa Fácil (com 8: quartas, semi e final, uma por semana), 1º contra
+ *    último deles (1×8, 4×5, 2×7, 3×6). Os E que chegam à rodada de E times (os 4 semifinalistas) completam a Copa nas
+ *    vagas 29..32: o campeão do playoff, o vice e os outros dois (o mais bem colocado no ranking primeiro).
  *  - Depois, chaveamento fixo: 1×32, 16×17, 8×25... e os vencedores dos confrontos 1 e 2 se enfrentam, 3 e 4...
  *  - Cada confronto tem dois jogos na mesma rodada: a ida na casa do mais bem colocado e a volta na casa do outro.
  *    Os dois são marcados juntos e jogados no mesmo save: ida em 28/12 e volta em 29/12 (o mediador deixa todos com
@@ -93,7 +94,7 @@ function copa_generate(array $comp): int
         $pairs = [];
         $o = bracket_order(2 * $extra);
         for ($i = 0; $i < count($o); $i += 2) $pairs[] = [$low[$o[$i] - 1], $low[$o[$i + 1] - 1]];
-        return copa_round($comp, 'Fase 1 (playoff)', 'pre', $pairs);
+        return copa_round($comp, 'Playoff · ' . copa_title(2 * $extra), 'pre', $pairs);
     }
     return copa_round($comp, copa_title($p), 'ko', copa_pairs($teams, $seeds));
 }
@@ -150,6 +151,35 @@ function copa_aggregate(array $legs): array
     return $g;
 }
 
+/* O playoff (os 2E piores, E = times além de 32): vai até a final, como no Copa Fácil (quartas, semi e final, uma por
+ * semana). Entram na Copa os E que chegaram à rodada de E times (com 8 no playoff, os 4 semifinalistas), em ordem:
+ * campeão, vice, depois quem caiu antes (o mais bem colocado no ranking primeiro). Devolve os times nessa ordem, ou null
+ * enquanto o playoff não terminou. */
+function copa_playoff_qualifiers(array $comp): ?array
+{
+    $seeds = copa_seeds($comp);
+    $pre = all("SELECT * FROM rounds WHERE comp_id = ? AND stage = 'pre' ORDER BY num", [$comp['id']]);
+    if (!$pre) return [];
+    $last = end($pre);
+    $lt = copa_ties((int)$last['id']);
+    if (count($lt) !== 1) return null;                     /* a final do playoff ainda não existe */
+    $w = copa_tie_winner(reset($lt), $seeds);
+    if (!$w) return null;
+    $e = count(copa_ties((int)$pre[0]['id']));             /* confrontos da 1ª rodada = vagas na Copa */
+    /* quem caiu em cada rodada, da final para trás, até completar as vagas */
+    $order = [$w];
+    for ($i = count($pre) - 1; $i >= 0 && count($order) < $e; $i--) {
+        $out = [];
+        foreach (copa_ties((int)$pre[$i]['id']) as $legs) {
+            $win = copa_tie_winner($legs, $seeds);
+            foreach ([(int)$legs[0]['home_id'], (int)$legs[0]['away_id']] as $t) if ($t !== $win && !in_array($t, $order, true)) $out[] = $t;
+        }
+        usort($out, fn($x, $y) => ($seeds[$x] ?? 9999) <=> ($seeds[$y] ?? 9999));
+        foreach ($out as $t) if (count($order) < $e) $order[] = $t;
+    }
+    return $order;
+}
+
 /* A próxima fase, com os vencedores da última rodada. */
 function copa_next(array $comp): string
 {
@@ -163,37 +193,38 @@ function copa_next(array $comp): string
         if (!$w) return "O confronto {$legs[0]['num']} ({$last['title']}) ainda não terminou.";
         $win[] = $w;
     }
+    $pairs_of = function (array $win) use ($seeds): array {
+        $pairs = [];
+        for ($i = 0; $i + 1 < count($win); $i += 2) {
+            [$a, $b] = [$win[$i], $win[$i + 1]];
+            if (($seeds[$b] ?? 9999) < ($seeds[$a] ?? 9999)) [$a, $b] = [$b, $a];
+            $pairs[] = [$a, $b];
+        }
+        return $pairs;
+    };
+    if ($last['stage'] === 'pre' && count($win) > 1) {
+        /* o playoff segue: semifinal, final */
+        $title = 'Playoff · ' . copa_title(count($win));
+        $n = copa_round($comp, $title, 'pre', $pairs_of($win));
+        return "$title criada ($n jogos).";
+    }
     if ($last['stage'] === 'pre') {
-        /* vagas 1..P-E: quem não jogou a fase 1, pela cabeça de chave; depois os vencedores da fase 1 (o do confronto do
-         * 1º colocado dela na vaga P-E+1...) */
+        /* fim do playoff: vagas 1..P-E pela cabeça de chave; as últimas, os classificados do playoff na ordem (campeão, vice...) */
+        $q = copa_playoff_qualifiers($comp) ?: [];
         $played = [];
-        foreach ($ties as $legs) { $played[] = (int)$legs[0]['home_id']; $played[] = (int)$legs[0]['away_id']; }
+        foreach (all("SELECT m.home_id, m.away_id FROM matches m JOIN rounds r ON r.id = m.round_id WHERE r.comp_id = ? AND r.stage = 'pre'", [$comp['id']]) as $m) {
+            $played[(int)$m['home_id']] = 1; $played[(int)$m['away_id']] = 1;
+        }
         asort($seeds);
-        $direct = array_values(array_filter(array_keys($seeds), fn($t) => !in_array($t, $played, true)));
-        $byseed = $win;
-        usort($byseed, function ($a, $b) use ($ties, $seeds, $win) {
-            $best = function ($w) use ($ties, $seeds, $win) {
-                $k = array_search($w, $win, true);
-                $legs = array_values($ties)[$k];
-                return min($seeds[(int)$legs[0]['home_id']] ?? 9999, $seeds[(int)$legs[0]['away_id']] ?? 9999);
-            };
-            return $best($a) <=> $best($b);
-        });
-        $slots = array_merge($direct, $byseed);
-        /* os vencedores da fase 1 ficam com as vagas deles, mesmo com cabeça de chave pior */
+        $direct = array_values(array_filter(array_keys($seeds), fn($t) => !isset($played[$t])));
+        $slots = array_merge($direct, $q);
         $slotseed = [];
         foreach ($slots as $i => $t) $slotseed[$t] = $i + 1;
         $n = copa_round($comp, copa_title(count($slots)), 'ko', copa_pairs($slots, $slotseed));
         return copa_title(count($slots)) . " criada ($n jogos).";
     }
     if (count($win) < 2) return 'Campeão: ' . (team($win[0])['name'] ?? '') . '.';
-    $pairs = [];
-    for ($i = 0; $i + 1 < count($win); $i += 2) {
-        [$a, $b] = [$win[$i], $win[$i + 1]];
-        if (($seeds[$b] ?? 9999) < ($seeds[$a] ?? 9999)) [$a, $b] = [$b, $a];
-        $pairs[] = [$a, $b];
-    }
-    $n = copa_round($comp, copa_title(count($win)), 'ko', $pairs);
+    $n = copa_round($comp, copa_title(count($win)), 'ko', $pairs_of($win));
     return copa_title(count($win)) . " criada ($n jogos).";
 }
 
@@ -258,8 +289,9 @@ function copa_bracket(array $comp): array
     $seeds = copa_seeds($comp);
     $s = comp_settings($comp);
     $rounds = all("SELECT * FROM rounds WHERE comp_id = ? AND stage IN ('pre','ko') ORDER BY num", [$comp['id']]);
-    $pre = null; $ko = [];
-    foreach ($rounds as $r) { if ($r['stage'] === 'pre') $pre = $r; else $ko[] = $r; }
+    $pres = []; $ko = [];
+    foreach ($rounds as $r) { if ($r['stage'] === 'pre') $pres[] = $r; else $ko[] = $r; }
+    $pre = $pres[0] ?? null;
     $sd = fn(int $t) => $t && ($seeds[$t] ?? 9999) < 1000 ? $seeds[$t] : null;
     $row = fn(int $t, string $text = '', $g1 = null, $g2 = null, $win = null) =>
         ['team' => $t, 'seed' => $sd($t), 'text' => $text, 'g1' => $g1, 'g2' => $g2, 'win' => $win];
@@ -296,17 +328,49 @@ function copa_bracket(array $comp): array
     };
     $pos = fn(int $n) => $n < 999 ? $n . 'º' : '?';
     $out = ['pre' => [], 'ko' => []];
-    $prewin = [];
+    /* o playoff até a final (quartas, semi, final, uma por semana), as fases ainda não criadas em aberto; e a coluna das
+     * vagas que ele dá na Copa (campeão, vice, semifinalistas) */
+    $q = [];
     if ($pre) {
-        [$boxes, $prewin] = $real($pre);
-        $out['pre'][] = ['title' => $pre['title'], 'when' => $when($pre, $pre['title']), 'boxes' => $boxes, 'single' => true];
-        $q = [];
-        foreach ($prewin as $k => $w) {
-            [$x, $y] = $boxes[$k]['key'];
-            $q[] = ['label' => 'Classificado #' . ($k + 1), 'href' => null, 'key' => [min($x, $y), 999],
-                    'rows' => [$row((int)$w, $w ? '' : 'Venc. ' . $pos($x) . ' x ' . $pos($y), null, null, $w ? true : null)]];
+        $win = [];
+        foreach ($pres as $i => $r) {
+            [$boxes, $nwin] = $real($r);
+            $out['pre'][] = ['title' => $r['title'], 'when' => $when($r, $r['title']), 'boxes' => $boxes];
+            $win = $nwin;
         }
-        $out['pre'][] = ['title' => 'Classificados para a Copa', 'when' => '', 'boxes' => $q, 'single' => true];
+        $size = count(end($out['pre'])['boxes']);
+        while ($size > 1) {
+            $size = intdiv($size, 2);
+            $title = 'Playoff · ' . copa_title($size * 2);
+            $prevb = end($out['pre'])['boxes'];
+            $boxes = []; $nwin = [];
+            for ($j = 0; $j < $size; $j++) {
+                $fa = $prevb[2 * $j] ?? null; $fb = $prevb[2 * $j + 1] ?? null;
+                $wa = $win[2 * $j] ?? null; $wb = $win[2 * $j + 1] ?? null;
+                $boxes[] = ['label' => $title . ' #' . ($j + 1), 'href' => null, 'key' => [$fa ? min($fa['key']) : 999, $fb ? min($fb['key']) : 999],
+                            'rows' => [$row((int)$wa, $wa ? '' : 'Venc. ' . $pos($fa['key'][0] ?? 999) . ' x ' . $pos($fa['key'][1] ?? 999)),
+                                       $row((int)$wb, $wb ? '' : 'Venc. ' . $pos($fb['key'][0] ?? 999) . ' x ' . $pos($fb['key'][1] ?? 999))]];
+                $nwin[] = null;
+            }
+            $out['pre'][] = ['title' => $title, 'when' => $when(null, $title), 'boxes' => $boxes];
+            $win = $nwin;
+        }
+        $e = count($out['pre'][0]['boxes']);
+        $qual = copa_playoff_qualifiers($comp) ?: [];
+        $lab = fn(int $k) => $k === 0 ? 'Campeão do playoff' : ($k === 1 ? 'Vice do playoff' : ($k < 4 ? 'Semifinalista do playoff' : 'Classificado do playoff'));
+        $first = $n0 = 0;
+        $n0 = count($seeds); $p0 = 1; while ($p0 * 2 <= $n0) $p0 *= 2;
+        for ($k = 0; $k < $e; $k++) {
+            $t = (int)($qual[$k] ?? 0);
+            $q[] = ['t' => $t, 'text' => $lab($k)];
+        }
+        $boxes = [];
+        foreach ($q as $k => $x)
+            $boxes[] = ['label' => 'Vaga ' . ($p0 - $e + $k + 1) . 'º na Copa', 'href' => null, 'key' => [999, 999],
+                        'rows' => [$row($x['t'], $x['t'] ? '' : $x['text'], null, null, $x['t'] ? true : null)]];
+        $out['pre'][] = ['title' => 'Classificados para a Copa', 'when' => '', 'boxes' => $boxes, 'single' => true];
+        /* a final do playoff liga a esta coluna 1 a 1 */
+        $out['pre'][count($out['pre']) - 2]['single'] = true;
     }
     /* a primeira fase da copa: a criada, ou a planejada (vagas diretas + vencedores do playoff) */
     $n = count($seeds);
@@ -319,14 +383,7 @@ function copa_bracket(array $comp): array
         asort($seeds);
         $teams = array_keys($seeds);
         $direct = $pre ? array_slice($teams, 0, $p - ($n - $p)) : $teams;
-        $ph = [];
-        if ($pre) {
-            foreach ($out['pre'][0]['boxes'] as $k => $bx)
-                $ph[] = ['best' => min($bx['key']), 'k' => $k, 'win' => $prewin[$k] ?? null, 'text' => 'Venc. ' . $pos($bx['key'][0]) . ' x ' . $pos($bx['key'][1])];
-            usort($ph, fn($x, $y) => $x['best'] <=> $y['best']);
-        }
-        $slots = array_merge(array_map(fn($t) => ['t' => (int)$t, 'text' => ''], $direct),
-                             array_map(fn($x) => ['t' => (int)($x['win'] ?? 0), 'text' => $x['text']], $ph));
+        $slots = array_merge(array_map(fn($t) => ['t' => (int)$t, 'text' => ''], $direct), $q);
         $o = bracket_order($p);
         $boxes = []; $win = [];
         for ($i = 0; $i < count($o); $i += 2) {

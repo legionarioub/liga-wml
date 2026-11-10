@@ -564,7 +564,8 @@ function copa_phase_titles(int $n): array
 {
     $p = 1;
     while ($p * 2 <= $n) $p *= 2;
-    $out = $n > $p ? ['Fase 1 (playoff)'] : [];
+    $out = [];
+    if ($n > $p) for ($s = 2 * ($n - $p); $s >= 2; $s /= 2) $out[] = 'Playoff · ' . copa_title($s);   /* o playoff até a final */
     for ($s = $p; $s >= 2; $s /= 2) $out[] = copa_title($s);
     return $out;
 }

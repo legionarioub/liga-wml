@@ -11,7 +11,7 @@ $q = (int)$s['ko_qualify'];
 if ($comp['format'] === 'copa'):
     $br = copa_bracket($comp);
     /* o que mostrar: o playoff ou a copa (como as fases do Copa Fácil); sem escolha, o playoff enquanto ele não acabou */
-    $pre_open = $br['pre'] && array_filter($br['pre'][0]['boxes'], fn($b) => $b['rows'][0]['win'] === null && $b['rows'][1]['win'] === null);
+    $pre_open = $br['pre'] && copa_playoff_qualifiers($comp) === null;   /* o playoff ainda não acabou */
     $view = ($_GET['v'] ?? '') === 'pre' || (($_GET['v'] ?? '') === '' && $pre_open) ? 'pre' : 'ko';
     if (!$br['pre']) $view = 'ko';
     $cols = $br[$view]; ?>
@@ -19,7 +19,7 @@ if ($comp['format'] === 'copa'):
   <?php if ($br['pre']): ?>
     <div class="br-tabs"><a class="<?= $view === 'pre' ? 'on' : '' ?>" href="?v=pre">Playoff (Fase 1)</a><a class="<?= $view === 'ko' ? 'on' : '' ?>" href="?v=ko">Copa</a></div>
   <?php endif ?>
-  <p class="muted"><?= $view === 'pre' ? 'Os piores do ranking se enfrentam; os vencedores entram na Copa.' : 'Ida e volta no mesmo save (28/12 e 29/12).' ?>
+  <p class="muted"><?= $view === 'pre' ? 'Os piores do ranking jogam o playoff até a final (uma fase por semana). Os 4 semifinalistas entram na Copa: o campeão com a melhor vaga, depois o vice e os outros dois.' : 'Ida e volta no mesmo save (28/12 e 29/12).' ?>
     Vence o agregado; empate passa o mais bem colocado no ranking (número antes do nome). Placar: ida | volta.</p>
   <?php if (!$cols): ?><p class="muted">A tabela ainda não foi gerada.</p><?php else: ?>
   <div class="cbr-wrap"><div class="cbr">
