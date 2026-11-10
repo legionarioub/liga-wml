@@ -43,7 +43,7 @@ $pos = TW_FORMATIONS[$w['formation']] ?? TW_FORMATIONS['4-4-2'];
       <div class="tw-lines"><i class="mid"></i><i class="circle"></i><i class="pbox pt"></i><i class="pbox pb"></i></div>
       <?php foreach ($pos as $i => [$p, $x, $y]): $s = $d['slots'][$i] ?? []; if (trim((string)($s['name'] ?? '')) === '') continue; ?>
         <div class="tw-pl" style="left:<?= $x ?>%;top:<?= $y ?>%">
-          <?= team_logo($tb[(int)($s['team_id'] ?? 0)] ?? null, 46) ?>
+          <?= face_or_logo((string)$s['name'], $tb[(int)($s['team_id'] ?? 0)] ?? null, 56) ?>
           <div class="tw-card"><b><?= h($short($s['name'])) ?></b><small><?= h($tname($s['team_id'] ?? 0)) ?></small><em><?= h($s['rating'] ?? '') ?></em></div>
         </div>
       <?php endforeach ?>
@@ -52,7 +52,7 @@ $pos = TW_FORMATIONS[$w['formation']] ?? TW_FORMATIONS['4-4-2'];
     <div class="tw-side">
       <?php $st = $d['star'] ?? []; if (!empty($st['name'])): ?>
         <div class="tw-box tw-star"><h3>🏆 Jogador da rodada</h3>
-          <div class="tw-star-top"><?= team_logo($tb[(int)($st['team_id'] ?? 0)] ?? null, 70) ?>
+          <div class="tw-star-top"><?= face_or_logo((string)$st['name'], $tb[(int)($st['team_id'] ?? 0)] ?? null, 84) ?>
             <div><b><?= h(mb_strtoupper($st['name'])) ?></b><span><?= h($tname($st['team_id'] ?? 0)) ?></span><?php if (!empty($st['pos'])): ?><i><?= h($st['pos']) ?></i><?php endif ?></div></div>
           <div class="tw-nums"><div><small>Nota</small><b><?= h($st['rating'] ?? '') ?></b></div>
             <?php if (($st['stat_label'] ?? '') !== ''): ?><div><small><?= h($st['stat_label']) ?></small><b><?= h($st['stat_value'] ?? '') ?></b></div><?php endif ?>

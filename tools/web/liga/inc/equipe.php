@@ -125,3 +125,55 @@ function tw_get(int $round_id): ?array
     $r['data'] = json_decode($r['data'] ?? '', true) ?: [];
     return $r;
 }
+
+/* ---------- Rostos (Painel → Rostos): imagens que a liga envia, uma por jogador, com o nome do jogador como no jogo
+ * ("Dave Barnett.png"). Ficam em uploads/faces/<chave>.<ext>; sem rosto, o site mostra o escudo do time. ---------- */
+const FACE_EXT = ['png', 'jpg', 'jpeg', 'webp'];
+
+function face_key(string $name): string
+{
+    $k = mb_strtolower(trim($name));
+    $k = iconv('UTF-8', 'ASCII//TRANSLIT', $k) ?: $k;
+    return trim(preg_replace('/[^a-z0-9]+/', '-', $k), '-');
+}
+
+function face_dir(): string { return __DIR__ . '/../uploads/faces'; }
+
+/* O endereço do rosto de um jogador, ou null. */
+function face_url(string $name): ?string
+{
+    static $have = null;
+    if ($have === null) {
+        $have = [];
+        foreach (glob(face_dir() . '/*.*') ?: [] as $f) {
+            $e = strtolower(pathinfo($f, PATHINFO_EXTENSION));
+            if (in_array($e, FACE_EXT, true)) $have[pathinfo($f, PATHINFO_FILENAME)] = basename($f);
+        }
+    }
+    $k = face_key($name);
+    return $k !== '' && isset($have[$k]) ? base_url() . 'uploads/faces/' . rawurlencode($have[$k]) . '?v=' . @filemtime(face_dir() . '/' . $have[$k]) : null;
+}
+
+/* O rosto (ou o escudo do time) de um jogador. */
+function face_or_logo(string $name, ?array $team, int $size): string
+{
+    $u = face_url($name);
+    if (!$u) return team_logo($team, $size);
+    return '<span class="face" style="width:' . $size . 'px;height:' . $size . 'px"><img loading="lazy" src="' . h($u) . '" alt="">'
+        . ($team ? team_logo($team, max(14, intdiv($size, 3))) : '') . '</span>';
+}
+
+/* Guarda uma imagem de rosto com o nome do jogador (o nome do arquivo sem extensão). Devolve a chave ou null. */
+function face_save(string $tmp, string $filename): ?string
+{
+    $ext = strtolower(pathinfo($filename, PATHINFO_EXTENSION));
+    if (!in_array($ext, FACE_EXT, true) || filesize($tmp) > 2 * 1024 * 1024) return null;
+    $info = @getimagesize($tmp);
+    if (!$info) return null;
+    $key = face_key(pathinfo($filename, PATHINFO_FILENAME));
+    if ($key === '') return null;
+    if (!is_dir(face_dir())) mkdir(face_dir(), 0775, true);
+    foreach (FACE_EXT as $e) @unlink(face_dir() . "/$key.$e");
+    $ext = $ext === 'jpeg' ? 'jpg' : $ext;
+    return (is_uploaded_file($tmp) ? move_uploaded_file($tmp, face_dir() . "/$key.$ext") : rename($tmp, face_dir() . "/$key.$ext")) ? $key : null;
+}
