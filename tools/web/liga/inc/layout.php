@@ -19,7 +19,7 @@ function page_head(string $title, ?array $comp = null, string $tab = ''): void
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title><?= h($title) ?> · <?= h($cname) ?></title>
-<link rel="stylesheet" href="<?= $b ?>assets/style.css?v=9">
+<link rel="stylesheet" href="<?= $b ?>assets/style.css?v=10">
 <script defer src="<?= $b ?>assets/app.js?v=2"></script>
 </head>
 <body>

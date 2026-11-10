@@ -288,6 +288,7 @@ if ($mine && in_array($m['status'], ['scheduled'], true) && $at && $now >= $at):
 
 <?php if (is_mod()): ?>
   <div class="card"><h2>Moderação</h2>
+    <p><a class="btn ghost small" href="admin/ocr.php?m=<?= (int)$m['id'] ?>">📷 Resultado pelos prints (jogo feito fora do mediador)</a></p>
     <?php include __DIR__ . '/inc/mod_form.php'; ?>
   </div>
 <?php endif ?>

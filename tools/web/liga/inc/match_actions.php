@@ -283,3 +283,37 @@ function match_action(array $m, array $comp, string $act, array $in, array $file
     }
     throw new RuntimeException('Ação desconhecida.');
 }
+
+/* As estatísticas completas de um jogo (do mediador, api/stats.php, ou lidas dos prints, admin/ocr.php):
+ * {teams: {home, away}, players: [{side, name, ...}], lines: [[minuto, evento, texto]], offset?, to?}. Devolve quantos
+ * jogadores entraram. */
+function save_stats(array $m, array $in): int
+{
+    /* Jogo em partes (interrompido por desconexão e remarcado): offset = minutos já jogados antes desta parte. Cada parte
+     * fica guardada à parte; a página do jogo mostra uma por uma, com os minutos da súmula (offset + minuto). */
+    $off = max(0, (int)($in['offset'] ?? 0));
+    $part = $off + 1;
+    $old = one('SELECT data FROM match_stats WHERE match_id = ?', [$m['id']]);
+    $data = $old ? (json_decode($old['data'], true) ?: []) : [];
+    if (!isset($data['parts'])) $data = ['parts' => $data ? ['0' => $data] : []];   /* formato antigo: uma parte só */
+    if ($off === 0) $data['parts'] = [];
+    $data['parts'][(string)$off] = ['teams' => $in['teams'] ?? [], 'lines' => $in['lines'] ?? [], 'to' => (int)($in['to'] ?? 0) ?: null];
+    ksort($data['parts'], SORT_NUMERIC);
+    db()->beginTransaction();
+    q('DELETE FROM match_stats WHERE match_id = ?', [$m['id']]);
+    if ($off === 0) q('DELETE FROM match_players WHERE match_id = ?', [$m['id']]);
+    else q('DELETE FROM match_players WHERE match_id = ? AND part = ?', [$m['id'], $part]);
+    ins('match_stats', ['match_id' => $m['id'], 'created' => now(), 'data' => json_encode($data, JSON_UNESCAPED_UNICODE)]);
+    $n = 0;
+    foreach ($in['players'] ?? [] as $p) {
+        $tid = ($p['side'] ?? '') === 'home' ? (int)$m['home_id'] : (($p['side'] ?? '') === 'away' ? (int)$m['away_id'] : 0);
+        if (!$tid || trim((string)($p['name'] ?? '')) === '') continue;
+        ins('match_players', ['match_id' => $m['id'], 'team_id' => $tid, 'player' => mb_substr(trim($p['name']), 0, 100), 'part' => $part,
+            'rating' => isset($p['rating']) ? (int)$p['rating'] : null, 'goals' => (int)($p['goals'] ?? 0), 'assists' => (int)($p['assists'] ?? 0),
+            'yellow' => (int)($p['yellow'] ?? 0), 'red' => (int)($p['red'] ?? 0), 'fouls' => (int)($p['fouls'] ?? 0),
+            'data' => json_encode($p, JSON_UNESCAPED_UNICODE)]);
+        $n++;
+    }
+    db()->commit();
+    return $n;
+}

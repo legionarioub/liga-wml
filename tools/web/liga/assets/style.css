@@ -244,3 +244,10 @@ details.danger summary { cursor: pointer; color: var(--red); font-size: .85rem; 
 .drop.over { border-color: var(--blue); background: #e8f0ff; }
 .chip.on { background: var(--navy); color: #fff; } .chip.on b { color: #c9d0f0; }
 a.chip { color: var(--ink); }
+.ocr-shots { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 8px; margin: 10px 0; }
+.ocr-shot { display: flex; flex-direction: column; gap: 3px; font-size: .75rem; color: var(--muted); position: relative; }
+.ocr-shot img { width: 100%; aspect-ratio: 4/3; object-fit: cover; border-radius: 8px; border: 2px solid var(--line); }
+.ocr-shot input { position: absolute; top: 6px; left: 6px; width: 18px; height: 18px; }
+.ocr-shot input:checked ~ img { border-color: var(--blue); }
+#f-events tr.need td { background: #fff4dc; }
+.ocr-pl input { padding: 4px 5px; font-size: .82rem; }
