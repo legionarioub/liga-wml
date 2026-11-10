@@ -176,6 +176,82 @@ function import_seed(array $seed, string $slug): array
     return [$cid, count($ids), $n];
 }
 
+/* Os lances de cada jogo do Copa Fácil (gols, assistências, cartões, gols contra) para uma competição do site que já
+ * tem os mesmos jogos (a importada de lá): a primeira migração, para a artilharia e as suspensões ficarem certas.
+ * No Copa Fácil cada jogo tem details/<jogo>/list com "ac" (1 gol, 213 assistência, 3 amarelo, 4 vermelho, 8 gol contra)
+ * e o jogador (player/<id>). Jogos do site que já têm lances do mediador ficam como estão. Pode rodar de novo: os lances
+ * vindos do Copa Fácil são trocados pelos atuais. */
+function copafacil_events_import(string $event, array $comp): array
+{
+    $event = preg_replace('#^.*/events/#', '', trim($event));
+    if (!preg_match('/^-?[A-Za-z0-9_-]{3,40}$/', $event)) throw new RuntimeException('Código de evento inválido (ex.: -jl4s8).');
+    require_once __DIR__ . '/../inc/ranking.php';
+    @set_time_limit(600);
+    $ctx = stream_context_create(['http' => ['timeout' => 20, 'user_agent' => 'liga-cm0102']]);
+    $base = getenv('CF_BASE') ?: 'https://firebase-database.b-cdn.net';   /* CF_BASE: testes */
+    $get = function (string $k) use ($event, $ctx, $base) {
+        $j = @file_get_contents("$base/events/$event/$k.json?m=0", false, $ctx);
+        if ($j === false) throw new RuntimeException("Não consegui baixar '$k' do Copa Fácil (o servidor tem internet?).");
+        return json_decode($j, true);
+    };
+    $teams = $get('teams') ?: [];
+    $sets = $get('m_set') ?: [];
+    $matchs = $get('matchs') ?: [];
+    $players = $get('player') ?: [];
+    $types = [1 => 'goal', 213 => 'assist', 3 => 'yellow', 4 => 'red', 8 => 'own'];
+    $tb = teams_by_id();
+    $bykey = [];
+    foreach ($tb as $t) $bykey[club_key($t['name'])] = (int)$t['id'];
+    $rounds = [];
+    foreach (all('SELECT * FROM rounds WHERE comp_id = ?', [$comp['id']]) as $r) $rounds[(int)preg_replace('/\D/', '', $r['title']) ?: (int)$r['num']] = $r;
+    $done = $skip = $ev = $miss = 0;
+    $notes = [];
+    db()->beginTransaction();
+    foreach ($matchs as $id => $m) {
+        $d = $get('details/' . rawurlencode((string)$id));
+        $list = (array)($d['list'] ?? []);
+        if (!$list) continue;
+        $rn = (int)preg_replace('/\D/', '', (string)($sets[$m['m_set'] ?? '']['title'] ?? ''));
+        $num = (int)preg_replace('/\D.*$/', '', preg_replace('/^\D*/', '', (string)($m['title'] ?? '')));
+        $h = $bykey[club_key((string)($teams[$m['team1'] ?? '']['name'] ?? ''))] ?? 0;
+        $a = $bykey[club_key((string)($teams[$m['team2'] ?? '']['name'] ?? ''))] ?? 0;
+        $r = $rounds[$rn] ?? null;
+        $sm = $r ? one('SELECT * FROM matches WHERE round_id = ? AND ((home_id = ? AND away_id = ?) OR (home_id = ? AND away_id = ?))', [$r['id'], $h, $a, $a, $h]) : null;
+        if (!$sm) { $miss++; $notes[] = "$rn" . 'ª rodada, jogo ' . $num . ': não achei no site'; continue; }
+        /* jogo com lances do mediador (ou lançados à mão): fica como está */
+        if (val("SELECT COUNT(*) FROM events WHERE match_id = ? AND type IN ('goal','pen','own','assist','yellow','red') AND COALESCE(info, '') <> 'Copa Fácil'", [$sm['id']])) { $skip++; continue; }
+        q("DELETE FROM events WHERE match_id = ? AND info = 'Copa Fácil'", [$sm['id']]);
+        $swap = (int)$sm['home_id'] !== $h;
+        foreach ($list as $e) {
+            $type = $types[(int)($e['ac'] ?? 0)] ?? null;
+            $name = trim((string)($players[$e['pl_id1'] ?? '']['name'] ?? ''));
+            if (!$type || $name === '') continue;
+            $side = ($e['team1'] ?? '') === ($m['team1'] ?? '') ? 'h' : 'a';
+            $tid = ($side === 'h') !== $swap ? (int)$sm['home_id'] : (int)$sm['away_id'];
+            ins('events', ['match_id' => $sm['id'], 'team_id' => $tid, 'player' => mb_substr($name, 0, 100), 'type' => $type, 'minute' => null, 'info' => 'Copa Fácil']);
+            $ev++;
+        }
+        $done++;
+    }
+    db()->commit();
+    return [$done, $ev, $skip, $miss, $notes];
+}
+
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['src'] ?? '') === 'events') {
+    check_csrf();
+    try {
+        $c = one('SELECT * FROM comps WHERE id = ?', [(int)($_POST['comp'] ?? 0)]);
+        if (!$c) throw new RuntimeException('Escolha a competição.');
+        [$done, $ev, $skip, $miss, $notes] = copafacil_events_import($_POST['event'] ?? '', $c);
+        flash("{$c['name']}: $ev lance(s) em $done jogo(s) do Copa Fácil" . ($skip ? "; $skip jogo(s) com lances do mediador ficaram como estavam" : '') .
+              ($miss ? "; $miss jogo(s) não encontrados no site (" . implode('; ', array_slice($notes, 0, 5)) . ')' : '') . '. Artilharia e suspensões já contam.', $miss ? 'warn' : 'ok');
+    } catch (Throwable $e) {
+        if (db()->inTransaction()) db()->rollBack();
+        flash($e->getMessage(), 'err');
+    }
+    redirect('admin/importar.php');
+}
+
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     check_csrf();
     try {
@@ -214,6 +290,17 @@ admin_nav('importar.php');
       <label>Código do evento<input name="event" required placeholder="-jl4s8"></label>
       <label>Endereço curto<input name="slug" required placeholder="seriea22"></label>
       <button class="btn">Importar online</button>
+    </form>
+  </div>
+  <div class="card"><h2>Lances dos jogos (gols, cartões…) do Copa Fácil</h2>
+    <p class="muted">Primeira migração: para cada jogo já disputado no Copa Fácil, traz quem fez gol, assistências, amarelos, vermelhos e gols contra
+      para o mesmo jogo da competição escolhida aqui. A artilharia, os cartões e as <b>suspensões</b> passam a contar na hora.
+      Jogos que já têm lances do mediador ficam como estão. Pode rodar de novo (os lances do Copa Fácil são substituídos).</p>
+    <form method="post" class="stack"><?= csrf_field() ?>
+      <input type="hidden" name="src" value="events">
+      <label>Código do evento<input name="event" required value="-jl4s8"></label>
+      <label>Competição do site<select name="comp"><?php foreach (all("SELECT id, name, slug FROM comps WHERE format <> 'amistoso' ORDER BY id DESC") as $c): ?><option value="<?= (int)$c['id'] ?>"><?= h($c['name']) ?> (<?= h($c['slug']) ?>)</option><?php endforeach ?></select></label>
+      <button class="btn" data-confirm="Trazer os lances dos jogos do Copa Fácil para esta competição?">Trazer os lances</button>
     </form>
   </div>
   <div class="card"><h2>Copa do Copa Fácil (ida e volta)</h2>
