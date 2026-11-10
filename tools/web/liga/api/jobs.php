@@ -27,7 +27,7 @@ foreach ($rows as $m) {
     if ($fr ? time() > $st['deadline'] : ($m['kicked_off'] ? time() > $at + 4 * 3600 : time() > $st['deadline'])) continue;
     $round = one('SELECT * FROM rounds WHERE id = ?', [$m['round_id']]);
     $sus = suspensions($comp);
-    $side = function (int $id) use ($sus, $comp) {
+    $side = function (int $id) use ($sus, $comp, $m) {
         $t = team($id);
         $lim = (int)comp_settings($comp)['yellow_limit'];
         return ['id' => $id, 'name' => $t['name'], 'game_name' => $t['game_name'] ?: $t['name'],
@@ -39,7 +39,10 @@ foreach ($rows as $m) {
                 'injured_games' => array_map(fn($p) => [$p['player'], (int)$p['games']], $sus[$id]['injured'] ?? []),
                 'hanging' => $lim > 1 ? array_column(array_filter($sus[$id]['yellows'] ?? [], fn($p) => $p['yellow'] + 1 >= $lim), 'player') : [],
                 /* as táticas cadastradas do time (Painel → Táticas): só elas ficam no jogo */
-                'tactics' => array_map(fn($x) => ['id' => (int)$x['id'], 'name' => $x['name']], all('SELECT id, name FROM tactics WHERE team_id = ? ORDER BY name', [$id]))];
+                /* (num amistoso, também as até 2 que o técnico enviou para este amistoso) */
+                'tactics' => array_map(fn($x) => ['id' => (int)$x['id'], 'name' => $x['name']],
+                    all('SELECT id, name FROM tactics WHERE team_id = ? AND (friendly_tie IS NULL OR friendly_tie = ?) ORDER BY friendly_tie IS NOT NULL, name',
+                        [$id, is_friendly($comp) ? $comp['id'] . '-' . $m['tie'] : '-']))];
     };
     $legs = [['match' => (int)$m['id'], 'home' => (int)$m['home_id'], 'away' => (int)$m['away_id'], 'offset' => (int)$m['part_min'],
               'limit' => (int)$m['part_min'] > 0 ? 90 - (int)$m['part_min'] : 0]];

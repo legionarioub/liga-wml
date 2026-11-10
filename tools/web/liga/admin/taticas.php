@@ -22,7 +22,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     if ($act === 'upload') {
         if (!team($team)) { flash('Escolha o time.', 'err'); redirect('admin/taticas.php'); }
         $limit = (int)(kv_get('tactics_limit') ?? 0);
-        $have = (int)val('SELECT COUNT(*) FROM tactics WHERE team_id = ?', [$team]);
+        $have = (int)val('SELECT COUNT(*) FROM tactics WHERE team_id = ? AND friendly_tie IS NULL', [$team]);
         $ok = $bad = 0;
         $files = $_FILES['files'] ?? null;
         $n = $files ? count((array)$files['name']) : 0;
@@ -39,7 +39,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             if (!is_dir($d)) mkdir($d, 0775, true);
             $file = "$team/" . substr(md5($name . microtime()), 0, 8) . '.tct';
             if (!move_uploaded_file($tmp, "$dir/$file")) { $bad++; continue; }
-            foreach (all('SELECT * FROM tactics WHERE team_id = ? AND name = ?', [$team, $name]) as $old) {   /* mesmo nome: substitui */
+            foreach (all('SELECT * FROM tactics WHERE team_id = ? AND name = ? AND friendly_tie IS NULL', [$team, $name]) as $old) {   /* mesmo nome: substitui */
                 @unlink("$dir/{$old['file']}");
                 q('DELETE FROM tactics WHERE id = ?', [$old['id']]);
                 $have--;
@@ -70,10 +70,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
 page_head('Táticas', current_comp());
 admin_nav('taticas.php');
-$teams = all('SELECT t.*, (SELECT COUNT(*) FROM tactics WHERE team_id = t.id) nt FROM teams t ORDER BY name');
+$teams = all('SELECT t.*, (SELECT COUNT(*) FROM tactics WHERE team_id = t.id AND friendly_tie IS NULL) nt FROM teams t ORDER BY name');
 $sel = (int)($_GET['team'] ?? 0);
 $limit = (int)(kv_get('tactics_limit') ?? 0);
-$list = all('SELECT x.*, t.name team FROM tactics x JOIN teams t ON t.id = x.team_id' . ($sel ? ' WHERE x.team_id = ' . $sel : '') . ' ORDER BY t.name, x.name');
+$list = all('SELECT x.*, t.name team FROM tactics x JOIN teams t ON t.id = x.team_id WHERE x.friendly_tie IS NULL' . ($sel ? ' AND x.team_id = ' . $sel : '') . ' ORDER BY t.name, x.name');
 ?>
 <div class="grid2">
   <div class="card">
@@ -96,7 +96,7 @@ $list = all('SELECT x.*, t.name team FROM tactics x JOIN teams t ON t.id = x.tea
   <div>
     <div class="card"><h2>Times</h2>
       <div class="chips">
-        <a class="chip<?= $sel ? '' : ' on' ?>" href="taticas.php"><b>Todos</b><?= count($list) && !$sel ? count($list) : (int)val('SELECT COUNT(*) FROM tactics') ?> táticas</a>
+        <a class="chip<?= $sel ? '' : ' on' ?>" href="taticas.php"><b>Todos</b><?= count($list) && !$sel ? count($list) : (int)val('SELECT COUNT(*) FROM tactics WHERE friendly_tie IS NULL') ?> táticas</a>
         <?php foreach ($teams as $t): if (!$t['nt'] && $sel !== (int)$t['id']) continue; ?>
           <a class="chip<?= $sel === (int)$t['id'] ? ' on' : '' ?>" href="?team=<?= (int)$t['id'] ?>"><b><?= h($t['name']) ?></b><?= (int)$t['nt'] ?> tática(s)</a>
         <?php endforeach ?>

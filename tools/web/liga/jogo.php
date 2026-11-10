@@ -97,6 +97,20 @@ if ($sib):
         <button class="btn ghost small" name="act" value="f_cancel" data-confirm="Cancelar o amistoso?">Cancelar amistoso</button>
       </form><?php endif ?>
     <?php endif ?>
+    <?php if ($mine): $myt = friendly_tactics($m, $mine); ?>
+      <h3 style="margin-top:14px">Suas táticas para este amistoso</h3>
+      <p class="muted" style="margin:0 0 6px">Além das táticas cadastradas pela liga, mande até <?= FRIENDLY_TACTICS ?> táticas suas (.tct). Elas só valem neste amistoso
+        e são apagadas quando ele acaba; nunca aparecem em jogo oficial.</p>
+      <?php foreach ($myt as $t): ?>
+        <form method="post" class="row" style="gap:6px;align-items:center"><?= csrf_field() ?><input type="hidden" name="tid" value="<?= (int)$t['id'] ?>">
+          <span class="grow">📋 <?= h($t['name']) ?></span><button class="btn ghost small" name="act" value="f_tct_del" style="flex:0 0 auto" data-confirm="Apagar esta tática?">✕</button></form>
+      <?php endforeach ?>
+      <?php if (count($myt) < FRIENDLY_TACTICS): ?>
+        <form method="post" enctype="multipart/form-data" class="row" style="align-items:end"><?= csrf_field() ?>
+          <label>Tática (.tct)<input type="file" name="tactic" accept=".tct" required></label>
+          <button class="btn ghost" name="act" value="f_tct_add" style="flex:0 0 auto">Enviar tática</button></form>
+      <?php endif ?>
+    <?php endif ?>
     <?php if ($mine && $opp_coach && ($wa = wa_link($opp_coach, 'Bora jogar o amistoso? ' . base_url() . 'jogo.php?id=' . (int)$m['id']))): ?>
       <p>Técnico do adversário: <b><?= h($opp_coach['name']) ?></b> · <a href="<?= h($wa) ?>" target="_blank" rel="noopener">Chamar no WhatsApp</a></p>
     <?php endif ?>

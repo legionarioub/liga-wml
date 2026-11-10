@@ -47,10 +47,49 @@ function mediator_busy(): int
     return $n;
 }
 
+/* ---------- Táticas do amistoso: além das cadastradas pela liga, cada técnico pode mandar até 2 táticas suas só para
+ * aquele amistoso. Ficam em tactics com friendly_tie = "comp-tie" (fora da lista oficial, nunca vão a jogo oficial) e são
+ * apagadas quando o amistoso acaba. ---------- */
+const FRIENDLY_TACTICS = 2;
+function friendly_tie_key(array $m): string { return $m['comp_id'] . '-' . $m['tie']; }
+function friendly_tactics(array $m, ?int $team = null): array
+{
+    return all('SELECT * FROM tactics WHERE friendly_tie = ?' . ($team ? ' AND team_id = ' . (int)$team : '') . ' ORDER BY team_id, id', [friendly_tie_key($m)]);
+}
+function friendly_tactic_add(array $m, int $team, string $tmp, string $orig): string
+{
+    $size = (int)@filesize($tmp);
+    $head = is_file($tmp) ? (string)file_get_contents($tmp, false, null, 0, 4) : '';
+    /* uma tática do CM 01/02: .tct, poucos KB, começa com 5e ec 98 00 (Formation::save_to_disk 0x5b6900) */
+    if (!preg_match('/\.tct$/i', $orig) || $size < 100 || $size > 65536 || $head !== "\x5e\xec\x98\x00") throw new RuntimeException('Envie uma tática do CM 01/02 (arquivo .tct).');
+    if (count(friendly_tactics($m, $team)) >= FRIENDLY_TACTICS) throw new RuntimeException('Cada time pode mandar até ' . FRIENDLY_TACTICS . ' táticas para o amistoso. Apague uma para mandar outra.');
+    $name = mb_substr(trim(preg_replace('/[^\p{L}\p{N} ._()\-]+/u', '', preg_replace('/\.tct$/i', '', basename($orig)))), 0, 50) ?: 'tatica';
+    $dir = __DIR__ . '/../data/tactics/amistosos';
+    if (!is_dir($dir)) mkdir($dir, 0775, true);
+    $file = 'amistosos/' . friendly_tie_key($m) . '-' . $team . '-' . substr(md5($name . microtime()), 0, 6) . '.tct';
+    if (!(is_uploaded_file($tmp) ? move_uploaded_file($tmp, __DIR__ . '/../data/tactics/' . $file) : copy($tmp, __DIR__ . '/../data/tactics/' . $file)))
+        throw new RuntimeException('Falha ao salvar a tática.');
+    ins('tactics', ['team_id' => $team, 'name' => $name . ' (amistoso)', 'file' => $file, 'size' => $size, 'created' => now(), 'friendly_tie' => friendly_tie_key($m)]);
+    logmsg((int)$m['id'], 'Amistoso: ' . (team($team)['name'] ?? '') . ' mandou a tática ' . $name);
+    return "Tática \"$name\" enviada para o amistoso.";
+}
+/* amistoso que acabou (os dois jogos jogados, ou cancelado): as táticas dele somem */
+function friendly_tactics_cleanup(): void
+{
+    foreach (all('SELECT DISTINCT friendly_tie FROM tactics WHERE friendly_tie IS NOT NULL') as $r) {
+        [$cid, $tie] = explode('-', $r['friendly_tie'], 2) + [1 => ''];
+        $open = (int)val("SELECT COUNT(*) FROM matches WHERE comp_id = ? AND tie = ? AND status NOT IN ('preliminary','approved','wo','cancelled')", [(int)$cid, $tie]);
+        if ($open) continue;
+        foreach (all('SELECT * FROM tactics WHERE friendly_tie = ?', [$r['friendly_tie']]) as $t) @unlink(__DIR__ . '/../data/tactics/' . $t['file']);
+        q('DELETE FROM tactics WHERE friendly_tie = ?', [$r['friendly_tie']]);
+    }
+}
+
 /* Amistoso iniciado há mais de 1 hora sem terminar (ninguém jogou, ou não deu tempo): o mediador já fechou o jogo;
  * o que ficou sem resultado volta para "a iniciar". */
 function friendly_expire(): void
 {
+    friendly_tactics_cleanup();
     $fc = friendly_comp(false);
     if (!$fc) return;
     foreach (all("SELECT * FROM matches WHERE comp_id = ? AND status = 'scheduled' AND sched_at IS NOT NULL", [$fc['id']]) as $m) {
@@ -108,6 +147,17 @@ function friendly_action(string $act, array $in): string
     $first = $open[0] ?? null;
     $set = function (array $row) use ($open) { foreach ($open as $l) upd('matches', $row, 'id = ?', [$l['id']]); };
     switch ($act) {
+        case 'f_tct_add':
+            if (!$first || !in_array($first['status'], ['challenge', 'pending'], true)) throw new RuntimeException('As táticas do amistoso são enviadas antes de iniciar.');
+            $f = $_FILES['tactic'] ?? null;
+            if (!$f || !is_file((string)$f['tmp_name'])) throw new RuntimeException('Escolha o arquivo da tática (.tct).');
+            return friendly_tactic_add($first, $mine, (string)$f['tmp_name'], (string)$f['name']);
+        case 'f_tct_del':
+            $t = one('SELECT * FROM tactics WHERE id = ? AND friendly_tie = ? AND team_id = ?', [(int)($in['tid'] ?? 0), friendly_tie_key($m), $mine]);
+            if (!$t) throw new RuntimeException('Tática não encontrada.');
+            @unlink(__DIR__ . '/../data/tactics/' . $t['file']);
+            q('DELETE FROM tactics WHERE id = ?', [$t['id']]);
+            return 'Tática apagada.';
         case 'f_accept':
             if ($m['status'] !== 'challenge' || (int)$m['prop_team'] === $mine) throw new RuntimeException('Não há desafio para aceitar.');
             $set(['status' => 'pending', 'prop_team' => null]);

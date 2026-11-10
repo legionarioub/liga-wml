@@ -14,4 +14,4 @@ if (isset($_GET['id'])) {
     exit;
 }
 json_out(['tactics' => array_map(fn($t) => ['id' => (int)$t['id'], 'name' => $t['name']],
-    all('SELECT id, name FROM tactics WHERE team_id = ? ORDER BY name', [(int)($_GET['team'] ?? 0)]))]);
+    all('SELECT id, name FROM tactics WHERE team_id = ? AND friendly_tie IS NULL ORDER BY name', [(int)($_GET['team'] ?? 0)]))]);
