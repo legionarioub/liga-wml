@@ -217,6 +217,7 @@ void commentary_widget_before(void);
 int waits_parse(const char *name, int *kind, uint32_t *value);   /* 0: no such state */
 int waits_reached(int kind, uint32_t value, uint32_t since);    /* since: waits_poll_count() at the start */
 uint32_t waits_poll_count(void);
+uint32_t waits_top_build(void);                                   /* the build function of the screen on top */
 void waits_describe(char *out, size_t size);
 void waits_poll(void);                         /* at each input poll */
 

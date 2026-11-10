@@ -256,9 +256,9 @@ function match_action(array $m, array $comp, string $act, array $in, array $file
             return 'Resultado enviado como preliminar.';
         case 'var':
             $need_owner();
-            $tmp = $files['tactic']['tmp_name'] ?? null;
-            save_var($m, $mine, $mine == $m['home_id'] ? (int)$m['away_id'] : (int)$m['home_id'], (string)($in['note'] ?? ''), $tmp ?: null, $files['tactic']['name'] ?? null);
-            return 'VAR pedido. A moderação vai analisar.';
+            if ($m['status'] !== 'scheduled') throw new RuntimeException('O VAR é pedido durante a partida: o mediador salva a tática em uso na hora.');
+            save_var($m, $mine, $mine == $m['home_id'] ? (int)$m['away_id'] : (int)$m['home_id'], (string)($in['note'] ?? ''), null, null);
+            return 'VAR pedido: o mediador salva a tática do adversário em instantes e a moderação confere.';
 
         /* ----- moderação ----- */
         case 'mod_save':

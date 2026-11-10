@@ -120,6 +120,9 @@ int waits_parse(const char *name, int *kind, uint32_t *value)
 
 uint32_t waits_poll_count(void) { return polls; }
 
+/* The build function of the screen on top (the start screen is 0x81bab0). */
+uint32_t waits_top_build(void) { return top_build(); }
+
 /* After the input poll ran on the screen of the top node: the screen is built and takes input. */
 static int screen_up(uint32_t build)
 {

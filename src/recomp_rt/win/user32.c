@@ -80,10 +80,13 @@ uint32_t win_press_count(void) { return press_count; }
 static uint64_t press_at;
 static int press_x, press_y;       /* where the press went down */
 
+static int start_screen_blocked(int x, int y);
 static void post_mouse(uint32_t msg, int x, int y)
 {
     mouse_x = x;
     mouse_y = y;
+    if ((msg == WM_LBUTTONDOWN || msg == WM_LBUTTONUP || msg == WM_RBUTTONDOWN || msg == WM_RBUTTONUP) && start_screen_blocked(x, y))
+        return;                                /* network only: a blocked start button takes no click */
     if (msg == WM_LBUTTONDOWN) { press_count++; press_at = SDL_GetTicks64(); press_x = x, press_y = y; }
     post(msg, (uint32_t)buttons, mouse_lparam());
 }
@@ -386,6 +389,40 @@ void win_video_init(void)
 }
 
 /* The frame into the window's back buffer, without the present. */
+/* The web build is only for network games (the league): on the start screen "Iniciar Novo Jogo", "Jogo Início
+ * Rápido" and "Retomar Jogo Gravado" take no click and get a red line (the 800x600 buttons of 0x81bab0). Natively,
+ * RECOMP_NETWORK_ONLY=1 does the same. */
+static const SDL_Rect start_blocked[] = {{110, 147, 334, 94}, {446, 147, 334, 94}, {110, 244, 334, 94}};
+static int network_only(void)
+{
+#ifdef RECOMP_WEB
+    return 1;
+#else
+    static int on = -1;
+    if (on < 0) { const char *v = getenv("RECOMP_NETWORK_ONLY"); on = v && *v == '1'; }
+    return on;
+#endif
+}
+static int start_screen_blocked(int x, int y)
+{
+    if (!network_only() || rt_screen_w != 800 || waits_top_build() != 0x81bab0u) return 0;
+    for (size_t i = 0; i < sizeof start_blocked / sizeof *start_blocked; i++) {
+        const SDL_Rect *r = &start_blocked[i];
+        if (x >= r->x && x < r->x + r->w && y >= r->y && y < r->y + r->h) return 1;
+    }
+    return 0;
+}
+static void start_blocked_draw(SDL_Renderer *r)
+{
+    if (!network_only() || rt_screen_w != 800 || waits_top_build() != 0x81bab0u) return;
+    SDL_SetRenderDrawColor(r, 220, 30, 30, 255);
+    for (size_t i = 0; i < sizeof start_blocked / sizeof *start_blocked; i++) {
+        const SDL_Rect *b = &start_blocked[i];
+        SDL_Rect line = {b->x + 24, b->y + b->h / 2 - 2, b->w - 48, 4};
+        SDL_RenderFillRect(r, &line);
+    }
+}
+
 static int draw_frame(void)
 {
     uint32_t px = win_primary_pixels();
@@ -399,6 +436,7 @@ static int draw_frame(void)
         pitch2d_draw(renderer);
         tactic_assistant_draw(renderer);
         attr_focus_draw(renderer);
+        start_blocked_draw(renderer);
         SDL_SetRenderTarget(renderer, NULL);
         SDL_RenderClear(renderer);
         SDL_RenderCopy(renderer, work, NULL, NULL);
@@ -410,6 +448,7 @@ static int draw_frame(void)
         pitch2d_draw(renderer);
         tactic_assistant_draw(renderer);
         attr_focus_draw(renderer);
+        start_blocked_draw(renderer);
     }
     return 1;
 }

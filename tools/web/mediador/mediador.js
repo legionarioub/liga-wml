@@ -50,7 +50,7 @@ function loadScript() {
   ].join('; ');
 }
 
-const VERSION = '2026-11-10e';
+const VERSION = '2026-11-10f';
 
 async function api(file, opts = {}) {
   const url = new URL(file, SITE + 'api/');
@@ -324,6 +324,7 @@ async function pump(job) {
         if (k === 'drop') drops.push({ side, who, minute: +n, back_s: -1 });
         else if (k === 'back') { const d = [...drops].reverse().find(x => x.side === side && x.back_s < 0); if (d) d.back_s = +n; }
       }
+    job.curLeg = +status.leg || 1;
     const cur = job.legs[(+status.leg || 1) - 1] || job.legs[0];
     const live = { m: cur.match, slot: job.slot, addr: slotAddr(job.slot), started: status.started === '1', minute: +status.minute || 0, paused: status.paused === '1',
                    absent: (status.absent || '').split(',').filter(Boolean), drops };
@@ -333,7 +334,7 @@ async function pump(job) {
       const res = await api('live.php', { method: 'POST', body: key, headers: { 'Content-Type': 'application/json' } }).catch(e => { log(e.message); return null; });
       if (res && res.interrupt && job.interruptSent !== cur.match) {
         job.interruptSent = cur.match;
-        fs.writeFileSync(path.join(out, 'cmd.txt'), 'interromper=1\n');
+        fs.appendFileSync(path.join(out, 'cmd.txt'), 'interromper=1\n');
         log('jogo', job.match, 'remarcacao pedida: encerrando a partida no minuto em que parou');
       }
     }
@@ -363,7 +364,17 @@ async function pump(job) {
     if (job.sent.has(f)) continue;
     const full = path.join(out, f);
     const t = /^tatica_(mandante|visitante)(_2)?\.tct$/.exec(f);
-    if (t) {
+    const v = /^var_(\d+)_(mandante|visitante|sem_partida)\.(tct|txt)$/.exec(f);
+    if (v) {
+      // VAR: the tactics in use when it was asked; "mandante" is the home club of the leg being played
+      const leg = job.legs[(job.curLeg || 1) - 1] || job.legs[0];
+      const fields = { m: leg.match, var: v[1], side: v[2] === 'visitante' ? 'away' : 'home' };
+      if (v[2] === 'sem_partida') fields.nomatch = 1;
+      await api('tactic.php', { method: 'POST', body: form(fields, v[2] === 'sem_partida' ? null : full) })
+        .then(() => log('jogo', job.match, 'VAR', v[1] + ':', v[2] === 'sem_partida' ? 'partida nao estava em andamento' : 'tatica ' + v[2] + ' enviada'))
+        .catch(e => log('jogo', job.match, 'VAR', v[1] + ':', e.message));
+      job.sent.add(f);
+    } else if (t) {
       const leg = job.legs[t[2] ? 1 : 0];
       if (!leg) { job.sent.add(f); continue; }
       await api('tactic.php', { method: 'POST', body: form({ m: leg.match, side: t[1] === 'mandante' ? 'home' : 'away' }, full) });
@@ -451,7 +462,17 @@ async function tick() {
       const over = hard && Date.now() / 1000 > hard;
       if ((!still && !job.resultSent) || tooLong || over || job.exited)
         stopJob(job, over ? 'amistoso: passou 1 h do inicio' : !still ? 'o jogo saiu da sala no site (WO, remarcado, ou 1 h sem a partida comecar)' : tooLong ? 'tempo esgotado' : 'o jogo fechou');
-      else if (still) job.info = { ...job.info, interrupt: still.interrupt };
+      else if (still) {
+        job.info = { ...job.info, interrupt: still.interrupt };
+        // VAR asked on the site: the host saves the tactics both clubs are using now
+        job.varAsked = job.varAsked || new Set();
+        const ask = (still.var || []).filter(id => !job.varAsked.has(id));
+        if (ask.length) {
+          fs.appendFileSync(path.join(job.out, 'cmd.txt'), ask.map(id => `var=${id}\n`).join(''));
+          ask.forEach(id => job.varAsked.add(id));
+          log('jogo', job.match, 'VAR pedido no site:', ask.join(', '), '- salvando as taticas em uso');
+        }
+      }
     }
     if (rosterRun) return;
     const slots = conf.slots || 3;

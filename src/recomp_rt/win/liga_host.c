@@ -609,6 +609,40 @@ static void save_tct(uint32_t block, const char *name)
     fprintf(stderr, "recomp: liga: tactic saved to %s\n", path);
 }
 
+/* VAR asked on the site (cmd.txt "var=ID"): the tactics both clubs are using now (the engine's copies, which the
+ * match uses and a change of tactic during the match updates), for the moderation to check. Asked before kick-off,
+ * they are taken at kick-off, or at the latest at the end of the match (the record wrap); asked after the match,
+ * there is nothing to take. */
+static int var_req[16], var_n;
+static uint32_t our_entry(void);
+static int entry_over(uint32_t e);
+static void var_take(uint32_t eng, int over)
+{
+    for (int i = 0; i < var_n; i++) {
+        char name[64];
+        if (eng && !over) {
+            snprintf(name, sizeof name, "var_%d_mandante.tct", var_req[i]);
+            save_tct(eng + 0x91e2u, name);
+            snprintf(name, sizeof name, "var_%d_visitante.tct", var_req[i]);
+            save_tct(eng + 0x91e2u + 0x18e3u, name);
+        } else {
+            char q[1100];
+            snprintf(name, sizeof name, "var_%d_sem_partida.txt", var_req[i]);
+            out_path(q, sizeof q, name);
+            FILE *c = fopen(q, "w");
+            if (c) { fputs("a partida ja tinha terminado\n", c); fclose(c); }
+        }
+    }
+    var_n = 0;
+}
+static void var_service(void)
+{
+    if (!var_n) return;
+    uint32_t e = our_entry(), eng = e ? rd32(g_mem, e + 0x57) : 0;
+    int over = e && entry_over(e);
+    if (eng || over) var_take(eng, over);
+}
+
 /* ---------- the result ---------- */
 
 typedef struct { int side, slot, minute, second; } Card;
@@ -887,6 +921,7 @@ RT_WRAP(007293f0, liga_record_match)
         /* The tactics the match used: copied into the engine at kick-off (MATCH_MAN::init 0x6db869). */
         save_tct(eng + 0x91e2u, leg_file("tatica_mandante.tct"));
         save_tct(eng + 0x91e2u + 0x18e3u, leg_file("tatica_visitante.tct"));
+        if (var_n) var_take(eng, 0);   /* a VAR still waiting: the tactics of this match */
         o_007293f0();
         if (!rt_unwinding) write_stats(eng, rec, fix);
         return;
@@ -1260,7 +1295,10 @@ static void read_cmd(void)
     if (!f) return;
     char line[128];
     int stop = 0;
-    while (fgets(line, sizeof line, f)) if (!strncmp(line, "interromper=1", 13)) stop = 1;
+    while (fgets(line, sizeof line, f)) {
+        if (!strncmp(line, "interromper=1", 13)) stop = 1;
+        else if (!strncmp(line, "var=", 4) && var_n < 16) var_req[var_n++] = atoi(line + 4);
+    }
     fclose(f);
     remove(p);
     if (!stop || interrupting) return;
@@ -1343,7 +1381,7 @@ static void liga_poll(void)
     if (phase == P_RUN && club_home && club_away && !prep_mode) liga_hold();
     if (now - last < 1000) return;
     last = now;
-    if (phase == P_RUN && !prep_mode) read_cmd();
+    if (phase == P_RUN && !prep_mode) { read_cmd(); var_service(); }
     if (phase != P_RUN && phase != P_WAIT_PLAYERS && phase != P_START) return;
     if (!club_home) club_home = club_by_name(job_home);
     if (!club_away) club_away = club_by_name(job_away);

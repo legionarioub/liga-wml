@@ -49,8 +49,8 @@ $tb = teams_by_id();
 $vars = all('SELECT v.*, m.home_id, m.away_id FROM vars v JOIN matches m ON m.id = v.match_id ORDER BY v.status = \'open\' DESC, v.id DESC LIMIT 100');
 ?>
 <h1>Pedidos de VAR</h1>
-<p class="muted">Quando um técnico pede VAR, o cliente da liga salva uma cópia da tática que estava em uso (sem mexer na tática aprovada) e manda para cá.
-  Baixe, compare com a tática aprovada da temporada e decida (ex.: WO por tática modificada).</p>
+<p class="muted">Quando um técnico pede VAR (no jogo ou na página do jogo), o mediador salva na hora a tática que o adversário está usando na partida
+  e manda para cá. Baixe, compare com as táticas cadastradas do time (Painel → Táticas) e decida (ex.: WO por tática modificada).</p>
 <div class="grid-auto">
 <?php foreach ($vars as $v): ?>
   <div class="card">
@@ -59,7 +59,7 @@ $vars = all('SELECT v.*, m.home_id, m.away_id FROM vars v JOIN matches m ON m.id
       Pedido por <b><?= h($tb[$v['team_id']]['name'] ?? '') ?></b> · <?= h(fmt_dt($v['created'])) ?></p>
     <?php if ($v['note']): ?><p class="note"><?= nl2br(h($v['note'])) ?></p><?php endif ?>
     <?php if ($v['file']): ?><p><a class="btn ghost small" href="?id=<?= (int)$v['id'] ?>&dl=1">⬇ Tática de <?= h($tb[$v['target_team']]['name'] ?? '?') ?></a></p>
-    <?php else: ?><p class="muted">Sem arquivo de tática.</p><?php endif ?>
+    <?php else: ?><p class="muted"><?= $v['tct_at'] ? 'O mediador não pegou a tática: a partida não estava em andamento.' : '⏳ Esperando o mediador salvar a tática.' ?></p><?php endif ?>
     <form method="post" class="stack"><?= csrf_field() ?><input type="hidden" name="id" value="<?= (int)$v['id'] ?>">
       <label>Decisão<textarea name="decision" rows="2"><?= h($v['decision']) ?></textarea></label>
       <div class="btns"><button class="btn" name="status" value="closed">Fechar com esta decisão</button><button class="btn ghost" name="status" value="open">Manter aberto</button></div>

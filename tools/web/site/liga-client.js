@@ -31,16 +31,10 @@
 <div class="muted" id="lg-join"></div>
 <div class="sus" id="lg-sus"></div>
 <div class="row">
-  <select id="lg-label" aria-label="Aba do print"></select>
-  <button id="lg-shot" type="button">📸 Enviar print desta tela</button>
-  <input id="lg-note" type="text" placeholder="VAR: o que aconteceu?" size="28">
-  <button id="lg-var" type="button">Pedir VAR</button>
+  <input id="lg-note" type="text" placeholder="VAR: o que aconteceu? (opcional)" size="32">
+  <button id="lg-var" type="button">🚩 Pedir VAR (checar a tática do adversário)</button>
   <span id="lg-msg" class="muted"></span>
-</div>
-<details><summary>Enviar placar manualmente (só se o envio automático falhar)</summary>
-  <div class="row" style="margin-top:6px"><span id="lg-hn">Casa</span><input id="lg-hg" type="number" min="0">
-    x <input id="lg-ag" type="number" min="0"><span id="lg-an">Fora</span><button id="lg-res" type="button">Enviar placar</button></div>
-</details>`;
+</div>`;
   canvas.parentNode.insertBefore(bar, canvas);
   const $ = id => document.getElementById(id);
   const msg = (t, cls) => { const e = $('lg-msg'); e.textContent = t; e.className = cls || 'muted'; };
@@ -56,7 +50,6 @@
     for (const k in extra) f.append(k, extra[k]);
     return f;
   }
-  const shotBlob = () => new Promise(res => canvas.toBlob(res, 'image/png'));
 
   async function load() {
     try {
@@ -75,9 +68,6 @@
         '</b> \u2192 Adicionar Treinador \u2192 escolha o seu time (s\u00f3 os dois times do jogo aparecem) \u2192 Assumir Controlo \u2192 Terminar.';
     const sus = [cfg.home, cfg.away].filter(t => t.suspended.length).map(t => t.name + ': ' + t.suspended.map(p => p.player).join(', '));
     $('lg-sus').textContent = sus.length ? 'Suspensos: ' + sus.join(' · ') : '';
-    $('lg-label').innerHTML = cfg.shots.map(s => `<option>${s.replace(/</g, '&lt;')}</option>`).join('');
-    $('lg-hn').textContent = cfg.home.name;
-    $('lg-an').textContent = cfg.away.name;
     ping();
     setInterval(ping, 30000);
   }
@@ -89,41 +79,16 @@
     } catch (e) { /* tenta de novo no próximo ciclo */ }
   }
 
-  $('lg-shot').addEventListener('click', async () => {
-    const sel = $('lg-label');
-    const label = sel.value || 'print';
-    msg('Enviando print…');
-    try {
-      const j = await api('shot.php', form({ label, file: new File([await shotBlob()], 'print.png', { type: 'image/png' }) }));
-      if (j.error) throw new Error(j.error);
-      sel.options[sel.selectedIndex].textContent = '✓ ' + label.replace(/^✓ /, '');
-      if (sel.selectedIndex < sel.options.length - 1) sel.selectedIndex++;
-      msg('Print "' + label + '" enviado.', 'ok');
-    } catch (e) { msg('Falhou: ' + e.message, 'err'); }
-  });
-
   $('lg-var').addEventListener('click', async () => {
     const note = $('lg-note').value.trim();
-    if (!note) { msg('Escreva o motivo do VAR.', 'err'); $('lg-note').focus(); return; }
+    if (!confirm('Pedir VAR? O mediador salva a tática que o adversário está usando agora e manda para a moderação conferir.')) return;
     msg('Pedindo VAR…');
     try {
-      /* Por enquanto vai a tela atual (ex.: a tática do adversário com "*"); a cópia do arquivo da tática vem com a fase 2. */
-      const j = await api('var.php', form({ note, file: new File([await shotBlob()], 'tela-var.png', { type: 'image/png' }) }));
+      /* VAR = checar a tática: o mediador salva as táticas em uso no jogo (api/jobs.php → api/tactic.php). */
+      const j = await api('var.php', form({ note }));
       if (j.error) throw new Error(j.error);
       $('lg-note').value = '';
-      msg('VAR pedido. A moderação vai analisar.', 'ok');
-    } catch (e) { msg('Falhou: ' + e.message, 'err'); }
-  });
-
-  $('lg-res').addEventListener('click', async () => {
-    const hg = $('lg-hg').value, ag = $('lg-ag').value;
-    if (hg === '' || ag === '') { msg('Preencha o placar.', 'err'); return; }
-    try {
-      const r = await fetch(LIGA + 'api/result.php', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Liga-Token': T },
-                                                    body: JSON.stringify({ m: +M, hg: +hg, ag: +ag, events: [] }) });
-      const j = await r.json();
-      if (j.error) throw new Error(j.error);
-      msg('Placar enviado (preliminar).', 'ok');
+      msg('VAR pedido: o mediador salva a tática do adversário em instantes e a moderação confere.', 'ok');
     } catch (e) { msg('Falhou: ' + e.message, 'err'); }
   });
 

@@ -311,20 +311,22 @@ if ($sib):
   </div>
 <?php endif ?>
 
-<?php /* ---------- VAR ---------- */ if ($vars || ($mine && ($m['status'] === 'scheduled' || $played))): ?>
+<?php /* ---------- VAR: checar a tática do adversário (o mediador salva a tática em uso na hora) ---------- */ if ($vars || ($mine && $m['status'] === 'scheduled')): ?>
   <div class="card"><h2>VAR</h2>
     <?php foreach ($vars as $v): ?>
       <div class="note <?= $v['status'] === 'open' ? 'warn' : '' ?>" style="margin-bottom:8px">
         <b><?= h($tb[$v['team_id']]['name'] ?? '') ?></b> pediu VAR <?= h(fmt_dt($v['created'])) ?><?= $v['note'] ? ': ' . h($v['note']) : '' ?>
+        <br><small><?= $v['file'] ? '✓ tática em uso salva pelo mediador' : ($v['tct_at'] ? 'a partida não estava em andamento: o mediador não pegou a tática' : '⏳ esperando o mediador salvar a tática') ?></small>
         <?php if ($v['file'] && is_mod()): ?><br><a href="admin/var.php?id=<?= (int)$v['id'] ?>&dl=1">Baixar tática salva (<?= h($tb[$v['target_team']]['name'] ?? '') ?>)</a><?php endif ?>
         <?php if ($v['decision']): ?><br>Decisão: <?= h($v['decision']) ?><?php endif ?>
       </div>
     <?php endforeach ?>
-    <?php if ($mine && ($m['status'] === 'scheduled' || $played)): ?>
-      <form method="post" enctype="multipart/form-data" class="stack"><?= csrf_field() ?>
-        <label>O que aconteceu?<textarea name="note" rows="2" placeholder="Ex.: tática do adversário com '*' (editada)"></textarea></label>
-        <label>Arquivo da tática (opcional; o cliente da liga envia sozinho)<input type="file" name="tactic"></label>
-        <button class="btn amber" name="act" value="var">Pedir VAR</button>
+    <?php if ($mine && $m['status'] === 'scheduled'): ?>
+      <p class="muted">Durante a partida: o mediador salva a tática que o adversário está usando naquele momento e manda para a moderação conferir
+        com as táticas cadastradas.</p>
+      <form method="post" class="stack"><?= csrf_field() ?>
+        <label>O que aconteceu? (opcional)<textarea name="note" rows="2" placeholder="Ex.: tática do adversário com '*' (editada)"></textarea></label>
+        <button class="btn amber" name="act" value="var" data-confirm="Pedir VAR agora? O mediador salva a tática que o adversário está usando.">🚩 Pedir VAR</button>
       </form>
     <?php endif ?>
   </div>

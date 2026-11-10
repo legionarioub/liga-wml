@@ -312,10 +312,20 @@ SDL_Cursor *SDL_CreateSystemCursor(SDL_SystemCursor id)
     cursors[id].shape = (int)id;
     return &cursors[id];
 }
-void SDL_SetCursor(SDL_Cursor *c) { if (c) __atomic_store_n(&shared.cursor, c->shape, __ATOMIC_SEQ_CST); }
+/* The game hides the pointer while it builds a screen (ShowCursor(FALSE)) and shows it again after: showing it
+ * must bring back the last shape, or the pointer stays hidden until the next SetCursor (a click). */
+static int cursor_shape, cursor_hidden;
+void SDL_SetCursor(SDL_Cursor *c)
+{
+    if (!c) return;
+    cursor_shape = c->shape;
+    if (!cursor_hidden) __atomic_store_n(&shared.cursor, c->shape, __ATOMIC_SEQ_CST);
+}
 int SDL_ShowCursor(int toggle)
 {
-    if (toggle == SDL_DISABLE) __atomic_store_n(&shared.cursor, -1, __ATOMIC_SEQ_CST);
+    if (toggle == SDL_QUERY) return cursor_hidden ? SDL_DISABLE : SDL_ENABLE;
+    cursor_hidden = toggle == SDL_DISABLE;
+    __atomic_store_n(&shared.cursor, cursor_hidden ? -1 : cursor_shape, __ATOMIC_SEQ_CST);
     return toggle;
 }
 

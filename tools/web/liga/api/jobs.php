@@ -46,7 +46,11 @@ foreach ($rows as $m) {
     if ($sib && (int)$m['leg'] === 1 && $sib['status'] === 'scheduled')
         $legs[] = ['match' => (int)$sib['id'], 'home' => (int)$sib['home_id'], 'away' => (int)$sib['away_id'], 'offset' => (int)$sib['part_min'],
                    'limit' => (int)$sib['part_min'] > 0 ? 90 - (int)$sib['part_min'] : 0];
-    $out[] = ['key' => $sib ? 'tie-' . (int)$m['comp_id'] . '-' . $m['tie'] : 'm-' . (int)$m['id'], 'legs' => $legs,
+    /* VAR pedido durante a partida: o mediador salva as táticas que os dois times estão usando agora */
+    $ids = array_column($legs, 'match');
+    $var = array_map('intval', array_column(all('SELECT id FROM vars WHERE match_id IN (' . implode(',', array_map('intval', $ids)) . ")
+        AND status = 'open' AND tct_at IS NULL AND created >= ?", [date('Y-m-d H:i:s', time() - 4 * 3600)]), 'id'));
+    $out[] = ['var' => $var, 'key' => $sib ? 'tie-' . (int)$m['comp_id'] . '-' . $m['tie'] : 'm-' . (int)$m['id'], 'legs' => $legs,
               'match' => (int)$m['id'], 'sched_at' => $m['sched_at'], 'sched_ts' => $at, 'wo_ts' => $st['wo_at'], 'deadline_ts' => $st['deadline'],
               'hard_end_ts' => $fr ? $st['deadline'] : 0, 'friendly' => $fr,
               'kicked_off' => (bool)$m['kicked_off'], 'interrupt' => (bool)$m['interrupt_req'],
