@@ -144,7 +144,9 @@ function friendly_alerts(): array
         if ($m['status'] === 'scheduled') {
             $st = match_state($m, $fc);
             if (in_array($st['phase'], ['wait', 'room', 'live', 'paused'], true))
-                $out[] = ['jogo.php?id=' . (int)$m['id'], $st['phase'] === 'room' || $st['phase'] === 'wait' ? "⚽ Amistoso contra $opp disponível: entre agora!" : "⚽ Amistoso contra $opp em andamento"];
+                $out[] = ['jogo.php?id=' . (int)$m['id'], $st['phase'] === 'room' || $st['phase'] === 'wait'
+                    ? (room_ready($m) ? "⚽ Amistoso contra $opp aberto: entre agora!" : "⏳ Amistoso contra $opp: o servidor está preparando o jogo (1 a 3 min)")
+                    : "⚽ Amistoso contra $opp em andamento"];
         }
     }
     return $out;

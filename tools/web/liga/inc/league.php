@@ -418,6 +418,14 @@ function match_state(array $m, array $comp): array
     return $st;
 }
 
+/* O mediador já abriu o jogo de rede deste jogo? Ele avisa (api/live.php) assim que o host está no ar, esperando
+ * os técnicos; antes disso (preparando o save) não adianta tentar entrar. */
+function room_ready(array $m): bool
+{
+    $live = json_decode($m['live'] ?? '', true) ?: [];
+    return !empty($m['kicked_off']) || (!empty($live['updated']) && ts($live['updated']) >= ts($m['sched_at']) - room_cfg('host_lead_min') * 60 - 60);
+}
+
 /* Quem pode pedir o WO: o técnico do time que ficou (o outro faltou ou caiu). */
 function wo_team_ok(array $st, int $team): bool
 {

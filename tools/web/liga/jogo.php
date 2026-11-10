@@ -188,7 +188,11 @@ if ($sib):
         <p class="note warn">Passou 1 hora do horário e a partida não começou: o host do jogo fechou.</p>
       <?php endif ?>
 
-      <?php if ($mine && in_array($st['phase'], ['room', 'live', 'paused'], true) && !$m['interrupt_req']): ?>
+      <?php if ($mine && $st['phase'] === 'room' && !$m['interrupt_req'] && !room_ready($m)): ?>
+        <p class="note warn">⏳ O mediador está preparando o jogo no servidor (levando o save até o dia do jogo e abrindo o jogo de rede).
+          Isso leva de 1 a 3 minutos. <b>Ainda não dá para entrar</b>: o botão aparece aqui quando o jogo estiver aberto.</p>
+        <meta http-equiv="refresh" content="15">
+      <?php elseif ($mine && in_array($st['phase'], ['room', 'live', 'paused'], true) && !$m['interrupt_req']): ?>
         <p><a class="btn big green" href="<?= h(cfg('client_url')) ?>?m=<?= (int)$m['id'] ?>&t=<?= h(user_token((int)me()['id'])) ?>" target="_blank" rel="noopener">▶ Entrar no jogo</a></p>
         <?php $ra = room_addr($m); ?>
         <p class="note">No navegador (botão acima): Jogo em Rede → Juntar-se → digite <b class="addr"><?= h($ra['web']) ?></b>.</p>
