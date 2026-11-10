@@ -11,6 +11,10 @@
  *   suspend=home;Ronaldinho Gaucho
  *   test=1                   single player test: both clubs count as present
  *   limite=30                the rest of an interrupted match: the friendly ends at this minute (the game's own full time)
+ *   pernas=2                 a cup tie: leg 1 on the date at home's ground, leg 2 the next day at away's ground, every
+ *                            player of both clubs back to full condition that morning (docs/research/2026-11-10-liga-two-legs.md)
+ *   suspend=home;Name;2      out for 2 games (default 1: leg 1 only); injured= the same
+ *   pendurado=home;Name      one more yellow card in leg 1 and he misses leg 2
  *
  * While the match runs the sidecar can write cmd.txt in the out folder: "interromper=1" ends the friendly at the
  * current minute (a player dropped and did not come back; the site's "Remarcar"). A human who drops pauses the match
@@ -93,12 +97,17 @@ static char heal_side[32][8], heal_name[32][128];
 static int heal_n;
 static uint32_t club_home, club_away;                /* guest club records */
 static int fr_day = -1, fr_year = -1, start_day = -1;
+static int legs = 1, cur_leg = 1, fr2_day = -1, fr2_year = -1;   /* a cup tie: leg 2 the day after leg 1 */
+static int report_record2 = -1, record_index2 = -1;
+static char suspend_games[32];
+static char hang_side[32][8], hang_name[32][128];
+static int hang_n;
 static uint32_t scratch;
 
 /* A drop during the match, and the friendly ended early (docs/research/2026-11-09-liga-disconnect.md). */
 static int limit_min;                                /* job limite=: the friendly ends at this minute */
 static int held, absent_home, absent_away;          /* a human club without its manager: days and match held */
-static int live_started, live_minute, interrupted_min;
+static int live_started, live_minute, interrupted_min, interrupting;
 static int end_min, end_state, end_log_before;      /* end_state 1: the clock jumped to full time, 2: fixed up */
 static uint32_t end_eng;
 typedef struct { char side[8], who[128]; int minute, back_s; uint64_t at; } Drop;
@@ -231,6 +240,7 @@ static void write_status(const char *present)
             absent_home ? "home" : "", absent_home && absent_away ? "," : "", absent_away ? "away" : "");
     if (interrupted_min) fprintf(f, "interrupted=%d\n", interrupted_min);
     if (limit_min) fprintf(f, "limit=%d\n", limit_min);
+    if (legs == 2) fprintf(f, "leg=%d\n", cur_leg);
     fprintf(f, "drops=%d\n", drop_n);
     fclose(f);
     char q[1100];
@@ -270,6 +280,15 @@ static void load_job(void)
         else if (!strcmp(k, "team") && roster_n < 64) snprintf(roster_team[roster_n++], sizeof roster_team[0], "%s", v);
         else if (!strcmp(k, "record")) report_record = atoi(v);
         else if (!strcmp(k, "limite") || !strcmp(k, "limit")) limit_min = atoi(v);
+        else if (!strcmp(k, "pernas") || !strcmp(k, "legs")) legs = atoi(v) == 2 ? 2 : 1;
+        else if (!strcmp(k, "record2")) report_record2 = atoi(v);
+        else if (!strcmp(k, "pendurado") && hang_n < 32) {
+            const char *semi = strchr(v, ';');
+            if (!semi) continue;
+            snprintf(hang_side[hang_n], sizeof hang_side[0], "%.*s", (int)(semi - v), v);
+            snprintf(hang_name[hang_n], sizeof hang_name[0], "%s", semi + 1);
+            hang_n++;
+        }
         else if (!strcmp(k, "date")) {
             int d, m, y = 0;
             if (sscanf(v, "%d/%d/%d", &d, &m, &y) >= 2) { job_day = dmy_to_day(d, m, y ? y : 2002); job_year = y; }
@@ -279,6 +298,9 @@ static void load_job(void)
             snprintf(suspend_side[suspend_n], sizeof suspend_side[0], "%.*s", (int)(semi - v), v);
             snprintf(suspend_name[suspend_n], sizeof suspend_name[0], "%s", semi + 1);
             snprintf(suspend_why[suspend_n], sizeof suspend_why[0], "%s", k);
+            char *games = strchr(suspend_name[suspend_n], ';');            /* name;games */
+            suspend_games[suspend_n] = 1;
+            if (games) { *games = 0; suspend_games[suspend_n] = (char)(atoi(games + 1) > 1 ? 2 : 1); }
             suspend_n++;
         } else if (!strcmp(k, "heal_all")) heal_all = atoi(v);
         else if (!strcmp(k, "heal") && heal_n < 32) {
@@ -384,6 +406,22 @@ static int add_friendly(void)
     uint32_t a4[2] = {m, 0};
     call_this(FN_FRIENDLY_REPLY, f, 2, a4);
     fr_day = day, fr_year = year;
+    if (legs == 2) {
+        /* Leg 2 the next day at the away club's ground. The free check 0x5c6b70 wants a free day either side (it always
+         * refuses here) and is skipped; 0x5c6f00 checks only the stadium, add_fixture 0x5aa680 only the same day for a
+         * friendly (0x5adc2d). */
+        int d2 = day + 1, y2 = year;
+        if (d2 >= 365 + leap(year)) { d2 = 0; y2 = year + 1; }
+        uint32_t date2 = date_buf(d2, y2);
+        uint32_t b3[4] = {club_away, date2, club_home, 1};
+        uint32_t m2 = call_this(FN_ADD_FRIENDLY, f, 4, b3);
+        if (!m2) { set_msg("o estadio do visitante ja tem jogo no dia seguinte (jogo de volta)"); return 0; }
+        g_mem[m2 + 0x18] = 3;
+        uint32_t b4[2] = {m2, 0};
+        call_this(FN_FRIENDLY_REPLY, f, 2, b4);
+        fr2_day = d2, fr2_year = y2;
+        fprintf(stderr, "recomp: liga: cup tie: leg 2 on day %d/%d\n", d2, y2);
+    }
     return 1;
 }
 
@@ -454,8 +492,9 @@ static void apply_heals(void)
 
 static void apply_bans(void)
 {
-    int days = serial(fr_day, fr_year) - serial(today_day(), today_year()) + 1;
     for (int i = 0; i < suspend_n; i++) {
+        int last = legs == 2 && suspend_games[i] > 1 ? serial(fr2_day, fr2_year) : serial(fr_day, fr_year);
+        int days = last - serial(today_day(), today_year()) + 1;
         uint32_t club = !strcmp(suspend_side[i], "home") ? club_home : club_away;
         uint32_t s = find_player(club, suspend_name[i]);
         if (!s) { fprintf(stderr, "recomp: liga: suspended player not found: %s\n", suspend_name[i]); continue; }
@@ -584,8 +623,27 @@ static int is_our(uint32_t fixture)
     uint32_t h = rd32(g_mem, fixture + 0x1c), a = rd32(g_mem, fixture + 0x20);
     int clubs = (h == club_home && a == club_away) || (h == club_away && a == club_home);
     int day = (int16_t)rd16(g_mem, fixture + 0x2a), year = (int16_t)rd16(g_mem, fixture + 0x28);
-    return clubs && day == fr_day && year == fr_year;
+    return clubs && ((day == fr_day && year == fr_year) || (legs == 2 && day == fr2_day && year == fr2_year));
 }
+
+/* Which leg a fixture of ours is (1, or 2 the day after in a cup tie). */
+static int leg_of(uint32_t fixture)
+{
+    if (!is_our(fixture)) return 0;
+    return legs == 2 && (int16_t)rd16(g_mem, fixture + 0x2a) == fr2_day ? 2 : 1;
+}
+
+/* The files of a leg: leg 2's have "_2" before the extension (result_2.txt, stats_2.txt, tatica_mandante_2.tct); in a
+ * leg's files "home" is that leg's home club (leg 2: the job's away club), as the site's match of that leg. */
+static const char *leg_file(const char *name)
+{
+    static char buf[128];
+    if (cur_leg != 2) return name;
+    const char *dot = strrchr(name, '.');
+    snprintf(buf, sizeof buf, "%.*s_2%s", (int)(dot ? dot - name : (int)strlen(name)), name, dot ? dot : "");
+    return buf;
+}
+static uint32_t leg_home(void) { return cur_leg == 2 ? club_away : club_home; }
 
 /* ---------- the match clock: end the friendly at a minute (docs/research/2026-11-09-liga-disconnect.md, part 2) ----------
  * Engine (this of run_match_steps 0x6b98c0): s16 +0x8ed0 the clock, 11 ticks a minute (event minute = tick / 11,
@@ -748,10 +806,10 @@ static int pct(uint32_t tb, uint32_t won, uint32_t all)
 static void write_stats(uint32_t eng, uint32_t rec, uint32_t fix)
 {
     char path[1100];
-    out_path(path, sizeof path, "stats.txt");
+    out_path(path, sizeof path, leg_file("stats.txt"));
     FILE *f = fopen(path, "w");
     if (!f) return;
-    int home_first = rd32(g_mem, fix + 0x1c) == club_home;
+    int home_first = rd32(g_mem, fix + 0x1c) == leg_home();
     const char *side_name[2] = {home_first ? "home" : "away", home_first ? "away" : "home"};
     uint32_t tb0 = rec + 0x11f, tb1 = rec + 0x11f + 0x625;
     int ph = g_mem[tb0 + 0x22], pa = g_mem[tb1 + 0x22];
@@ -809,6 +867,7 @@ RT_WRAP(007293f0, liga_record_match)
     uint32_t eng = rt_arg(0), rec = rt_arg(1);
     uint32_t fix = eng ? rd32(g_mem, eng + 0x4792u) : 0;
     if (phase == P_RUN && is_our(fix)) {
+        cur_leg = leg_of(fix);
         end_fixup(eng);                                     /* an early end: the minutes after the limit */
         card_n = 0;
         card_record = rec;
@@ -826,8 +885,8 @@ RT_WRAP(007293f0, liga_record_match)
             }
         }
         /* The tactics the match used: copied into the engine at kick-off (MATCH_MAN::init 0x6db869). */
-        save_tct(eng + 0x91e2u, "tatica_mandante.tct");
-        save_tct(eng + 0x91e2u + 0x18e3u, "tatica_visitante.tct");
+        save_tct(eng + 0x91e2u, leg_file("tatica_mandante.tct"));
+        save_tct(eng + 0x91e2u + 0x18e3u, leg_file("tatica_visitante.tct"));
         o_007293f0();
         if (!rt_unwinding) write_stats(eng, rec, fix);
         return;
@@ -850,10 +909,10 @@ static uint32_t row_staff(uint32_t row)
 static void report(uint32_t fix, uint32_t entry, uint32_t rec)
 {
     char path[1100];
-    out_path(path, sizeof path, "result.txt");
+    out_path(path, sizeof path, leg_file("result.txt"));
     FILE *f = fopen(path, "w");
     if (!f) return;
-    int home_first = rd32(g_mem, fix + 0x1c) == club_home;  /* the fixture's home is the job's home */
+    int home_first = rd32(g_mem, fix + 0x1c) == leg_home();  /* the fixture's home is the leg's home */
     const char *side_name[2] = {home_first ? "home" : "away", home_first ? "away" : "home"};
     int8_t g[8];
     for (int i = 0; i < 8; i++) g[i] = (int8_t)g_mem[entry + 4 + 0x43 + i];
@@ -861,7 +920,7 @@ static void report(uint32_t fix, uint32_t entry, uint32_t rec)
     fprintf(f, "fixture_home=%s\nfixture_away=%s\n", club_name(rd32(g_mem, fix + 0x1c)), club_name(rd32(g_mem, fix + 0x20)));
     fprintf(f, "hg=%d\nag=%d\n", home_first ? hg : ag, home_first ? ag : hg);
     if (g[6] >= 0) fprintf(f, "hp=%d\nap=%d\n", home_first ? g[6] : g[7], home_first ? g[7] : g[6]);
-    fprintf(f, "record=%d\n", (int32_t)rd32(g_mem, fix + 8));
+    fprintf(f, "record=%d\nleg=%d\n", (int32_t)rd32(g_mem, fix + 8), cur_leg);
     if (interrupted_min) fprintf(f, "interrupted=%d\n", interrupted_min);
     if (limit_min) fprintf(f, "limit=%d\n", limit_min);
     for (int i = 0; i < drop_n; i++)
@@ -901,16 +960,102 @@ static void report(uint32_t fix, uint32_t entry, uint32_t rec)
 
 void o_006b5f00(void);
 
+/* ---------- a cup tie: between the legs (docs/research/2026-11-10-liga-two-legs.md) ----------
+ * Fitness record [[0xb63d28]] + staff id * 0x1f: +0 the date of its last update, +0x08 fitness, +0x0a match condition
+ * (both 0..10000; get_condition 0x62c590 = +0x08 * +0x0a / 10000), +0x0c fatigue, +0x0e the current injury (-1 none).
+ * With the record dated today the lazy daily update 0x62c680 does nothing (0x62c77c). */
+static int16_t fatigue_before[2][50];
+
+static uint32_t fitness_rec(uint32_t staff)
+{
+    uint32_t base = rd32(g_mem, rd32(g_mem, INJURY));
+    return base ? base + rd32(g_mem, staff) * 0x1fu : 0;
+}
+
+static void save_fatigue(void)
+{
+    for (int c = 0; c < 2; c++)
+        for (int i = 0; i < 50; i++) {
+            uint32_t st = rd32(g_mem, (c ? club_away : club_home) + CLUB_SQUAD + (uint32_t)i * 4), fr = st ? fitness_rec(st) : 0;
+            fatigue_before[c][i] = fr ? (int16_t)rd16(g_mem, fr + 0x0c) : 0;
+        }
+}
+
+/* The morning of leg 2 (the human turn of that day, before its match day is built, 0x5cccd0): everyone not injured
+ * back to 100%, with the fatigue of before leg 1. */
+static void full_condition(void)
+{
+    int n = 0;
+    for (int c = 0; c < 2; c++)
+        for (int i = 0; i < 50; i++) {
+            uint32_t st = rd32(g_mem, (c ? club_away : club_home) + CLUB_SQUAD + (uint32_t)i * 4);
+            if (!st || !rd32(g_mem, st + 0x61)) continue;
+            uint32_t fr = fitness_rec(st);
+            if (!fr || rd16(g_mem, fr + 0x0e) != 0xffff) continue;
+            memcpy(g_mem + fr, g_mem + GAME_DATE, 8);
+            wr16(g_mem, fr + 0x08, 10000);
+            wr16(g_mem, fr + 0x0a, 10000);
+            wr16(g_mem, fr + 0x0c, (uint16_t)fatigue_before[c][i]);
+            n++;
+        }
+    fprintf(stderr, "recomp: liga: leg 2: %d players at full condition\n", n);
+}
+
+static void leg2_bans(uint32_t rec)
+{
+    int days = serial(fr2_day, fr2_year) - serial(today_day(), today_year()) + 1;
+    int fixture_home_is_job_home = 1;   /* leg 1: the fixture's home is the job's home */
+    for (int i = 0; i < 50; i++) {      /* red cards (type 5, a second yellow too) */
+        uint32_t e = rec + 0x57u + 4u * (uint32_t)i;
+        if (g_mem[e] == 0xff) break;
+        if (g_mem[e + 2] != 5 || g_mem[e] > 1) continue;
+        uint32_t st = row_staff(row_of(rec, g_mem[e], g_mem[e + 1]));
+        if (st) { ban(st, days); fprintf(stderr, "recomp: liga: %s sent off in leg 1: out of leg 2\n", staff_name(st)); }
+    }
+    for (int i = 0; i < card_n; i++) {  /* one more yellow for a player on the edge */
+        if (cards[i].side < 0 || cards[i].side > 1) continue;
+        uint32_t st = row_staff(row_of(rec, cards[i].side, cards[i].slot));
+        if (!st) continue;
+        const char *side = (cards[i].side == 0) == fixture_home_is_job_home ? "home" : "away";
+        for (int h = 0; h < hang_n; h++)
+            if (!strcmp(hang_side[h], side) && same_name(staff_name(st), hang_name[h])) {
+                ban(st, days);
+                fprintf(stderr, "recomp: liga: %s booked in leg 1 with a suspension pending: out of leg 2\n", staff_name(st));
+            }
+    }
+}
+
+/* What belongs to one match: the early end, the drop pause, the live minute. */
+static void leg_reset(void)
+{
+    limit_entry = 0; end_state = 0; end_eng = 0; interrupting = 0; interrupted_min = 0;
+    live_started = 0; live_minute = 0; paused_view = 0; held = 0;
+    limit_min = 0;                      /* a limit is for leg 1 (the rest of an interrupted leg) */
+}
+
 /* match_day_apply_match_result, (entry): once per match of the day, on the host. */
 RT_WRAP(006b5f00, liga_apply_result)
 {
     uint32_t entry = rt_arg(0);
     uint32_t fix = entry ? rd32(g_mem, entry) : 0, rec = entry ? rd32(g_mem, entry + 0x5fu) : 0;
     int ours = phase == P_RUN && is_our(fix) && rec;
+    if (ours) cur_leg = leg_of(fix);
+    if (ours && cur_leg == 1 && legs == 2) save_fatigue();
     o_006b5f00();
     if (!ours || rt_unwinding) return;
-    record_index = (int32_t)rd32(g_mem, fix + 8);         /* the stored match record (Match_Stats 0x729820) */
+    if (cur_leg == 2) record_index2 = (int32_t)rd32(g_mem, fix + 8);
+    else record_index = (int32_t)rd32(g_mem, fix + 8);    /* the stored match record (Match_Stats 0x729820) */
     report(fix, entry, rec);
+    if (cur_leg == 1 && legs == 2 && !interrupted_min) {
+        /* Leg 1 of a cup tie: the days go on to leg 2 (tomorrow). A sending-off, or one more yellow card for a player
+         * on the edge of a suspension, is a ban for leg 2 (a friendly's red card makes none, 0x7e8270). */
+        leg2_bans(rec);
+        leg_reset();
+        cur_leg = 2;
+        set_msg("jogo de ida terminado; o jogo de volta e amanha (todos com 100% de condicao)");
+        write_status("");
+        return;
+    }
     phase = P_REPORT;
     set_msg("jogo terminado, tirando os prints");
     write_status("");
@@ -996,10 +1141,22 @@ static const Step steps[] = {
     {'t', 1, 0, NULL}, {'s', 0, 0, "09_tatica_visitante.png"}, {'c', 358, 572, NULL},
     {0, 0, 0, NULL}};
 
+/* A cup tie's report: the match details of leg 2 after leg 1's screens, its files with "2_" before the name, without
+ * the tactics (the clubs' current tactic, already taken). */
+static int report_pass;
+
 static void report_screens(uint64_t now)
 {
     if (now < step_at) return;
     const Step *s = &steps[step];
+    if ((!s->kind || (report_pass == 1 && s->kind == 't')) && report_pass == 0 && report_record2 >= 0) {
+        report_pass = 1;
+        record_index = report_record2;
+        step = 0;
+        step_at = now + 2500;
+        return;
+    }
+    if (report_pass == 1 && s->kind == 't') s = &steps[(int)(sizeof steps / sizeof steps[0]) - 1];
     if (!s->kind) {
         char p[1100];
         out_path(p, sizeof p, "done.txt");
@@ -1033,7 +1190,11 @@ static void report_screens(uint64_t now)
         return;
     }
     if (s->kind == 'c') click(s->x, s->y);
-    if (s->kind == 's') save_png(s->file);
+    if (s->kind == 's') {
+        char name[64];
+        snprintf(name, sizeof name, "%s%s", report_pass ? "2_" : "", s->file);
+        save_png(name);
+    }
     step++;
     step_at = now + (s->kind == 'c' ? 1800 : 600);
 }
@@ -1055,7 +1216,6 @@ static int match_finished(void)
 
 /* ---------- a human who drops (docs/research/2026-11-09-liga-disconnect.md) ---------- */
 
-static int interrupting;
 
 static void add_drop(const char *side, uint32_t staff)
 {
@@ -1310,6 +1470,11 @@ static void liga_poll(void)
 
 static void liga_turn(void)
 {
+    static int full_done;
+    if (!report_mode && phase == P_RUN && legs == 2 && !full_done && fr2_day >= 0 && today_day() == fr2_day && today_year() == fr2_year) {
+        full_done = 1;
+        full_condition();
+    }
     if (report_mode || phase != P_REPORT) return;
     static int saved;
     if (saved) return;
@@ -1323,7 +1488,11 @@ static void liga_turn(void)
     char p[1100];
     out_path(p, sizeof p, "report.txt");
     FILE *f = fopen(p, "w");
-    if (f) { fprintf(f, "save=liga-relatorio.sav\nrecord=%d\n", record_index); fclose(f); }
+    if (f) {
+        fprintf(f, "save=liga-relatorio.sav\nrecord=%d\n", record_index);
+        if (record_index2 >= 0) fprintf(f, "record2=%d\n", record_index2);
+        fclose(f);
+    }
     phase = P_DONE;
     set_msg("resultado salvo; os prints saem numa segunda abertura do jogo");
     write_status("");

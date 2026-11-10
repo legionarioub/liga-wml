@@ -9,7 +9,7 @@ $round = one('SELECT * FROM rounds WHERE id = ?', [$m['round_id']]);
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     check_csrf();
-    try { $msg = match_action($m, $comp, $_POST['act'] ?? '', $_POST, $_FILES); flash($msg); }
+    try { $msg = match_action($m, $comp, $_POST['act'] ?? '', $_POST, $_FILES); copa_sync((int)$m['id']); flash($msg); }
     catch (RuntimeException $e) { flash($e->getMessage(), 'err'); }
     redirect('jogo.php?id=' . $m['id']);
 }
@@ -35,7 +35,8 @@ page_head($home['name'] . ' x ' . $away['name'], $comp, 'jogos.php');
 ?>
 <p><a href="jogos.php?r=<?= (int)$round['id'] ?>">‹ <?= h($round['title']) ?></a></p>
 <div class="card big-match">
-  <div class="match-top"><?= h($round['title']) ?> · JOGO <?= h($m['num']) ?><?= $m['leg'] > 1 ? ' · volta' : '' ?><?= $round['game_date'] ? ' · data no jogo ' . h($round['game_date']) : '' ?></div>
+  <div class="match-top"><?= h($round['title']) ?> · <?= !empty($m['tie']) && preg_match('/^(\d+)([AB])$/', (string)$m['num'], $mm) ? 'CONFRONTO ' . $mm[1] . ' · ' . ($mm[2] === 'A' ? 'IDA' : 'VOLTA')
+      : 'JOGO ' . h($m['num']) . ($m['leg'] > 1 ? ' · volta' : '') ?><?= $round['game_date'] ? ' · data no jogo ' . h($round['game_date']) : '' ?></div>
   <div class="match-row">
     <a class="side" href="time.php?id=<?= (int)$home['id'] ?>"><?= team_logo($home, 84) ?><span><?= h($home['name']) ?></span></a>
     <div class="mid"><?= status_badge($m) ?><?= score_html($m) ?><small><?= $m['sched_at'] ? h(fmt_dt($m['sched_at'])) : 'Data a combinar' ?></small></div>
@@ -46,9 +47,35 @@ page_head($home['name'] . ' x ' . $away['name'], $comp, 'jogos.php');
   <?php if ($m['notes']): ?><p class="note" style="margin-top:12px"><?= nl2br(h($m['notes'])) ?></p><?php endif ?>
 </div>
 
+<?php /* ---------- copa: ida e volta no mesmo save ---------- */
+$sib = copa_sibling($m);
+$primary = $sib ? copa_primary($m) : $m;
+$secondary = $sib && (int)$primary['id'] !== (int)$m['id'] && !$played;
+if ($sib):
+    $legs = (int)$m['leg'] === 1 ? [$m, $sib] : [$sib, $m];
+    $agg = copa_aggregate($legs); $cw = copa_tie_winner($legs, copa_seeds($comp)); ?>
+  <div class="card tie-card">
+    <h2>Confronto (ida e volta)</h2>
+    <div class="tie-legs">
+      <?php foreach ($legs as $l): ?><a class="<?= (int)$l['id'] === (int)$m['id'] ? 'on' : '' ?>" href="jogo.php?id=<?= (int)$l['id'] ?>">
+        <small><?= (int)$l['leg'] === 1 ? 'Ida · 28/12 no jogo' : 'Volta · 29/12 no jogo' ?></small>
+        <b><?= h($tb[$l['home_id']]['name'] ?? '') ?> <?= in_array($l['status'], PLAYED, true) && $l['hg'] !== null ? (int)$l['hg'] . ' x ' . (int)$l['ag'] : 'x' ?> <?= h($tb[$l['away_id']]['name'] ?? '') ?></b></a><?php endforeach ?>
+    </div>
+    <p class="muted" style="margin:8px 0 0">Agregado: <?php $i = 0; foreach ($agg as $tid => $g): ?><?= $i++ ? ' x ' : '' ?><?= h($tb[$tid]['name'] ?? '') ?> <b><?= $g === null ? '–' : $g ?></b><?php endforeach ?>.
+      <?= $cw ? 'Classificado: <b>' . h($tb[$cw]['name'] ?? '') . '</b>.' : 'Empate no agregado: passa o mais bem colocado no ranking.' ?>
+      Os dois jogos são marcados juntos e jogados no mesmo save (ida em 28/12, volta em 29/12, todos com 100% de condição na volta).</p>
+  </div>
+<?php endif ?>
+
 <div class="grid2">
 <div>
-<?php /* ---------- marcação de data e hora ---------- */ if (in_array($m['status'], ['pending', 'proposed', 'scheduled'], true)): ?>
+<?php if ($secondary): ?>
+  <div class="card"><h2>Data e hora</h2>
+    <p class="note">Este é o jogo de volta: ele é marcado e jogado junto com a ida, no mesmo dia e no mesmo save.
+      <a href="jogo.php?id=<?= (int)$primary['id'] ?>">Marque e entre pela página da ida ›</a></p>
+  </div>
+<?php endif ?>
+<?php /* ---------- marcação de data e hora ---------- */ if (!$secondary && in_array($m['status'], ['pending', 'proposed', 'scheduled'], true)): ?>
   <div class="card">
     <h2>Data e hora</h2>
     <?php if ($mine): foreach (all('SELECT name, phone FROM users WHERE team_id = ? AND phone IS NOT NULL', [$other]) as $o):
@@ -87,7 +114,7 @@ page_head($home['name'] . ' x ' . $away['name'], $comp, 'jogos.php');
   </div>
 <?php endif ?>
 
-<?php /* ---------- sala do jogo ---------- */ if ($m['status'] === 'scheduled'):
+<?php /* ---------- sala do jogo ---------- */ if ($m['status'] === 'scheduled' && !$secondary):
     $absent_names = implode(' e ', array_map(fn($t) => $tb[$t]['name'] ?? '', $st['absent']));
     $hm = fn($t) => date('H:i', $t);
     $resched_note = $m['kicked_off'] ? 'a partida é encerrada no minuto em que parou (placar, estatísticas e prints dessa parte ficam guardados) e o jogo volta para "a marcar"; no jogo remarcado valem só os minutos que faltam'

@@ -93,7 +93,8 @@ function rank_seed(): void
     if (kv_get('rank_seeded')) return;
     $dir = __DIR__ . '/ranking';
     $num = fn($v) => (int)round((float)str_replace(['.', ','], ['', '.'], trim((string)$v)));
-    db()->beginTransaction();
+    $own = !db()->inTransaction();
+    if ($own) db()->beginTransaction();
     if (!(int)val('SELECT COUNT(*) FROM rank_clubs') && is_file("$dir/geral.csv")) {
         $h = fopen("$dir/geral.csv", 'r');
         fgetcsv($h, 0, ',', '"', '');
@@ -117,6 +118,6 @@ function rank_seed(): void
         }
         fclose($h);
     }
-    db()->commit();
+    if ($own) db()->commit();
     kv_set('rank_seeded', '1');
 }

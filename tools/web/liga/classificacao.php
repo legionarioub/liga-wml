@@ -8,7 +8,28 @@ $s = comp_settings($comp);
 $tb = teams_by_id();
 $q = (int)$s['ko_qualify'];
 
-if ($comp['format'] === 'cup'):
+if ($comp['format'] === 'copa'):
+    $rounds = all("SELECT * FROM rounds WHERE comp_id = ? ORDER BY num", [$comp['id']]);
+    $seeds = copa_seeds($comp); ?>
+  <h1>Chaveamento</h1>
+  <p class="muted">Ida e volta no mesmo save (28/12 e 29/12). Vence o agregado; empate passa o mais bem colocado no ranking (número antes do nome).</p>
+  <?php if (!$rounds): ?><p class="muted">A tabela ainda não foi gerada.</p><?php endif ?>
+  <div class="bracket">
+  <?php foreach ($rounds as $r): ?>
+    <div class="br-col"><h2><?= h($r['title']) ?></h2>
+      <?php foreach (copa_ties((int)$r['id']) as $tie => $legs): $agg = copa_aggregate($legs); $w = copa_tie_winner($legs, $seeds); ?>
+        <a class="br-tie" href="jogo.php?id=<?= (int)$legs[0]['id'] ?>">
+          <?php foreach ($agg as $tid => $g): $t = $tb[$tid] ?? null; ?>
+            <div class="br-team <?= $w === $tid ? 'win' : ($w ? 'out' : '') ?>"><?= team_logo($t, 22) ?><small><?= isset($seeds[$tid]) && $seeds[$tid] < 1000 ? $seeds[$tid] . 'º' : '' ?></small>
+              <span><?= h($t['name'] ?? '?') ?></span><b><?= $g === null ? '' : $g ?></b></div>
+          <?php endforeach ?>
+          <small class="br-legs"><?php foreach ($legs as $l) if ($l['home_id'] != $l['away_id']) echo ((int)$l['leg'] === 1 ? 'Ida ' : ' · Volta ') . (in_array($l['status'], PLAYED, true) && $l['hg'] !== null ? (int)$l['hg'] . '-' . (int)$l['ag'] : h(STATUS[$l['status']] ?? '')) ?></small>
+        </a>
+      <?php endforeach ?>
+    </div>
+  <?php endforeach ?>
+  </div>
+<?php elseif ($comp['format'] === 'cup'):
     $rounds = all("SELECT * FROM rounds WHERE comp_id = ? ORDER BY num", [$comp['id']]); ?>
   <h1>Chaveamento</h1>
   <div class="grid-auto">

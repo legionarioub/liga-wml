@@ -11,7 +11,9 @@ const FORMATS = [
     'cross_groups' => 'Grupos cruzados (grupo A joga contra o grupo B)',
     'swiss' => 'Fase de liga estilo Champions (N jogos sorteados, tabela por grupo)',
     'cup' => 'Copa (mata-mata)',
+    'copa' => 'Copa pelo ranking (fase 1 dos piores, ida e volta no mesmo save, agregado; empate passa o melhor do ranking)',
 ];
+require_once __DIR__ . '/copa.php';
 const STATUS = [
     'pending' => 'A marcar', 'proposed' => 'Horário proposto', 'scheduled' => 'Marcado',
     'preliminary' => 'Resultado preliminar', 'approved' => 'Aprovado', 'wo' => 'WO', 'cancelled' => 'Cancelado',
@@ -166,6 +168,8 @@ function generate_fixtures(array $comp): int
             break;
         case 'cup':
             return generate_ko_round($comp, array_column($ct, 'team_id'));
+        case 'copa':
+            return copa_generate($comp);
     }
     $n = max(array_map('count', $sets) ?: [0]);
     $made = 0;

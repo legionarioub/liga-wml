@@ -15,6 +15,7 @@ $ok = $c['host'] ? in_array($m['status'], ['scheduled', 'preliminary'], true) &&
 if (!$ok) json_out(['error' => 'Este jogo não aceita resultado agora (' . $m['status'] . ').'], 409);
 try {
     save_result($m, $in, $c['host'] ? 'cliente da liga (mediador)' : 'cliente da liga (' . team($mine)['name'] . ')');
+    copa_sync((int)$m['id']);   /* uma ida interrompida leva a volta junto para "a marcar" */
 } catch (RuntimeException $e) {
     json_out(['error' => $e->getMessage()], 400);
 }

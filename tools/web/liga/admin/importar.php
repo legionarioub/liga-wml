@@ -35,6 +35,89 @@ function copafacil_fetch(string $event): array
     return $seed;
 }
 
+/* Copa do Copa Fácil com ida e volta (ex.: Copa Zé Tulipa, -19pqx): vira uma competição "copa". Os times da 1ª fase
+ * ficam com as cabeças de chave do Copa Fácil depois dos outros ("1° Colocado" da fase 1 = vaga 29 com 36 times);
+ * os outros, pela ordem do Ranking WML. A 1ª fase entra como está (confrontos e placares); as próximas o site gera. */
+function copafacil_cup_import(string $event, string $slug): array
+{
+    $event = preg_replace('#^.*/events/#', '', trim($event));
+    if (!preg_match('/^-?[A-Za-z0-9_-]{3,40}$/', $event)) throw new RuntimeException('Código de evento inválido (ex.: -19pqx).');
+    $get = function (string $k) use ($event) {
+        $ctx = stream_context_create(['http' => ['timeout' => 20, 'user_agent' => 'liga-cm0102']]);
+        $j = @file_get_contents("https://firebase-database.b-cdn.net/events/$event/$k.json?m=0", false, $ctx);
+        if ($j === false) throw new RuntimeException("Não consegui baixar '$k' do Copa Fácil (o servidor tem internet?).");
+        return json_decode($j, true);
+    };
+    $info = $get('info');
+    $teams = $get('teams') ?: [];
+    $msets = $get('m_set') ?: [];
+    $matchs = $get('matchs') ?: [];
+    if (!$teams || !$matchs) throw new RuntimeException('Evento sem equipes ou jogos.');
+    ksort($msets);
+    ksort($matchs);
+    db()->beginTransaction();
+    $ids = [];
+    foreach ($teams as $k => $t) {
+        $id = val('SELECT id FROM teams WHERE name = ?', [$t['name']]);
+        if (!$id) $id = ins('teams', ['name' => $t['name'], 'logo' => $t['url'] ?? null]);
+        elseif (!empty($t['url']) && !val('SELECT logo FROM teams WHERE id = ?', [$id])) upd('teams', ['logo' => $t['url']], 'id = ?', [$id]);
+        $ids[$k] = (int)$id;
+    }
+    if (val('SELECT id FROM comps WHERE slug = ?', [$slug])) $slug .= '-' . date('His');
+    $settings = ['legs' => 2, 'start' => date('Y-m-d', strtotime('monday this week')), 'interval_days' => 7];
+    $cid = ins('comps', ['name' => $info['info']['title'] ?? 'Copa', 'slug' => $slug, 'format' => 'copa', 'logo' => $info['url'] ?? null,
+        'season_id' => current_season()['id'], 'settings' => json_encode($settings + comp_settings(['settings' => ''])), 'created' => now()]);
+    $comp = one('SELECT * FROM comps WHERE id = ?', [$cid]);
+    foreach ($ids as $tid) ins('comp_teams', ['comp_id' => $cid, 'team_id' => $tid]);
+    copa_seed_from_ranking($comp);
+    /* 1ª fase: o primeiro grupo de rodadas (fs) com os dois times definidos */
+    $first = null;
+    foreach ($matchs as $m) if (!empty($m['team1']) && !empty($m['team2'])) { $first = $m['m_set']; break; }
+    $ties = [];
+    foreach ($matchs as $m) {
+        if (($m['m_set'] ?? '') !== $first || empty($m['team1']) || empty($m['team2'])) continue;
+        $key = min($m['team1'], $m['team2']) . '|' . max($m['team1'], $m['team2']);
+        $ida = (int)($m['pos_eli'] ?? 0) === 0;
+        $ties[$key][$ida ? 0 : 1] = $m;
+    }
+    if (!$ties) throw new RuntimeException('Não achei os confrontos da 1ª fase no evento.');
+    $n = count($ids);
+    $p = 1; while ($p * 2 <= $n) $p *= 2;
+    $base = $n === $p ? 0 : $p - ($n - $p);      /* 36 times: vagas 29..36 para a fase 1 */
+    $pairs = [];
+    $seedset = [];
+    foreach ($ties as $legs) {
+        $ida = $legs[0] ?? $legs[1];
+        $a = $ids[$ida['team1']]; $b = $ids[$ida['team2']];
+        if (preg_match('/^(\d+)/', (string)($ida['name1'] ?? ''), $x)) $seedset[$a] = $base + (int)$x[1];
+        if (preg_match('/^(\d+)/', (string)($ida['name2'] ?? ''), $x)) $seedset[$b] = $base + (int)$x[1];
+        $pairs[] = [$a, $b, $legs];
+    }
+    if ($base && count($seedset) === 2 * count($pairs)) {
+        /* os da fase 1 com as vagas do Copa Fácil; os outros 1..base pela ordem do ranking */
+        $others = all('SELECT team_id FROM comp_teams WHERE comp_id = ? ORDER BY seed', [$cid]);
+        $i = 1;
+        foreach ($others as $r) if (!isset($seedset[(int)$r['team_id']])) upd('comp_teams', ['seed' => $i++], 'comp_id = ? AND team_id = ?', [$cid, $r['team_id']]);
+        foreach ($seedset as $t => $sd) upd('comp_teams', ['seed' => $sd], 'comp_id = ? AND team_id = ?', [$cid, $t]);
+    }
+    $title = $base ? 'Fase 1 (playoff)' : copa_title($p);
+    copa_round($comp, $title, $base ? 'pre' : 'ko', array_map(fn($x) => [$x[0], $x[1]], $pairs));
+    $rid = (int)val('SELECT MAX(id) FROM rounds WHERE comp_id = ?', [$cid]);
+    /* placares já disputados */
+    foreach ($pairs as [$a, $b, $legs])
+        foreach ([0, 1] as $l) {
+            $m = $legs[$l] ?? null;
+            if (!$m || !(!empty($m['finished']) || ($m['st'] ?? 0) == 3)) continue;
+            $home = $ids[$m['team1']];
+            $row = one('SELECT * FROM matches WHERE round_id = ? AND home_id = ? AND leg = ?', [$rid, $home, $l + 1]);
+            if ($row) upd('matches', ['hg' => (int)($m['dt']['qt_g1'] ?? 0), 'ag' => (int)($m['dt']['qt_g2'] ?? 0), 'status' => 'approved',
+                'finished_at' => now(), 'approved_at' => now()], 'id = ?', [$row['id']]);
+        }
+    db()->commit();
+    $_SESSION['comp'] = $slug;
+    return [$cid, count($ids), 2 * count($pairs)];
+}
+
 function import_seed(array $seed, string $slug): array
 {
     db()->beginTransaction();
@@ -96,9 +179,12 @@ function import_seed(array $seed, string $slug): array
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     check_csrf();
     try {
-        $seed = ($_POST['src'] ?? '') === 'online' ? copafacil_fetch($_POST['event'] ?? '') : json_decode(file_get_contents(__DIR__ . '/../data/seriea21.json'), true);
         $slug = trim(preg_replace('/[^a-z0-9]+/', '-', strtolower($_POST['slug'] ?? 'seriea21')), '-') ?: 'seriea21';
-        [$cid, $nt, $nm] = import_seed($seed, $slug);
+        if (($_POST['src'] ?? '') === 'cup') [$cid, $nt, $nm] = copafacil_cup_import($_POST['event'] ?? '', $slug);
+        else {
+            $seed = ($_POST['src'] ?? '') === 'online' ? copafacil_fetch($_POST['event'] ?? '') : json_decode(file_get_contents(__DIR__ . '/../data/seriea21.json'), true);
+            [$cid, $nt, $nm] = import_seed($seed, $slug);
+        }
         flash("Importado: $nt equipes e $nm jogos. Ajuste os prazos das rodadas se precisar.");
         redirect('admin/competicao.php?id=' . $cid);
     } catch (Throwable $e) {
@@ -128,6 +214,17 @@ admin_nav('importar.php');
       <label>Código do evento<input name="event" required placeholder="-jl4s8"></label>
       <label>Endereço curto<input name="slug" required placeholder="seriea22"></label>
       <button class="btn">Importar online</button>
+    </form>
+  </div>
+  <div class="card"><h2>Copa do Copa Fácil (ida e volta)</h2>
+    <p class="muted">Ex.: Copa Zé Tulipa 14ª, código <code>-19pqx</code>. Cria a competição no formato "Copa pelo ranking" com os 36 times, as cabeças
+      de chave (os da 1ª fase como no Copa Fácil, os outros pelo Ranking WML) e os confrontos da 1ª fase. As próximas fases o site gera
+      (Painel → competição → Gerar próxima fase), e a moderação pode trocar times de qualquer confronto.</p>
+    <form method="post" class="stack"><?= csrf_field() ?>
+      <input type="hidden" name="src" value="cup">
+      <label>Código do evento<input name="event" required value="-19pqx"></label>
+      <label>Endereço curto<input name="slug" required value="copaze14"></label>
+      <button class="btn">Importar a copa</button>
     </form>
   </div>
 </div>

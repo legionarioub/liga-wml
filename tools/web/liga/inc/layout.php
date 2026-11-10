@@ -19,13 +19,14 @@ function page_head(string $title, ?array $comp = null, string $tab = ''): void
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title><?= h($title) ?> · <?= h($cname) ?></title>
-<link rel="stylesheet" href="<?= $b ?>assets/style.css?v=6">
+<link rel="stylesheet" href="<?= $b ?>assets/style.css?v=7">
 <script defer src="<?= $b ?>assets/app.js?v=2"></script>
 </head>
 <body>
 <header class="top">
   <a class="brand" href="<?= $b ?>index.php">
-    <?php if (!empty($comp['logo'])): ?><img src="<?= h($comp['logo']) ?>" alt=""><?php else: ?><span class="brand-dot">⚽</span><?php endif ?>
+    <?php $lg = $comp['logo'] ?? '' ?: site_logo(); if ($lg && !preg_match('#^(https?:)?/#', $lg)) $lg = $b . $lg; ?>
+    <?php if ($lg): ?><img src="<?= h($lg) ?>" alt=""><?php else: ?><span class="brand-dot">⚽</span><?php endif ?>
     <span><?= h($cname) ?></span>
   </a>
   <?php if (count($comps) > 1): ?>
@@ -75,7 +76,8 @@ function match_card(array $m, bool $round = false): string
     $b = base_url();
     ob_start(); ?>
 <a class="match" href="<?= $b ?>jogo.php?id=<?= (int)$m['id'] ?>">
-  <div class="match-top"><?= $round ? h($m['round_title'] ?? '') . ' · ' : '' ?>JOGO <?= h($m['num']) ?></div>
+  <div class="match-top"><?= $round ? h($m['round_title'] ?? '') . ' · ' : '' ?><?= !empty($m['tie']) && preg_match('/^(\d+)([AB])$/', (string)$m['num'], $mm)
+      ? 'CONFRONTO ' . $mm[1] . ' · ' . ($mm[2] === 'A' ? 'IDA' : 'VOLTA') : 'JOGO ' . h($m['num']) ?></div>
   <div class="match-row">
     <div class="side"><?= team_logo($h, 44) ?><span><?= h($h['name']) ?></span></div>
     <div class="mid"><?= status_badge($m) ?><?= score_html($m) ?><small><?= h($when) ?></small></div>

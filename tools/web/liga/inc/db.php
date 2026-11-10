@@ -266,3 +266,24 @@ function team_logo(?array $t, int $size = 40): string
     return '<span class="logo logo-ini" style="width:' . $size . 'px;height:' . $size . 'px">' . h($ini) . '</span>';
 }
 cfg();
+
+/* Logo da liga (cabeçalho do site quando a competição não tem escudo): Painel → Temporadas. */
+const SITE_LOGO_DEFAULT = 'https://firebasestorage.googleapis.com/v0/b/copafacil-web.appspot.com/o/evts%2F-nrzjccdyjygvxvuqfj01679948622244.png?alt=media';
+function site_logo(): string { return (string)(kv_get('site_logo') ?? SITE_LOGO_DEFAULT); }
+
+/* Guarda no servidor uma imagem que está fora (Copa Fácil): uploads/logos/<hash>.png. Devolve o caminho local, ou a
+ * mesma URL se não deu para baixar. */
+function cache_logo(?string $url): ?string
+{
+    if (!$url || !preg_match('#^https?://#', $url)) return $url;
+    $dir = __DIR__ . '/../uploads/logos';
+    @mkdir($dir, 0775, true);
+    $ext = preg_match('/\.(png|jpe?g|webp|gif|svg)(\?|$)/i', $url, $m) ? strtolower($m[1]) : 'png';
+    $rel = 'uploads/logos/' . md5($url) . '.' . $ext;
+    if (is_file(__DIR__ . '/../' . $rel)) return $rel;
+    $ctx = stream_context_create(['http' => ['timeout' => 15, 'user_agent' => 'liga-wml']]);
+    $data = @file_get_contents($url, false, $ctx);
+    if ($data === false || strlen($data) < 100) return $url;
+    file_put_contents(__DIR__ . '/../' . $rel, $data);
+    return $rel;
+}

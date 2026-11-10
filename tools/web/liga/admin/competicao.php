@@ -40,7 +40,17 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             try { flash(generate_fixtures($comp) . ' jogos criados.'); } catch (RuntimeException $e) { flash($e->getMessage(), 'err'); }
             break;
         case 'next_ko':
-            flash(next_ko_stage($comp));
+            flash($comp['format'] === 'copa' ? copa_next($comp) : next_ko_stage($comp));
+            break;
+        case 'seed_rank':
+            flash(copa_seed_from_ranking($comp) . ' times com cabeça de chave pela ordem do Ranking WML. Confira e ajuste em "Equipes" se precisar.');
+            break;
+        case 'tie':
+            try {
+                copa_set_tie($comp, (string)$_POST['tie'], (int)$_POST['a'], (int)$_POST['b']);
+                logmsg(null, 'Moderação: confronto ' . $_POST['tie'] . ' alterado em ' . $comp['name']);
+                flash('Confronto alterado.');
+            } catch (RuntimeException $e) { flash($e->getMessage(), 'err'); }
             break;
         case 'rounds':
             foreach ($_POST['r'] ?? [] as $rid => $r)
@@ -97,11 +107,35 @@ admin_nav('index.php');
       <p><button class="btn" name="act" value="teams">Salvar equipes</button> <a href="equipes.php">Cadastrar equipes</a></p>
     </form>
   </div>
+  <?php if ($comp['format'] === 'copa'):
+      $cteams = all('SELECT t.id, t.name, ct.seed FROM comp_teams ct JOIN teams t ON t.id = ct.team_id WHERE ct.comp_id = ? ORDER BY COALESCE(ct.seed, 9999), t.name', [$cid]);
+      $kor = all("SELECT * FROM rounds WHERE comp_id = ? AND stage IN ('pre','ko') ORDER BY num DESC", [$cid]);
+      $cseeds = copa_seeds($comp); ?>
+  <div class="card"><h2>Confrontos da copa</h2>
+    <p class="muted">Ida na casa do primeiro time, volta na casa do segundo; os dois jogos são marcados juntos e jogados no mesmo save (28/12 e 29/12).
+      Agregado decide; empate passa o mais bem colocado (cabeça de chave). Dá para trocar os times de um confronto que ainda não começou.</p>
+    <?php foreach ($kor as $r): ?>
+      <h3><?= h($r['title']) ?></h3>
+      <?php foreach (copa_ties((int)$r['id']) as $tie => $legs): $l = $legs[0]; $agg = copa_aggregate($legs); $w = copa_tie_winner($legs, $cseeds); ?>
+        <form method="post" class="row tie-row"><?= csrf_field() ?><input type="hidden" name="tie" value="<?= h($tie) ?>">
+          <span class="muted" style="flex:0 0 28px">#<?= (int)$l['num'] ?></span>
+          <?php foreach (['a' => $l['home_id'], 'b' => $l['away_id']] as $k => $sel): ?>
+            <select name="<?= $k ?>"><?php foreach ($cteams as $t): ?><option value="<?= (int)$t['id'] ?>" <?= (int)$t['id'] === (int)$sel ? 'selected' : '' ?>><?= $t['seed'] !== null ? (int)$t['seed'] . 'º ' : '' ?><?= h($t['name']) ?></option><?php endforeach ?></select>
+          <?php endforeach ?>
+          <span style="flex:0 0 auto"><?= implode(' x ', array_map(fn($g) => $g === null ? '–' : $g, array_values($agg))) ?><?= $w ? ' · passa ' . h(team($w)['name'] ?? '') : '' ?></span>
+          <button class="btn ghost small" name="act" value="tie" style="flex:0 0 auto">Salvar</button>
+        </form>
+      <?php endforeach ?>
+    <?php endforeach ?>
+    <?php if (!$kor): ?><p class="muted">Escolha os times, clique em "Cabeças de chave pelo ranking" (ou ajuste à mão) e em "Gerar tabela".</p><?php endif ?>
+  </div>
+  <?php endif ?>
   <div class="card"><h2>Rodadas</h2>
     <form method="post" class="btns" style="margin-bottom:10px"><?= csrf_field() ?>
       <label style="display:flex;gap:6px;align-items:center"><input type="checkbox" name="wipe" value="1"> apagar a tabela atual</label>
       <button class="btn" name="act" value="generate">Gerar tabela</button>
       <button class="btn ghost" name="act" value="next_ko">Gerar próxima fase do mata-mata</button>
+      <?php if ($comp['format'] === 'copa'): ?><button class="btn ghost" name="act" value="seed_rank" data-confirm="Trocar as cabeças de chave pela ordem do Ranking WML?">Cabeças de chave pelo ranking</button><?php endif ?>
       <button class="btn ghost" name="act" value="redate">Recalcular datas</button>
     </form>
     <?php if ($rounds): ?>

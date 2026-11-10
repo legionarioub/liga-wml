@@ -57,6 +57,16 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     } elseif ($act === 'reopen') {
         q("UPDATE seasons SET status = 'active', closed = NULL WHERE id = ?", [(int)$_POST['id']]);
         flash('Temporada reaberta.');
+    } elseif ($act === 'logo') {
+        kv_set('site_logo', trim($_POST['site_logo'] ?? '') ?: null);
+        flash('Logo da liga salvo.');
+    } elseif ($act === 'cache_logos') {
+        /* escudos dos times, logos das competições e o da liga: baixados para uploads/logos, sem depender do Copa Fácil */
+        $n = $f = 0;
+        foreach (all('SELECT id, logo FROM teams WHERE logo LIKE ?', ['http%']) as $t) { $l = cache_logo($t['logo']); $l !== $t['logo'] ? (upd('teams', ['logo' => $l], 'id = ?', [$t['id']]) || true) && $n++ : $f++; }
+        foreach (all('SELECT id, logo FROM comps WHERE logo LIKE ?', ['http%']) as $c) { $l = cache_logo($c['logo']); $l !== $c['logo'] ? (upd('comps', ['logo' => $l], 'id = ?', [$c['id']]) || true) && $n++ : $f++; }
+        $sl = site_logo(); $l = cache_logo($sl); if ($l !== $sl) { kv_set('site_logo', $l); $n++; } elseif (preg_match('#^https?://#', $sl)) $f++;
+        flash("$n imagens guardadas no servidor" . ($f ? "; $f não baixaram (o servidor tem internet?)" : '') . '.', $f ? 'warn' : 'ok');
     } elseif ($act === 'roster') {
         kv_set('roster_request', (string)(int)$_POST['id']);
         flash('Pedido enviado: o mediador lê os elencos do save na próxima volta (cerca de 1 minuto, se não houver jogo rodando).');
@@ -114,6 +124,18 @@ $rerr = kv_get('roster_error');
     </div>
   <?php endforeach ?>
   </div>
+  <div>
+  <div class="card"><h2>Logos</h2>
+    <?php $sl = site_logo(); $src = preg_match('#^(https?:)?/#', $sl) ? $sl : '../' . $sl; ?>
+    <div class="row" style="align-items:center"><img src="<?= h($src) ?>" alt="" style="width:64px;height:64px;object-fit:contain;flex:0 0 64px">
+      <p class="muted" style="margin:0">Logo da liga: aparece no topo do site quando a competição não tem escudo. O escudo de cada competição fica na
+        configuração dela (a Série A e a Copa Zé Tulipa já vêm do Copa Fácil).</p></div>
+    <form method="post" class="stack" style="margin-top:8px"><?= csrf_field() ?>
+      <label>Logo da liga (URL ou caminho no site)<input name="site_logo" value="<?= h($sl) ?>"></label>
+      <div class="btns"><button class="btn" name="act" value="logo">Salvar logo</button>
+        <button class="btn ghost" name="act" value="cache_logos" title="Baixa os escudos e logos que ainda estão no Copa Fácil">Guardar escudos e logos no servidor</button></div>
+    </form>
+  </div>
   <div class="card"><h2>Nova temporada</h2>
     <p>Encerra a temporada atual (as estatísticas dela ficam guardadas) e começa outra, com estatísticas zeradas. Depois crie as
       competições dela (liga, copa, recopa...) em Competições ou Importar. Os elencos vêm do save novo (com os drafts).</p>
@@ -127,5 +149,6 @@ $rerr = kv_get('roster_error');
     </form>
     <p class="muted">O mediador usa o save da temporada da competição de cada jogo. Coloque o arquivo na pasta do GS Mod do servidor.</p>
   </div>
+</div>
 </div>
 <?php page_foot();

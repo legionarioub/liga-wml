@@ -45,7 +45,7 @@ function loadScript() {
   ].join('; ');
 }
 
-const VERSION = '2026-11-10';
+const VERSION = '2026-11-10b';
 
 async function api(file, opts = {}) {
   const url = new URL(file, SITE + 'api/');
@@ -132,7 +132,12 @@ async function startJob(j) {
   fs.mkdirSync(user, { recursive: true });
   fs.mkdirSync(out, { recursive: true });
   const base = [`home=${j.home.game_name}`, `away=${j.away.game_name}`, `date=${j.game_date || '28/12/2002'}`];
-  job = { match: j.match, dir, out, proc: null, sent: new Set(), resultSent: false, info: j, started: Date.now(), lastPresence: 0, preparing: true };
+  // A cup tie is one job with both legs (leg 2 the next day, home and away swapped); its files have "_2" / "2_".
+  const legs = (j.legs && j.legs.length ? j.legs : [{ match: j.match, offset: j.offset || 0, limit: j.limit || 0 }])
+    .map((l, i) => ({ ...l, home: i ? j.away : j.home, away: i ? j.home : j.away, file: i ? '_2' : '', png: i ? '2_' : '',
+                      resultSent: false, statsSent: false, interrupted: 0 }));
+  job = { key: j.key || 'm-' + j.match, match: j.match, legs, dir, out, proc: null, sent: new Set(), resultSent: false, info: j,
+          started: Date.now(), lastPresence: 0, preparing: true };
   const official = seasonSave(j.save);
   const save = conf.prepare === false ? official : await prepare(j, dir, base, official);
   if (!job || job.match !== j.match) return;
@@ -146,12 +151,17 @@ async function startJob(j) {
   job.preparing = false;
   fs.copyFileSync(save, path.join(user, path.basename(official)));
   const lines = [...base, `out=${out}`];
-  for (const p of j.home.suspended) lines.push(`suspend=home;${p}`);
-  for (const p of j.away.suspended) lines.push(`suspend=away;${p}`);
-  for (const p of j.home.injured || []) lines.push(`injured=home;${p}`);
-  for (const p of j.away.injured || []) lines.push(`injured=away;${p}`);
+  for (const side of ['home', 'away']) {
+    const t = j[side];
+    if (t.suspended_games) for (const [p, n] of t.suspended_games) lines.push(`suspend=${side};${p};${n}`);
+    else for (const p of t.suspended) lines.push(`suspend=${side};${p}`);
+    if (t.injured_games) for (const [p, n] of t.injured_games) lines.push(`injured=${side};${p};${n}`);
+    else for (const p of t.injured || []) lines.push(`injured=${side};${p}`);
+    if (legs.length === 2) for (const p of t.hanging || []) lines.push(`pendurado=${side};${p}`);
+  }
+  if (legs.length === 2) lines.push('pernas=2');               // ida 28/12, volta 29/12 no mesmo save
   if (conf.healAll === false) lines.push('heal_all=0');      // default: the save's injuries end for the match
-  if (j.limit > 0) lines.push(`limite=${j.limit}`);           // the rest of an interrupted match: ends at this minute
+  if (legs[0].limit > 0) lines.push(`limite=${legs[0].limit}`);           // the rest of an interrupted match: ends at this minute
   for (const l of conf.jobExtra || []) lines.push(l);          // tests: ["test=1"]
   const proc = runGame(dir, user, lines, restoreScript(conf.gameName || 'LigaWML'));
   job.proc = proc;
@@ -160,19 +170,19 @@ async function startJob(j) {
     if (!job || job.proc !== proc) return;
     const rep = path.join(out, 'report.txt');
     const save = findFile(user, 'liga-relatorio.sav');
-    if (fs.existsSync(rep) && save && !job.reportRun) startReport(j, dir, base, out, save, readKv(rep).record);
+    if (fs.existsSync(rep) && save && !job.reportRun) { const r = readKv(rep); startReport(j, dir, base, out, save, r.record, r.record2); }
     else job.exited = true;
   });
   log('jogo', j.match, `${j.home.name} x ${j.away.name}`, 'aberto para os tecnicos em', dir);
 }
 
 // Second run: the match's save in single player, only the screens (result.txt is already sent).
-function startReport(j, dir, base, out, save, record) {
+function startReport(j, dir, base, out, save, record, record2) {
   const user = path.join(dir, 'report-user');
   fs.mkdirSync(user, { recursive: true });
   fs.copyFileSync(save, path.join(user, 'liga-relatorio.sav'));
   log('jogo', j.match, 'abrindo o jogo de novo para os prints (registro', record + ')');
-  const proc = runGame(dir, user, [...base, `out=${out}`, 'report=1', `record=${record}`], loadScript());
+  const proc = runGame(dir, user, [...base, `out=${out}`, 'report=1', `record=${record}`, ...(record2 ? [`record2=${record2}`] : [])], loadScript());
   job.proc = proc;
   job.reportRun = true;
   proc.on('exit', code => { log('jogo', j.match, 'prints: terminou com código', code); if (job && job.proc === proc) job.exited = true; });
@@ -185,7 +195,7 @@ function stopJob(why) {
   job = null;
 }
 
-function resultJson(r) {
+function resultJson(r, match) {
   const events = [], injured = {};
   for (const [k, v] of r.lines) {
     if (k === 'event') {
@@ -207,7 +217,7 @@ function resultJson(r) {
     const [side, who, minute, back] = v.split(';');
     return { side, who, minute: +minute, back_s: +back };
   });
-  const out = { m: job.match, hg: +r.hg, ag: +r.ag, events, report: { ratings, drops, source: 'mediador' } };
+  const out = { m: match, hg: +r.hg, ag: +r.ag, events, report: { ratings, drops, source: 'mediador' } };
   if (+r.interrupted > 0) out.interrupted = +r.interrupted;
   if (+r.limit > 0) out.report.limit = +r.limit;
   if (r.hp !== undefined) { out.hp = +r.hp; out.ap = +r.ap; }
@@ -265,7 +275,7 @@ async function pump() {
   }
   // The match as the host sees it (started, minute, paused, who dropped), to the site at once on a change and every 30 s.
   // The site answers whether a coach asked to reschedule a paused match: then the host ends it at the current minute.
-  if (status && !job.resultSent) {
+  if (status && !job.legs.every(l => l.resultSent)) {
     const drops = [];
     const dfile = path.join(out, 'desconexoes.txt');
     if (fs.existsSync(dfile))
@@ -275,49 +285,61 @@ async function pump() {
         if (k === 'drop') drops.push({ side, who, minute: +n, back_s: -1 });
         else if (k === 'back') { const d = [...drops].reverse().find(x => x.side === side && x.back_s < 0); if (d) d.back_s = +n; }
       }
-    const live = { m: job.match, started: status.started === '1', minute: +status.minute || 0, paused: status.paused === '1',
+    const cur = job.legs[(+status.leg || 1) - 1] || job.legs[0];
+    const live = { m: cur.match, started: status.started === '1', minute: +status.minute || 0, paused: status.paused === '1',
                    absent: (status.absent || '').split(',').filter(Boolean), drops };
     const key = JSON.stringify(live);
     if (key !== job.lastLive || Date.now() - (job.liveAt || 0) > 30000) {
       job.lastLive = key; job.liveAt = Date.now();
       const res = await api('live.php', { method: 'POST', body: key, headers: { 'Content-Type': 'application/json' } }).catch(e => { log(e.message); return null; });
-      if (res && res.interrupt && !job.interruptSent) {
-        job.interruptSent = true;
+      if (res && res.interrupt && job.interruptSent !== cur.match) {
+        job.interruptSent = cur.match;
         fs.writeFileSync(path.join(out, 'cmd.txt'), 'interromper=1\n');
         log('jogo', job.match, 'remarcacao pedida: encerrando a partida no minuto em que parou');
       }
     }
   }
   if (fs.existsSync(path.join(out, 'cancelado.txt')) && !job.resultSent) { stopJob('partida nao iniciada; host encerrado'); return; }
-  if (!job.resultSent && fs.existsSync(path.join(out, 'result.txt'))) {
-    const body = JSON.stringify(resultJson(readKv(path.join(out, 'result.txt'))));
-    await api('result.php', { method: 'POST', body, headers: { 'Content-Type': 'application/json' } });
-    job.resultSent = true;
-    job.interrupted = JSON.parse(body).interrupted || 0;
-    log('jogo', job.match, 'resultado enviado', body.slice(0, 120));
-  }
-  if (job.resultSent && !job.statsSent && fs.existsSync(path.join(out, 'stats.txt'))) {
-    job.statsSent = true;
-    const s = statsJson(path.join(out, 'stats.txt'));
-    s.offset = job.info.offset || 0;                           // minutes played before this part (interrupted match)
-    s.to = job.interrupted ? s.offset + job.interrupted : 90;
-    await api('stats.php', { method: 'POST', body: JSON.stringify(s), headers: { 'Content-Type': 'application/json' } })
-      .then(() => log('jogo', job.match, `estatisticas enviadas (${s.players.length} jogadores, ${s.lines.length} lances)`))
-      .catch(e => log('jogo', job.match, 'estatisticas:', e.message));
+  for (const leg of job.legs) {
+    const rfile = path.join(out, `result${leg.file}.txt`), sfile = path.join(out, `stats${leg.file}.txt`);
+    if (!leg.resultSent && fs.existsSync(rfile)) {
+      const body = JSON.stringify(resultJson(readKv(rfile), leg.match));
+      await api('result.php', { method: 'POST', body, headers: { 'Content-Type': 'application/json' } });
+      leg.resultSent = job.resultSent = true;
+      leg.interrupted = JSON.parse(body).interrupted || 0;
+      log('jogo', leg.match, 'resultado enviado', body.slice(0, 120));
+    }
+    if (leg.resultSent && !leg.statsSent && fs.existsSync(sfile)) {
+      leg.statsSent = true;
+      const s = statsJson(sfile);
+      s.m = leg.match;
+      s.offset = leg.offset || 0;                              // minutes played before this part (interrupted match)
+      s.to = leg.interrupted ? s.offset + leg.interrupted : 90;
+      await api('stats.php', { method: 'POST', body: JSON.stringify(s), headers: { 'Content-Type': 'application/json' } })
+        .then(() => log('jogo', leg.match, `estatisticas enviadas (${s.players.length} jogadores, ${s.lines.length} lances)`))
+        .catch(e => log('jogo', leg.match, 'estatisticas:', e.message));
+    }
   }
   for (const f of fs.readdirSync(out)) {
     if (job.sent.has(f)) continue;
     const full = path.join(out, f);
-    if (/^tatica_(mandante|visitante)\.tct$/.test(f)) {
-      await api('tactic.php', { method: 'POST', body: form({ m: job.match, side: f.includes('mandante') ? 'home' : 'away' }, full) });
+    const t = /^tatica_(mandante|visitante)(_2)?\.tct$/.exec(f);
+    if (t) {
+      const leg = job.legs[t[2] ? 1 : 0];
+      if (!leg) { job.sent.add(f); continue; }
+      await api('tactic.php', { method: 'POST', body: form({ m: leg.match, side: t[1] === 'mandante' ? 'home' : 'away' }, full) });
       job.sent.add(f);
-    } else if (/\.png$/.test(f) && job.resultSent) {
-      let label = (LABELS[f.slice(0, 2)] || f).replace('{home}', job.info.home.name).replace('{away}', job.info.away.name);
-      const off = job.info.offset || 0;
-      if (off || job.interrupted) label = `Min ${off + 1}-${job.interrupted ? off + job.interrupted : 90} · ${label}`;
-      await api('shot.php', { method: 'POST', body: form({ m: job.match, label }, full, f) });
+    } else if (/\.png$/.test(f)) {
+      const leg = f.startsWith('2_') ? job.legs[1] : job.legs[0];
+      if (!leg) { job.sent.add(f); continue; }
+      if (!leg.resultSent) continue;
+      const name = leg.png ? f.slice(2) : f;
+      let label = (LABELS[name.slice(0, 2)] || name).replace('{home}', leg.home.name).replace('{away}', leg.away.name);
+      const off = leg.offset || 0;
+      if (off || leg.interrupted) label = `Min ${off + 1}-${leg.interrupted ? off + leg.interrupted : 90} · ${label}`;
+      await api('shot.php', { method: 'POST', body: form({ m: leg.match, label }, full, f) });
       job.sent.add(f);
-      log('jogo', job.match, 'print enviado:', label);
+      log('jogo', leg.match, 'print enviado:', label);
     }
   }
   if (fs.existsSync(path.join(out, 'done.txt')) && job.resultSent) {
@@ -381,7 +403,7 @@ async function tick() {
       if (!job) return;
       // The site gave up on this match (WO, rescheduled, approved), or it is far past its time, or the game ended.
       const { jobs } = await api('jobs.php');
-      const still = jobs.find(x => x.match === job.match);
+      const still = jobs.find(x => (x.key || 'm-' + x.match) === job.key);
       const tooLong = Date.now() - job.started > (conf.maxHours || 4) * 3600e3;
       if ((!still && !job.resultSent) || tooLong || job.exited)
         stopJob(!still ? 'o jogo saiu da sala no site (WO, remarcado, ou 1 h sem a partida comecar)' : tooLong ? 'tempo esgotado' : 'o jogo fechou');

@@ -13,6 +13,10 @@ $out = [];
 $rows = all("SELECT m.* FROM matches m WHERE m.status = 'scheduled' AND m.sched_at IS NOT NULL ORDER BY m.sched_at");
 foreach ($rows as $m) {
     $comp = one('SELECT * FROM comps WHERE id = ?', [$m['comp_id']]);
+    /* Copa: ida e volta são um trabalho só (o jogo que comanda o confronto); a volta sai junto, no dia seguinte. */
+    $sib = copa_sibling($m);
+    if ($sib && (int)copa_primary($m)['id'] !== (int)$m['id']) continue;
+    if ($sib && !$m['kicked_off'] && $sib['kicked_off']) $m['kicked_off'] = $sib['kicked_off'];
     $st = match_state($m, $comp);
     /* O mediador recebe o jogo uns minutos antes (prepara o save) e abre o host na hora marcada. Sem partida
      * iniciada, o host fecha 1 h depois do horário; partida iniciada vai até o fim (no máximo 4 h, por segurança). */
@@ -21,13 +25,25 @@ foreach ($rows as $m) {
     if ($m['kicked_off'] ? time() > $at + 4 * 3600 : time() > $st['deadline']) continue;
     $round = one('SELECT * FROM rounds WHERE id = ?', [$m['round_id']]);
     $sus = suspensions($comp);
-    $side = function (int $id) use ($sus) {
+    $side = function (int $id) use ($sus, $comp) {
         $t = team($id);
+        $lim = (int)comp_settings($comp)['yellow_limit'];
         return ['id' => $id, 'name' => $t['name'], 'game_name' => $t['game_name'] ?: $t['name'],
                 'suspended' => array_column($sus[$id]['suspended'] ?? [], 'player'),
-                'injured' => array_column($sus[$id]['injured'] ?? [], 'player')];
+                'injured' => array_column($sus[$id]['injured'] ?? [], 'player'),
+                /* jogos de suspensão/lesão (numa copa, 2 = fora da ida e da volta) e os pendurados (mais um amarelo na ida e
+                 * ele perde a volta) */
+                'suspended_games' => array_map(fn($p) => [$p['player'], (int)$p['games']], $sus[$id]['suspended'] ?? []),
+                'injured_games' => array_map(fn($p) => [$p['player'], (int)$p['games']], $sus[$id]['injured'] ?? []),
+                'hanging' => $lim > 1 ? array_column(array_filter($sus[$id]['yellows'] ?? [], fn($p) => $p['yellow'] + 1 >= $lim), 'player') : []];
     };
-    $out[] = ['match' => (int)$m['id'], 'sched_at' => $m['sched_at'], 'sched_ts' => $at, 'wo_ts' => $st['wo_at'], 'deadline_ts' => $st['deadline'],
+    $legs = [['match' => (int)$m['id'], 'home' => (int)$m['home_id'], 'away' => (int)$m['away_id'], 'offset' => (int)$m['part_min'],
+              'limit' => (int)$m['part_min'] > 0 ? 90 - (int)$m['part_min'] : 0]];
+    if ($sib && (int)$m['leg'] === 1 && $sib['status'] === 'scheduled')
+        $legs[] = ['match' => (int)$sib['id'], 'home' => (int)$sib['home_id'], 'away' => (int)$sib['away_id'], 'offset' => (int)$sib['part_min'],
+                   'limit' => (int)$sib['part_min'] > 0 ? 90 - (int)$sib['part_min'] : 0];
+    $out[] = ['key' => $sib ? 'tie-' . (int)$m['comp_id'] . '-' . $m['tie'] : 'm-' . (int)$m['id'], 'legs' => $legs,
+              'match' => (int)$m['id'], 'sched_at' => $m['sched_at'], 'sched_ts' => $at, 'wo_ts' => $st['wo_at'], 'deadline_ts' => $st['deadline'],
               'kicked_off' => (bool)$m['kicked_off'], 'interrupt' => (bool)$m['interrupt_req'],
               'offset' => (int)$m['part_min'], 'limit' => (int)$m['part_min'] > 0 ? 90 - (int)$m['part_min'] : 0,
               'game_date' => $round['game_date'] ?: (cfg('game_date') ?: '28/12/2002'),
