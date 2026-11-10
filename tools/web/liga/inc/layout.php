@@ -9,17 +9,17 @@ function page_head(string $title, ?array $comp = null, string $tab = ''): void
 {
     $u = me();
     $b = base_url();
-    $comps = all('SELECT c.name, c.slug, s.name season FROM comps c LEFT JOIN seasons s ON s.id = c.season_id ORDER BY c.season_id DESC, c.id DESC');
+    $comps = all("SELECT c.name, c.slug, s.name season FROM comps c LEFT JOIN seasons s ON s.id = c.season_id WHERE c.format <> 'amistoso' ORDER BY c.season_id DESC, c.id DESC");
     $cname = $comp['name'] ?? cfg('site_name');
     $tabs = ['index.php' => ['Início', 'home'], 'classificacao.php' => ['Classificação', 'table'], 'jogos.php' => ['Jogos', 'ball'],
-             'rankings.php' => ['Rankings e votações', 'trophy'], 'ranking-wml.php' => ['Ranking WML', 'medal']];
+             'rankings.php' => ['Rankings e votações', 'trophy'], 'ranking-wml.php' => ['Ranking WML', 'medal'], 'amistosos.php' => ['Amistosos', 'ball']];
     ?><!doctype html>
 <html lang="pt-BR">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title><?= h($title) ?> · <?= h($cname) ?></title>
-<link rel="stylesheet" href="<?= $b ?>assets/style.css?v=10">
+<link rel="stylesheet" href="<?= $b ?>assets/style.css?v=11">
 <script defer src="<?= $b ?>assets/app.js?v=2"></script>
 </head>
 <body>
@@ -54,6 +54,7 @@ function page_head(string $title, ?array $comp = null, string $tab = ''): void
   <?php endforeach ?>
 </nav>
 <main>
+<?php foreach ($u ? friendly_alerts() : [] as [$href, $txt]): ?><a class="flash ok alert-link" href="<?= $b . h($href) ?>"><?= h($txt) ?></a><?php endforeach ?>
 <?php foreach (flash() as [$k, $msg]): ?><div class="flash <?= h($k) ?>"><?= h($msg) ?></div><?php endforeach;
 }
 

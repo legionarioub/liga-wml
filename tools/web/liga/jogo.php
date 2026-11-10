@@ -6,6 +6,8 @@ $m = one('SELECT * FROM matches WHERE id = ?', [(int)($_GET['id'] ?? 0)]);
 if (!$m) redirect('jogos.php');
 $comp = one('SELECT * FROM comps WHERE id = ?', [$m['comp_id']]);
 $round = one('SELECT * FROM rounds WHERE id = ?', [$m['round_id']]);
+$fr = is_friendly($comp);
+if ($fr) { friendly_expire(); $m = one('SELECT * FROM matches WHERE id = ?', [$m['id']]); }
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     check_csrf();
@@ -33,10 +35,10 @@ $played = in_array($m['status'], PLAYED, true);
 
 page_head($home['name'] . ' x ' . $away['name'], $comp, 'jogos.php');
 ?>
-<p><a href="jogos.php?r=<?= (int)$round['id'] ?>">‹ <?= h($round['title']) ?></a></p>
+<p><a href="<?= $fr ? 'amistosos.php' : 'jogos.php?r=' . (int)$round['id'] ?>">‹ <?= h($round['title']) ?></a></p>
 <div class="card big-match">
-  <div class="match-top"><?= h($round['title']) ?> · <?= !empty($m['tie']) && preg_match('/^(\d+)([AB])$/', (string)$m['num'], $mm) ? 'CONFRONTO ' . $mm[1] . ' · ' . ($mm[2] === 'A' ? 'IDA' : 'VOLTA')
-      : 'JOGO ' . h($m['num']) . ($m['leg'] > 1 ? ' · volta' : '') ?><?= $round['game_date'] ? ' · data no jogo ' . h($round['game_date']) : '' ?></div>
+  <div class="match-top"><?= h($round['title']) ?> · <?= $fr ? ((int)$m['leg'] === 1 ? 'IDA' : 'VOLTA') . ' · NÃO CONTA PARA NADA' : (!empty($m['tie']) && preg_match('/^(\d+)([AB])$/', (string)$m['num'], $mm) ? 'CONFRONTO ' . $mm[1] . ' · ' . ($mm[2] === 'A' ? 'IDA' : 'VOLTA')
+      : 'JOGO ' . h($m['num']) . ($m['leg'] > 1 ? ' · volta' : '')) ?><?= $round['game_date'] ? ' · data no jogo ' . h($round['game_date']) : '' ?></div>
   <div class="match-row">
     <a class="side" href="time.php?id=<?= (int)$home['id'] ?>"><?= team_logo($home, 84) ?><span><?= h($home['name']) ?></span></a>
     <div class="mid"><?= status_badge($m) ?><?= score_html($m) ?><small><?= $m['sched_at'] ? h(fmt_dt($m['sched_at'])) : 'Data a combinar' ?></small></div>
@@ -55,15 +57,16 @@ if ($sib):
     $legs = (int)$m['leg'] === 1 ? [$m, $sib] : [$sib, $m];
     $agg = copa_aggregate($legs); $cw = copa_tie_winner($legs, copa_seeds($comp)); ?>
   <div class="card tie-card">
-    <h2>Confronto (ida e volta)</h2>
+    <h2><?= $fr ? 'Amistoso' : 'Confronto' ?> (ida e volta)</h2>
     <div class="tie-legs">
       <?php foreach ($legs as $l): ?><a class="<?= (int)$l['id'] === (int)$m['id'] ? 'on' : '' ?>" href="jogo.php?id=<?= (int)$l['id'] ?>">
         <small><?= (int)$l['leg'] === 1 ? 'Ida · 28/12 no jogo' : 'Volta · 29/12 no jogo' ?></small>
         <b><?= h($tb[$l['home_id']]['name'] ?? '') ?> <?= in_array($l['status'], PLAYED, true) && $l['hg'] !== null ? (int)$l['hg'] . ' x ' . (int)$l['ag'] : 'x' ?> <?= h($tb[$l['away_id']]['name'] ?? '') ?></b></a><?php endforeach ?>
     </div>
     <p class="muted" style="margin:8px 0 0">Agregado: <?php $i = 0; foreach ($agg as $tid => $g): ?><?= $i++ ? ' x ' : '' ?><?= h($tb[$tid]['name'] ?? '') ?> <b><?= $g === null ? '–' : $g ?></b><?php endforeach ?>.
-      <?= $cw ? 'Classificado: <b>' . h($tb[$cw]['name'] ?? '') . '</b>.' : 'Empate no agregado: passa o mais bem colocado no ranking.' ?>
-      Os dois jogos são marcados juntos e jogados no mesmo save (ida em 28/12, volta em 29/12, todos com 100% de condição na volta).</p>
+      <?php if (!$fr): ?><?= $cw ? 'Classificado: <b>' . h($tb[$cw]['name'] ?? '') . '</b>.' : 'Empate no agregado: passa o mais bem colocado no ranking.' ?><?php endif ?>
+      Os dois jogos são <?= $fr ? 'iniciados' : 'marcados' ?> juntos e jogados no mesmo save (ida em 28/12, volta em 29/12, todos com 100% de condição na volta).
+      <?= $fr ? 'Amistoso: não conta para classificação, estatísticas, suspensões nem ranking.' : '' ?></p>
   </div>
 <?php endif ?>
 
@@ -71,11 +74,35 @@ if ($sib):
 <div>
 <?php if ($secondary): ?>
   <div class="card"><h2>Data e hora</h2>
-    <p class="note">Este é o jogo de volta: ele é marcado e jogado junto com a ida, no mesmo dia e no mesmo save.
-      <a href="jogo.php?id=<?= (int)$primary['id'] ?>">Marque e entre pela página da ida ›</a></p>
+    <p class="note">Este é o jogo de volta: ele é <?= $fr ? 'iniciado' : 'marcado' ?> e jogado junto com a ida, no mesmo dia e no mesmo save.
+      <a href="jogo.php?id=<?= (int)$primary['id'] ?>"><?= $fr ? 'Inicie' : 'Marque' ?> e entre pela página da ida ›</a></p>
   </div>
 <?php endif ?>
-<?php /* ---------- marcação de data e hora ---------- */ if (!$secondary && in_array($m['status'], ['pending', 'proposed', 'scheduled'], true)): ?>
+<?php /* ---------- amistoso: desafio, iniciar ---------- */ if ($fr && !$secondary && in_array($m['status'], ['challenge', 'pending'], true)):
+    $opp_coach = $mine ? team_coach($other) : null; ?>
+  <div class="card">
+    <h2>Amistoso</h2>
+    <?php if ($m['status'] === 'challenge'): ?>
+      <p><b><?= h($tb[$m['prop_team']]['name'] ?? '') ?></b> desafiou <b><?= h($tb[(int)$m['prop_team'] === (int)$m['home_id'] ? $m['away_id'] : $m['home_id']]['name'] ?? '') ?></b>.</p>
+      <?php if ($mine): ?><form method="post" class="btns"><?= csrf_field() ?>
+        <?php if ((int)$m['prop_team'] !== $mine): ?><button class="btn green" name="act" value="f_accept">Aceitar o desafio</button>
+          <button class="btn ghost" name="act" value="f_cancel" data-confirm="Recusar o desafio?">Recusar</button>
+        <?php else: ?><span class="muted">Esperando <?= h($tb[$other]['name'] ?? '') ?> aceitar.</span>
+          <button class="btn ghost small" name="act" value="f_cancel" data-confirm="Cancelar o desafio?">Cancelar desafio</button><?php endif ?>
+      </form><?php endif ?>
+    <?php else: ?>
+      <p>Desafio aceito. Não tem horário: quando os dois estiverem prontos, qualquer um clica em <b>Iniciar</b> e o jogo abre na hora.</p>
+      <?php if ($mine): ?><form method="post" class="btns"><?= csrf_field() ?>
+        <button class="btn big green" name="act" value="f_start" data-confirm="Iniciar o amistoso agora? O jogo abre em instantes e o adversário é avisado no site.">▶ Iniciar amistoso</button>
+        <button class="btn ghost small" name="act" value="f_cancel" data-confirm="Cancelar o amistoso?">Cancelar amistoso</button>
+      </form><?php endif ?>
+    <?php endif ?>
+    <?php if ($mine && $opp_coach && ($wa = wa_link($opp_coach, 'Bora jogar o amistoso? ' . base_url() . 'jogo.php?id=' . (int)$m['id']))): ?>
+      <p>Técnico do adversário: <b><?= h($opp_coach['name']) ?></b> · <a href="<?= h($wa) ?>" target="_blank" rel="noopener">Chamar no WhatsApp</a></p>
+    <?php endif ?>
+  </div>
+<?php endif ?>
+<?php /* ---------- marcação de data e hora ---------- */ if (!$fr && !$secondary && in_array($m['status'], ['pending', 'proposed', 'scheduled'], true)): ?>
   <div class="card">
     <h2>Data e hora</h2>
     <?php if ($mine): foreach (all('SELECT name, phone FROM users WHERE team_id = ? AND phone IS NOT NULL', [$other]) as $o):
@@ -89,6 +116,15 @@ if ($sib):
         <?= $m['ok_home'] ? '✅' : '⏳' ?> <?= h($home['name']) ?> · <?= $m['ok_away'] ? '✅' : '⏳' ?> <?= h($away['name']) ?></p>
     <?php else: ?>
       <p class="note ok">Marcado para <b><?= h(fmt_dt($m['sched_at'])) ?></b> (os dois confirmaram).</p>
+      <?php if ($m['change_at']): ?>
+        <div class="note warn"><b><?= h($tb[$m['change_team']]['name'] ?? '') ?></b> pediu para mudar para <b><?= h(fmt_dt($m['change_at'])) ?></b>.
+          Até o outro aceitar, continua valendo <?= h(fmt_dt($m['sched_at'])) ?>.
+          <?php if ($mine): ?><form method="post" class="btns" style="margin-top:8px"><?= csrf_field() ?>
+            <?php if ((int)$m['change_team'] !== $mine): ?><button class="btn green" name="act" value="change_ok">OK, mudar para <?= h(fmt_dt($m['change_at'])) ?></button><?php endif ?>
+            <button class="btn ghost" name="act" value="change_no"><?= (int)$m['change_team'] === $mine ? 'Cancelar meu pedido' : 'Não, fica o horário marcado' ?></button>
+          </form><?php endif ?>
+        </div>
+      <?php endif ?>
     <?php endif ?>
     <?php if ($mine && $m['status'] === 'proposed' && $m['prop_team'] != $mine): ?>
       <form method="post" class="btns"><?= csrf_field() ?>
@@ -102,7 +138,7 @@ if ($sib):
       <form method="post" class="row" style="margin-top:10px"><?= csrf_field() ?>
         <label>Dia e hora combinados<input type="datetime-local" name="when" required value="<?= $m['sched_at'] ? date('Y-m-d\TH:i', $at) : '' ?>"
           min="<?= date('Y-m-d\TH:i', max($now, $mw['start'])) ?>" max="<?= date('Y-m-d\TH:i', $mw['end']) ?>"></label>
-        <button class="btn" name="act" value="propose" style="flex:0 0 auto"><?= $m['status'] === 'pending' ? 'Informar horário' : 'Propor outro horário' ?></button>
+        <button class="btn" name="act" value="propose" style="flex:0 0 auto"><?= $m['status'] === 'pending' ? 'Informar horário' : ($m['status'] === 'scheduled' ? 'Pedir mudança de horário' : 'Propor outro horário') ?></button>
       </form>
     <?php endif ?>
     <?php if (in_array($m['status'], ['pending', 'proposed', 'scheduled'], true)): ?>
@@ -165,7 +201,9 @@ if ($sib):
           <?php foreach ($st['phase'] === 'expired' ? $st['seen'] : $st['present'] as $tid => $p): ?><li>✅ <?= h($tb[$tid]['name']) ?></li><?php endforeach ?>
           <?php if (!($st['phase'] === 'expired' ? $st['seen'] : $st['present'])): ?><li class="muted">Ninguém na sala<?= $st['phase'] === 'expired' ? '' : ' ainda' ?>.</li><?php endif ?>
         </ul>
-        <?php if ($st['phase'] === 'room' && $now < $st['wo_at']): ?>
+        <?php if ($fr && $st['phase'] === 'room'): ?>
+          <p class="muted">A partida precisa começar até <?= $hm($st['deadline']) ?>; senão o jogo fecha e o amistoso volta para "a iniciar".</p>
+        <?php elseif ($st['phase'] === 'room' && $now < $st['wo_at']): ?>
           <p class="muted">Prazo para os dois entrarem: <?= $hm($st['wo_at']) ?> (<span class="countdown" data-until="<?= $st['wo_at'] ?>" data-done="agora" data-reload="1"></span>).
             Depois disso, quem estiver na sala pode pedir o WO, remarcar ou esperar até <?= $hm($st['deadline']) ?>.</p>
         <?php elseif ($st['phase'] === 'room'): ?>
@@ -173,7 +211,12 @@ if ($sib):
         <?php endif ?>
       <?php endif ?>
 
-      <?php if ($mine && !$m['interrupt_req'] && ($st['can_wo'] || $st['can_resched'])): ?>
+      <?php if ($fr && $mine && !$m['interrupt_req'] && $st['phase'] !== 'live'): ?>
+        <form method="post" class="btns" style="margin-top:10px"><?= csrf_field() ?>
+          <button class="btn ghost" name="act" value="reschedule" data-confirm="<?= h($m['kicked_off'] ? 'Encerrar a partida no minuto em que parou e deixar o resto para depois?' : 'Fechar o jogo e voltar o amistoso para "a iniciar"?') ?>">Fechar e deixar para depois</button>
+        </form>
+        <p class="muted">Amistoso não tem WO. Se ninguém começar a partida em <?= room_cfg('host_window_min', $comp) ?> minutos, o jogo fecha sozinho e volta para "a iniciar".</p>
+      <?php elseif ($mine && !$m['interrupt_req'] && ($st['can_wo'] || $st['can_resched'])): ?>
         <?php $wo_ok = wo_team_ok($st, $mine); ?>
         <div class="note" style="margin-top:10px"><b>O que fazer?</b>
           <?php if ($wo_ok): ?><br>• <b>Pedir WO</b>: vitória por <?= (int)$s['wo_goals'] ?> x 0<?= $m['kicked_off'] ? ' (o placar parcial é descartado)' : '' ?>; o host fecha.<?php endif ?>

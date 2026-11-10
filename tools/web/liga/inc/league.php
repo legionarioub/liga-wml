@@ -14,8 +14,9 @@ const FORMATS = [
     'copa' => 'Copa pelo ranking (fase 1 dos piores, ida e volta no mesmo save, agregado; empate passa o melhor do ranking)',
 ];
 require_once __DIR__ . '/copa.php';
+require_once __DIR__ . '/amistosos.php';
 const STATUS = [
-    'pending' => 'A marcar', 'proposed' => 'Horário proposto', 'scheduled' => 'Marcado',
+    'challenge' => 'Desafio', 'pending' => 'A marcar', 'proposed' => 'Horário proposto', 'scheduled' => 'Marcado',
     'preliminary' => 'Resultado preliminar', 'approved' => 'Aprovado', 'wo' => 'WO', 'cancelled' => 'Cancelado',
 ];
 const PLAYED = ['preliminary', 'approved', 'wo'];
@@ -31,9 +32,9 @@ function team(int $id): ?array { return teams_by_id()[$id] ?? null; }
 function current_comp(): ?array
 {
     $slug = $_GET['c'] ?? ($_SESSION['comp'] ?? null);
-    $c = $slug ? one('SELECT * FROM comps WHERE slug = ?', [$slug]) : null;
-    if (!$c) $c = one("SELECT c.* FROM comps c JOIN seasons s ON s.id = c.season_id WHERE c.status = 'active' AND s.status = 'active' ORDER BY c.id DESC LIMIT 1")
-        ?? one("SELECT * FROM comps WHERE status = 'active' ORDER BY id DESC LIMIT 1") ?? one('SELECT * FROM comps ORDER BY id DESC LIMIT 1');
+    $c = $slug ? one("SELECT * FROM comps WHERE slug = ? AND format <> 'amistoso'", [$slug]) : null;
+    if (!$c) $c = one("SELECT c.* FROM comps c JOIN seasons s ON s.id = c.season_id WHERE c.status = 'active' AND s.status = 'active' AND c.format <> 'amistoso' ORDER BY c.id DESC LIMIT 1")
+        ?? one("SELECT * FROM comps WHERE status = 'active' AND format <> 'amistoso' ORDER BY id DESC LIMIT 1") ?? one("SELECT * FROM comps WHERE format <> 'amistoso' ORDER BY id DESC LIMIT 1");
     if ($c) $_SESSION['comp'] = $c['slug'];
     return $c;
 }
@@ -316,6 +317,7 @@ function suspensions(array $comp): array
 {
     $s = comp_settings($comp);
     $out = [];
+    if (is_friendly($comp)) return $out;   /* amistoso não suspende ninguém */
     $ms = all("SELECT m.* FROM matches m JOIN rounds r ON r.id = m.round_id WHERE m.comp_id = ? AND m.status IN ('preliminary','approved','wo')
                AND m.home_id <> m.away_id ORDER BY r.num, m.finished_at, m.id", [$comp['id']]);
     $played = array_flip(array_map('intval', array_column($ms, 'id')));
@@ -436,7 +438,7 @@ function user_side(array $m): ?string
 
 function status_badge(array $m): string
 {
-    $cls = ['pending' => 'gray', 'proposed' => 'amber', 'scheduled' => 'blue', 'preliminary' => 'amber', 'approved' => 'green', 'wo' => 'red', 'cancelled' => 'gray'][$m['status']] ?? 'gray';
+    $cls = ['challenge' => 'amber', 'pending' => 'gray', 'proposed' => 'amber', 'scheduled' => 'blue', 'preliminary' => 'amber', 'approved' => 'green', 'wo' => 'red', 'cancelled' => 'gray'][$m['status']] ?? 'gray';
     return '<span class="badge ' . $cls . '">' . h(STATUS[$m['status']] ?? $m['status']) . '</span>';
 }
 
@@ -483,7 +485,7 @@ function player_stats(array $comp_ids, ?int $team = null): array
 
 function season_comp_ids(int $season): array
 {
-    return array_map('intval', array_column(all('SELECT id FROM comps WHERE season_id = ?', [$season]), 'id'));
+    return array_map('intval', array_column(all("SELECT id FROM comps WHERE season_id = ? AND format <> 'amistoso'", [$season]), 'id'));
 }
 
 /* Apaga uma competição com tudo dela: jogos, rodadas, súmulas, prints (arquivos também), VAR, estatísticas, presença,
@@ -573,7 +575,8 @@ function room_addr(array $m): array
 function schedule_clash(array $m, int $t): ?array
 {
     $sib = copa_sibling($m);
-    foreach (all("SELECT * FROM matches WHERE status IN ('proposed','scheduled') AND sched_at IS NOT NULL AND id <> ?", [$m['id']]) as $o) {
+    foreach (all("SELECT x.* FROM matches x JOIN comps c ON c.id = x.comp_id WHERE x.status IN ('proposed','scheduled') AND x.sched_at IS NOT NULL
+                  AND x.id <> ? AND c.format <> 'amistoso'", [$m['id']]) as $o) {   /* amistoso começa na hora, sem marcar */
         if ($sib && (int)$o['id'] === (int)$sib['id']) continue;
         if (abs(ts($o['sched_at']) - $t) < 3600) return $o;
     }

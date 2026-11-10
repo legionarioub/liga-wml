@@ -202,7 +202,7 @@ function copa_sibling(array $m): ?array
 {
     if (empty($m['tie'])) return null;
     $c = one('SELECT format FROM comps WHERE id = ?', [$m['comp_id']]);
-    if (($c['format'] ?? '') !== 'copa') return null;
+    if (!in_array($c['format'] ?? '', ['copa', 'amistoso'], true)) return null;   /* amistoso também é ida e volta */
     return one('SELECT * FROM matches WHERE comp_id = ? AND tie = ? AND id <> ? AND home_id <> away_id', [$m['comp_id'], $m['tie'], $m['id']]);
 }
 

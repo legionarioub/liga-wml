@@ -89,6 +89,8 @@ function save_result(array $m, array $r, string $source): void
                 'minute' => $min === null || $min === '' ? null : (int)$min, 'info' => mb_substr((string)($e['info'] ?? $e[4] ?? ''), 0, 200)]);
         }
     }
+    if (is_friendly(one('SELECT * FROM comps WHERE id = ?', [$m['comp_id']])))   /* amistoso não passa pela moderação */
+        upd('matches', ['status' => 'approved', 'approved_at' => now()], 'id = ?', [$m['id']]);
     db()->commit();
     logmsg((int)$m['id'], "Resultado preliminar $hg x $ag ($source)" . ($off > 0 ? " — soma das duas partes (minutos 1–$off e " . ($off + 1) . '–90)' : ''));
 }
@@ -146,6 +148,11 @@ function match_action(array $m, array $comp, string $act, array $in, array $file
     $need_owner = function () use ($mine) { if (!$mine) throw new RuntimeException('Só os técnicos dos dois times podem fazer isso.'); };
     $need_mod = function () use ($mod) { if (!$mod) throw new RuntimeException('Só a moderação pode fazer isso.'); };
 
+    $fr = is_friendly($comp);
+    if ($fr && in_array($act, ['propose', 'confirm', 'reject', 'change_ok', 'change_no', 'wo', 'extend'], true))
+        throw new RuntimeException('Amistoso não tem horário marcado nem WO: é só clicar em Iniciar quando os dois estiverem prontos.');
+    if (str_starts_with($act, 'f_')) return friendly_action($act, ['id' => $id] + $in);
+
     switch ($act) {
         case 'propose':
             $need_owner();
@@ -159,6 +166,13 @@ function match_action(array $m, array $comp, string $act, array $in, array $file
             if ($o = schedule_clash($m, $t))
                 throw new RuntimeException('Já tem jogo marcado às ' . date('H:i', ts($o['sched_at'])) . ' desse dia (' . (team((int)$o['home_id'])['name'] ?? '') . ' x ' .
                     (team((int)$o['away_id'])['name'] ?? '') . '). Precisa de pelo menos 1 hora de diferença entre um jogo e outro.');
+            if ($m['status'] === 'scheduled') {
+                /* jogo já marcado: o horário combinado continua valendo até o adversário aceitar o novo */
+                if ($st['phase'] !== 'wait') throw new RuntimeException('A sala do jogo já abriu: não dá mais para mudar o horário por aqui.');
+                upd('matches', ['change_at' => date('Y-m-d H:i:00', $t), 'change_team' => $mine], 'id = ?', [$id]);
+                logmsg($id, 'Pedido de mudança de horário: ' . fmt_dt(date('Y-m-d H:i:00', $t)) . ' (por ' . team($mine)['name'] . ')');
+                return 'Pedido de mudança enviado. Até o adversário aceitar, continua valendo ' . fmt_dt($m['sched_at']) . '.';
+            }
             upd('matches', ['sched_at' => date('Y-m-d H:i:00', $t), 'prop_team' => $mine, 'ok_home' => (int)($side === 'home'), 'ok_away' => (int)($side === 'away'),
                 'status' => 'proposed'], 'id = ?', [$id]);
             q('DELETE FROM presence WHERE match_id = ?', [$id]);
@@ -172,16 +186,37 @@ function match_action(array $m, array $comp, string $act, array $in, array $file
             if (ts($m['sched_at']) < $w['start'] || ts($m['sched_at']) > $w['end']) throw new RuntimeException('O horário proposto está fora do prazo da rodada. Proponham outro.');
             if ($o = schedule_clash($m, ts($m['sched_at'])))
                 throw new RuntimeException('Enquanto isso marcaram outro jogo às ' . date('H:i', ts($o['sched_at'])) . ': precisa de pelo menos 1 hora de diferença. Proponham outro horário.');
-            upd('matches', ['ok_home' => 1, 'ok_away' => 1, 'status' => 'scheduled'], 'id = ?', [$id]);
+            upd('matches', ['ok_home' => 1, 'ok_away' => 1, 'status' => 'scheduled', 'change_at' => null, 'change_team' => null], 'id = ?', [$id]);
             logmsg($id, 'Horário confirmado pelos dois: ' . fmt_dt($m['sched_at']));
             return 'Jogo marcado! A sala do jogo abre aqui na hora marcada.';
+        case 'change_ok':
+            $need_owner();
+            if ($m['status'] !== 'scheduled' || !$m['change_at'] || (int)$m['change_team'] === $mine) throw new RuntimeException('Não há pedido de mudança do adversário.');
+            if ($st['phase'] !== 'wait') throw new RuntimeException('A sala do jogo já abriu: o horário não muda mais.');
+            $t = ts($m['change_at']);
+            $w = match_window($m);
+            if ($t < time() + 5 * 60 || $t < $w['start'] || $t > $w['end']) throw new RuntimeException('O novo horário já passou ou está fora do prazo da rodada. Peçam outro.');
+            if ($o = schedule_clash($m, $t))
+                throw new RuntimeException('Já tem jogo marcado às ' . date('H:i', ts($o['sched_at'])) . ' desse dia: precisa de pelo menos 1 hora de diferença. Peçam outro horário.');
+            upd('matches', ['sched_at' => $m['change_at'], 'change_at' => null, 'change_team' => null], 'id = ?', [$id]);
+            q('DELETE FROM presence WHERE match_id = ?', [$id]);
+            logmsg($id, 'Mudança de horário aceita: agora ' . fmt_dt($m['change_at']));
+            return 'Horário mudado para ' . fmt_dt($m['change_at']) . '.';
+        case 'change_no':
+            $need_owner();
+            upd('matches', ['change_at' => null, 'change_team' => null], 'id = ?', [$id]);
+            logmsg($id, 'Pedido de mudança de horário ' . ((int)$m['change_team'] === $mine ? 'cancelado' : 'recusado') . ' por ' . team($mine)['name']);
+            return 'Continua valendo ' . fmt_dt($m['sched_at']) . '.';
         case 'reject':
             $need_owner();
             upd('matches', ['status' => 'pending', 'sched_at' => null, 'prop_team' => null, 'ok_home' => 0, 'ok_away' => 0], 'id = ?', [$id]);
             logmsg($id, 'Horário recusado');
             return 'Horário recusado. Combinem outro.';
         case 'reschedule':
-            if (!$mod) {
+            if ($fr) {   /* amistoso: volta para "a iniciar" a qualquer momento (a partida em andamento vai até o fim) */
+                $need_owner();
+                if ($st['phase'] === 'live') throw new RuntimeException('A partida está em andamento: ela vai até o fim.');
+            } elseif (!$mod) {
                 $need_owner();
                 if ($m['status'] !== 'scheduled') throw new RuntimeException('Só um jogo marcado pode ser remarcado.');
                 if ($st['phase'] === 'live') throw new RuntimeException('A partida está em andamento: ela vai até o fim.');
@@ -196,7 +231,9 @@ function match_action(array $m, array $comp, string $act, array $in, array $file
                 logmsg($id, 'Remarcação pedida com a partida pausada: o mediador encerra a partida no minuto em que parou');
                 return 'Pedido enviado: o mediador encerra a partida no minuto em que parou e guarda o placar parcial. Em seguida o jogo volta para "a marcar".';
             }
-            upd('matches', ['status' => 'pending', 'sched_at' => null, 'prop_team' => null, 'ok_home' => 0, 'ok_away' => 0, 'reschedules' => (int)$m['reschedules'] + 1], 'id = ?', [$id]);
+            upd('matches', ['status' => 'pending', 'sched_at' => null, 'prop_team' => null, 'ok_home' => 0, 'ok_away' => 0, 'reschedules' => (int)$m['reschedules'] + 1,
+                'change_at' => null, 'change_team' => null], 'id = ?', [$id]);
+            if ($fr) { logmsg($id, 'Amistoso voltou para "a iniciar"'); return 'O amistoso voltou para "a iniciar". Quando quiserem, cliquem em Iniciar de novo.'; }
             q('DELETE FROM presence WHERE match_id = ?', [$id]);
             logmsg($id, 'Jogo remarcado (volta para "a marcar")');
             return 'Jogo voltou para "a marcar". Combinem o novo horário.';
