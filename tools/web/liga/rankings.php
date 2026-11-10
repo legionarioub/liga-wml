@@ -71,11 +71,6 @@ function rank_list(array $rows, array $tb, string $unit, string $empty): void
   <div class="card"><h2>Assistências</h2><?php rank_list($assists, $tb, 'assist.', 'Sem assistências registradas.') ?></div>
   <div class="card"><h2>Cartões amarelos</h2><?php rank_list($yellows, $tb, '🟨', 'Sem cartões.') ?></div>
   <div class="card"><h2>Cartões vermelhos</h2><?php rank_list($reds, $tb, '🟥', 'Sem expulsões.') ?></div>
-  <div class="card"><h2>Lesionados</h2>
-    <ul class="list"><?php foreach ($injured as $e): ?>
-      <li><?= team_logo($tb[$e['team_id']] ?? null, 28) ?><span class="grow"><?= h($e['player']) ?><br><small><?= h($tb[$e['team_id']]['name'] ?? '') ?><?= $e['info'] ? ' · ' . h($e['info']) : '' ?></small></span><small><?= h(fmt_d($e['finished_at'])) ?></small></li>
-    <?php endforeach ?><?php if (!$injured): ?><li class="muted">Sem lesões registradas.</li><?php endif ?></ul>
-  </div>
   <div class="card"><h2>Melhor ataque</h2>
     <ul class="list"><?php if (!$attack): ?><li class="muted">Sem jogos disputados ainda.</li><?php endif ?><?php foreach (array_slice($attack, 0, 5) as $i => $r): ?><li><span class="n"><?= $i + 1 ?></span><?= team_logo($tb[$r['team_id']], 28) ?><span class="grow"><?= h($tb[$r['team_id']]['name']) ?></span><span class="num"><?= $r['gp'] ?></span><small>gols</small></li><?php endforeach ?></ul>
   </div>
