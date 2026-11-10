@@ -68,8 +68,13 @@ static uint32_t display(void)
  * (a save differs after one more block of 11 bytes), so squad_views on and off must make the same blocks. */
 static uint32_t text(int i)
 {
+#ifdef RECOMP_TOOLS   /* the tools build of a Portuguese mod (pure/tools.c) */
+    static const char *const texts[] = {"Assistente", "Escolher melhor equipe", "Escolher equipe mais em forma",
+                                        "Escolher equipe sub-21", "Limpar plantel", "Desfazer limpar", "Team views"};
+#else
     static const char *const texts[] = {"Assistant", "Pick best team", "Pick most match-fit team",
                                         "Pick under-21 team", "Clear squad", "Undo clear", "Team views"};
+#endif
     static uint32_t at[7];
     if (!at[0])
         for (int k = 0; k < 7; k++) at[k] = rt_alloc_str(texts[k]);

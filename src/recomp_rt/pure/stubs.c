@@ -25,9 +25,11 @@ int win_cursor_shape(uint32_t handle)
 void names_after_poll(void) {}
 void names_draw(struct SDL_Renderer *renderer) { (void)renderer; }
 void names_draw_surface(struct SDL_Surface *s) { (void)s; }
+#ifndef RECOMP_TOOLS   /* the tools build has tactic_assistant.c (its ring stays off: tactic_assistant = off) */
 int tactic_assistant_active(void) { return 0; }
 void tactic_assistant_draw(struct SDL_Renderer *renderer) { (void)renderer; }
 void tactic_assistant_draw_surface(struct SDL_Surface *s) { (void)s; }
+#endif
 void attr_focus_draw(struct SDL_Renderer *renderer) { (void)renderer; }
 void attr_focus_draw_surface(struct SDL_Surface *s) { (void)s; }
 int pitch2d_active(void) { return 0; }

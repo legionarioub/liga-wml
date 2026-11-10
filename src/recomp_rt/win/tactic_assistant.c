@@ -750,7 +750,11 @@ static int optimise(uint32_t obj, char *report, size_t size)
 void tactic_optimiser_build(void)
 {
     uint32_t obj;
+#ifdef RECOMP_TOOLS
+    if (!on_tactics(&obj) || rd32(g_mem, obj + 8)) return; /* the tools build: the button without the ring */
+#else
     if (!active(&obj) || rd32(g_mem, obj + 8)) return;     /* the first team only */
+#endif
     uint32_t d = rd32(g_mem, DISPLAYS + (uint32_t)(int32_t)(int16_t)rd16(g_mem, PLAYER_SLOT) * 0x300u);
     if (!d) return;
     uint32_t a[11] = {365, 80, 525, 100, 1, 0, 1, 0, 1, 0, 0xffffffffu};
