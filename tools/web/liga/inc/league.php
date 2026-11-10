@@ -538,3 +538,22 @@ function pending_before_msg(array $p): string
     return ($tb[$p['team']]['name'] ?? '') . ' ainda tem o jogo da ' . $p['round'] . ' contra ' . ($tb[$opp]['name'] ?? '') .
            ' para jogar. O time precisa jogar a rodada anterior antes de marcar dia para a rodada nova.';
 }
+
+/* A semana (segunda 00:00 a domingo 23:59) de um dia qualquer. */
+function week_of(string $date): ?array
+{
+    $t = strtotime(substr($date, 0, 10));
+    if (!$t) return null;
+    $mon = strtotime('monday this week', $t);
+    return ['starts' => date('Y-m-d 00:00:00', $mon), 'ends' => date('Y-m-d 23:59:00', strtotime('sunday this week', $t))];
+}
+
+/* Copa: as fases que existem para N times (para planejar a semana de cada uma antes de criá-las). */
+function copa_phase_titles(int $n): array
+{
+    $p = 1;
+    while ($p * 2 <= $n) $p *= 2;
+    $out = $n > $p ? ['Fase 1 (playoff)'] : [];
+    for ($s = $p; $s >= 2; $s /= 2) $out[] = copa_title($s);
+    return $out;
+}

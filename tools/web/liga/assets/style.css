@@ -239,3 +239,4 @@ details.danger summary { cursor: pointer; color: var(--red); font-size: .85rem; 
 .br-team b { color: var(--navy); min-width: 18px; text-align: right; }
 .br-team.win span { font-weight: 700; color: var(--navy); } .br-team.out { opacity: .55; }
 .br-legs { color: var(--muted); font-size: .72rem; }
+.round-week { align-items: end; margin: -4px 0 12px; max-width: 560px; }

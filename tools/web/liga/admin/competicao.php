@@ -53,10 +53,25 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             } catch (RuntimeException $e) { flash($e->getMessage(), 'err'); }
             break;
         case 'rounds':
-            foreach ($_POST['r'] ?? [] as $rid => $r)
-                upd('rounds', ['title' => trim($r['title']), 'starts' => date('Y-m-d 00:00:00', strtotime($r['starts'])), 'ends' => date('Y-m-d 23:59:00', strtotime($r['ends'])),
-                    'game_date' => trim($r['game_date']) ?: null], 'id = ? AND comp_id = ?', [(int)$rid, $cid]);
+            foreach ($_POST['r'] ?? [] as $rid => $r) {
+                $row = ['title' => trim($r['title']), 'starts' => date('Y-m-d 00:00:00', strtotime($r['starts'])), 'ends' => date('Y-m-d 23:59:00', strtotime($r['ends'])),
+                        'game_date' => trim($r['game_date']) ?: null];
+                /* a semana mudou: a rodada vai de segunda a domingo dessa semana */
+                if (!empty($r['week']) && $r['week'] !== ($r['week0'] ?? '') && ($w = week_of($r['week']))) { $row['starts'] = $w['starts']; $row['ends'] = $w['ends']; }
+                upd('rounds', $row, 'id = ? AND comp_id = ?', [(int)$rid, $cid]);
+            }
             flash('Rodadas salvas.');
+            break;
+        case 'phase_weeks':
+            /* Copa: a semana de cada fase, também das que ainda não foram criadas */
+            $s = comp_settings($comp);
+            $s['phase_weeks'] = [];
+            foreach ($_POST['pw'] ?? [] as $title => $d) if (trim($d) !== '' && ($w = week_of($d))) $s['phase_weeks'][$title] = substr($w['starts'], 0, 10);
+            upd('comps', ['settings' => json_encode($s)], 'id = ?', [$cid]);
+            $n = 0;
+            foreach (all('SELECT * FROM rounds WHERE comp_id = ?', [$cid]) as $r)
+                if (isset($s['phase_weeks'][$r['title']])) { upd('rounds', week_of($s['phase_weeks'][$r['title']]), 'id = ?', [$r['id']]); $n++; }
+            flash('Calendário das fases salvo' . ($n ? " ($n fase(s) já criada(s) mudaram de semana)" : '') . '.');
             break;
         case 'this_week':
             /* A rodada escolhida é a desta semana (segunda a domingo); as outras andam junto, uma por intervalo. */
@@ -147,17 +162,37 @@ admin_nav('index.php');
     <?php if ($rounds): ?>
     <form method="post"><?= csrf_field() ?>
       <div class="scroll-x"><table class="tbl">
-        <tr><th class="t">Rodada</th><th>Início</th><th>Fim</th><th>Data no jogo</th><th>Jogos</th></tr>
-        <?php foreach ($rounds as $r): $k = 'r[' . (int)$r['id'] . ']'; ?>
+        <tr><th class="t">Rodada</th><th title="Escolha qualquer dia: a rodada vai de segunda a domingo daquela semana">Semana</th><th>Início</th><th>Fim</th><th>Data no jogo</th><th>Jogos</th></tr>
+        <?php foreach ($rounds as $r): $k = 'r[' . (int)$r['id'] . ']'; $wk = substr((string)$r['starts'], 0, 10); ?>
         <tr><td class="t"><input name="<?= $k ?>[title]" value="<?= h($r['title']) ?>"></td>
+            <td><input type="date" name="<?= $k ?>[week]" value="<?= h($wk) ?>" title="Qualquer dia da semana da rodada"><input type="hidden" name="<?= $k ?>[week0]" value="<?= h($wk) ?>"></td>
             <td><input type="date" name="<?= $k ?>[starts]" value="<?= h(substr((string)$r['starts'], 0, 10)) ?>"></td>
             <td><input type="date" name="<?= $k ?>[ends]" value="<?= h(substr((string)$r['ends'], 0, 10)) ?>"></td>
             <td><input name="<?= $k ?>[game_date]" value="<?= h($r['game_date']) ?>" placeholder="dd/mm/aaaa" style="width:120px"></td>
             <td><a href="../jogos.php?r=<?= (int)$r['id'] ?>&c=<?= h($comp['slug']) ?>"><?= (int)$r['nm'] ?></a></td></tr>
         <?php endforeach ?>
       </table></div>
+      <p class="muted" style="margin:6px 0">Semana: escolha qualquer dia e a rodada passa a ir de segunda a domingo daquela semana. Ou ajuste início e fim à mão.</p>
       <button class="btn" name="act" value="rounds">Salvar rodadas</button>
     </form>
+    <?php endif ?>
+    <?php if ($comp['format'] === 'copa'):
+        $pw = comp_settings($comp)['phase_weeks'] ?? [];
+        $made = array_column($rounds, 'title'); ?>
+      <h3 style="margin-top:16px">Calendário das fases</h3>
+      <p class="muted">A semana de cada fase da copa, também das que ainda não foram criadas: ao "Gerar próxima fase", ela já nasce na semana marcada
+        (segunda a domingo). A copa pode correr junto com a liga.</p>
+      <form method="post"><?= csrf_field() ?>
+        <div class="scroll-x"><table class="tbl">
+          <tr><th class="t">Fase</th><th>Semana (qualquer dia)</th><th class="t">Vai de</th></tr>
+          <?php foreach (copa_phase_titles(count($ct)) as $t): $d = $pw[$t] ?? ''; if (!$d) foreach ($rounds as $r) if ($r['title'] === $t) $d = substr((string)$r['starts'], 0, 10); $w = $d ? week_of($d) : null; ?>
+            <tr><td class="t"><?= h($t) ?><?= in_array($t, $made, true) ? ' <small class="muted">(criada)</small>' : '' ?></td>
+              <td><input type="date" name="pw[<?= h($t) ?>]" value="<?= h($d) ?>"></td>
+              <td class="t"><small><?= $w ? date('d/m', strtotime($w['starts'])) . ' a ' . date('d/m', strtotime($w['ends'])) : '—' ?></small></td></tr>
+          <?php endforeach ?>
+        </table></div>
+        <button class="btn" name="act" value="phase_weeks">Salvar calendário</button>
+      </form>
     <?php endif ?>
   </div>
 </div>

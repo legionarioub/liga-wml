@@ -58,6 +58,9 @@ function copa_round(array $comp, string $title, string $stage, array $pairs): in
 {
     $num = (int)val('SELECT COALESCE(MAX(num), 0) FROM rounds WHERE comp_id = ?', [$comp['id']]) + 1;
     $rid = add_round($comp, $num, $title, $stage);
+    /* a semana planejada pela moderação para esta fase (Painel → competição → Calendário das fases) */
+    $plan = comp_settings($comp)['phase_weeks'][$title] ?? null;
+    if ($plan && ($w = week_of($plan))) upd('rounds', $w, 'id = ?', [$rid]);
     $made = 0;
     foreach ($pairs as $k => [$a, $b]) {
         $tie = "$num-" . ($k + 1);
