@@ -19,7 +19,7 @@ function page_head(string $title, ?array $comp = null, string $tab = ''): void
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title><?= h($title) ?> · <?= h($cname) ?></title>
-<link rel="stylesheet" href="<?= $b ?>assets/style.css?v=12">
+<link rel="stylesheet" href="<?= $b ?>assets/style.css?v=13">
 <script defer src="<?= $b ?>assets/app.js?v=2"></script>
 </head>
 <body>
@@ -52,6 +52,8 @@ function page_head(string $title, ?array $comp = null, string $tab = ''): void
   <?php foreach ($tabs as $f => [$label, $ic]): ?>
     <a href="<?= $b . $f ?>" class="<?= $tab === $f ? 'on' : '' ?>"><i class="ic ic-<?= $ic ?>"></i><span><?= h($label) ?></span></a>
   <?php endforeach ?>
+  <?php /* o CM no navegador sem a liga: para um jogo com host manual (Radmin) */ ?>
+    <a href="<?= h(cfg('plain_client_url') ?: '/cm0102/') ?>" target="_blank" rel="noopener" title="Abre o CM 01/02 no navegador, sem a liga (para host manual)"><i class="ic ic-screen"></i><span>Abrir CM0102</span></a>
 </nav>
 <main>
 <?php foreach ($u ? friendly_alerts() : [] as [$href, $txt]): ?><a class="flash ok alert-link" href="<?= $b . h($href) ?>"><?= h($txt) ?></a><?php endforeach ?>
@@ -62,7 +64,7 @@ function page_foot(): void
 {
     ?>
 </main>
-<footer class="foot">Liga CM 01/02 · <a href="<?= h(cfg('plain_client_url')) ?>">Jogar sem liga (cliente normal)</a></footer>
+<footer class="foot">Liga CM 01/02</footer>
 </body>
 </html>
 <?php
