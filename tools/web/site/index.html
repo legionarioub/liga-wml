@@ -43,6 +43,11 @@
     body.mobile.fs #m-rot { display: block; position: fixed; left: 0; right: 0; top: 0; z-index: 26; background: #b3261e; color: #fff;
                             text-align: center; padding: 8px; font-size: 14px; pointer-events: none; }
   }
+  /* o ponteiro do toque (modo mouse): uma seta desenhada por cima do jogo */
+  #m-ptr { display: none; position: fixed; z-index: 24; width: 22px; height: 22px; pointer-events: none; margin: -1px 0 0 -1px;
+           background: no-repeat center/contain url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M3 2l15 10-6 1 4 8-3 1-4-8-5 4z' fill='white' stroke='black' stroke-width='1.5' stroke-linejoin='round'/%3E%3C/svg%3E"); }
+  body.mobile.ptr #m-ptr { display: block; }
+  #m-ptr.down { transform: scale(.8); }
   #m-kb { position: fixed; left: 0; bottom: 0; width: 1px; height: 1px; opacity: 0; font-size: 16px; border: 0; padding: 0; z-index: -1; }
 </style>
 </head>
@@ -448,9 +453,10 @@ M.webNet = {
 })();
 </script>
 <div id="m-go"><button id="m-start" type="button">▶ Jogar em tela cheia</button>
-  <div class="muted">O jogo abre deitado, ocupando a tela toda. Toque = clique; o botão ⌨ abre o teclado (para digitar o endereço e nomes).</div>
+  <div class="muted">O jogo abre deitado, ocupando a tela toda. O dedo arrasta a seta (como um touchpad): toque rápido = clique, segurar = arrastar, dois dedos = botão direito/rolar. 🖱/👆 troca para clicar direto onde o dedo toca; ⌨ abre o teclado.</div>
   <div class="join" id="m-join"></div></div>
-<div class="m-btns"><button id="m-kbb" type="button" title="Teclado">⌨</button><button id="m-exit" type="button" title="Sair da tela cheia">✕</button></div>
+<div id="m-ptr"></div>
+<div class="m-btns"><button id="m-mode" type="button" title="Toque: ponteiro (como um touchpad) ou direto">🖱</button><button id="m-kbb" type="button" title="Teclado">⌨</button><button id="m-exit" type="button" title="Sair da tela cheia">✕</button></div>
 <div id="m-rot">Gire o celular: o jogo é para jogar deitado</div>
 <input id="m-kb" type="text" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" aria-hidden="true">
 <script>
@@ -505,6 +511,64 @@ M.webNet = {
     for (var i = 0; t && i < t.length; i++) { var c = t[i]; key(c.toLowerCase().charCodeAt(0), c); }
     kb.value = '';
   });
+
+  /* ---- Toque. Modo ponteiro (padrão): o dedo arrasta uma seta como num touchpad; toque rápido = clique onde está a
+   * seta; segurar (meio segundo) = botão apertado, para arrastar; dois dedos tocando = botão direito; dois dedos
+   * arrastando = rolar. Modo direto: o toque clica onde o dedo encosta. O botão 🖱/👆 troca. ---- */
+  var ptr = document.getElementById('m-ptr'), modeBtn = document.getElementById('m-mode');
+  var mode = 'ptr';
+  try { mode = localStorage.getItem('cm0102-touch') || 'ptr'; } catch (e) {}
+  var px = 400, py = 300, down = false, t0 = null, moved = 0, hold = null, twoTap = false, lastY = null;
+  function setMode(m) {
+    mode = m; body.classList.toggle('ptr', m === 'ptr'); modeBtn.textContent = m === 'ptr' ? '🖱' : '👆';
+    try { localStorage.setItem('cm0102-touch', m); } catch (e) {}
+    showPtr();
+  }
+  function rect() { return canvas.getBoundingClientRect(); }
+  function showPtr() {
+    var r = rect();
+    ptr.style.left = (r.left + px * r.width / canvas.width) + 'px';
+    ptr.style.top = (r.top + py * r.height / canvas.height) + 'px';
+  }
+  function move(x, y) { px = Math.max(0, Math.min(canvas.width - 1, x)); py = Math.max(0, Math.min(canvas.height - 1, y)); send(1, Math.round(px), Math.round(py)); showPtr(); }
+  function button(b, isDown) { send(2, Math.round(px), Math.round(py), b, isDown ? 1 : 0); }
+  function fingerPos(t) { var r = rect(); return [(t.clientX - r.left) * canvas.width / r.width, (t.clientY - r.top) * canvas.height / r.height]; }
+  canvas.addEventListener('touchstart', function (ev) {
+    ev.preventDefault(); canvas.focus();
+    var t = ev.touches[0];
+    if (ev.touches.length === 2) { twoTap = true; lastY = (ev.touches[0].clientY + ev.touches[1].clientY) / 2; clearTimeout(hold); return; }
+    twoTap = false; moved = 0; t0 = { x: t.clientX, y: t.clientY, at: Date.now() };
+    if (mode === 'direct') { var p = fingerPos(t); move(p[0], p[1]); button(1, true); down = true; return; }
+    hold = setTimeout(function () { if (moved < 8) { down = true; ptr.classList.add('down'); button(1, true); if (navigator.vibrate) navigator.vibrate(30); } }, 500);
+  }, { passive: false });
+  canvas.addEventListener('touchmove', function (ev) {
+    ev.preventDefault();
+    if (ev.touches.length === 2) {   /* rolar */
+      var y = (ev.touches[0].clientY + ev.touches[1].clientY) / 2;
+      if (lastY !== null && Math.abs(y - lastY) > 18) { send(3, y < lastY ? -1 : 1); lastY = y; twoTap = false; }
+      return;
+    }
+    var t = ev.touches[0];
+    if (!t0) return;
+    if (mode === 'direct') { var p = fingerPos(t); move(p[0], p[1]); return; }
+    var r = rect(), k = canvas.width / r.width * 1.4;   /* um pouco mais rápido que o dedo */
+    var dx = t.clientX - t0.x, dy = t.clientY - t0.y;
+    moved += Math.abs(dx) + Math.abs(dy);
+    t0.x = t.clientX; t0.y = t.clientY;
+    move(px + dx * k, py + dy * k);
+  }, { passive: false });
+  canvas.addEventListener('touchend', function (ev) {
+    ev.preventDefault();
+    clearTimeout(hold);
+    if (twoTap && ev.touches.length === 0) { button(3, true); button(3, false); twoTap = false; return; }
+    if (ev.touches.length) return;
+    if (down) { button(1, false); down = false; ptr.classList.remove('down'); t0 = null; return; }
+    if (mode === 'ptr' && t0 && moved < 8 && Date.now() - t0.at < 400) { button(1, true); setTimeout(function () { button(1, false); }, 60); }
+    t0 = null;
+  }, { passive: false });
+  modeBtn.addEventListener('click', function () { setMode(mode === 'ptr' ? 'direct' : 'ptr'); });
+  window.addEventListener('resize', showPtr);
+  setMode(mode);
 })();
 </script>
 </body>
