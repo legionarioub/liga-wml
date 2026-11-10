@@ -365,3 +365,5 @@ a.cbr-box:hover { border-color: var(--navy); }
 .cbr-col:not(.last):not(.cbr-champ) .cbr-pair.one::before { display: none; }
 .cbr-champ .cbr-box { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 14px 8px; text-align: center; border-color: #c9982f; }
 .cbr-row b:empty { background: transparent; }
+.cbr-col h3 { height: auto; min-height: 28px; }
+.cbr-col h3 small { display: block; font-weight: 500; color: #7a8299; font-size: .72rem; }

@@ -25,7 +25,7 @@ if ($comp['format'] === 'copa'):
   <div class="cbr-wrap"><div class="cbr">
     <?php foreach ($cols as $ci => $col): ?>
       <div class="cbr-col<?= $ci ? '' : ' first' ?><?= $ci === count($cols) - 1 && $view === 'pre' ? ' last' : '' ?>">
-        <h3><?= h($col['title']) ?></h3>
+        <h3><?= h($col['title']) ?><?php if (!empty($col['when'])): ?><small><?= h($col['when']) ?></small><?php endif ?></h3>
         <div class="cbr-boxes">
         <?php foreach (array_chunk($col['boxes'], empty($col['single']) ? 2 : 1) as $pair): ?>
           <div class="cbr-pair<?= count($pair) === 2 ? '' : ' one' ?>">
