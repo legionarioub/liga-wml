@@ -21,29 +21,41 @@
   #netaddr { font-family: ui-monospace, Consolas, monospace; width: 9.5em; }
   .code { font-family: ui-monospace, Consolas, monospace; color: #e8d26a; }
   .muted { color: var(--muted); font-size: 12px; }
+  .join { font-size: 15px; text-align: center; }
+  .join .code { font-size: 18px; font-weight: 700; padding: 0 4px; }
 </style>
 </head>
 <body>
 <div id="wrap">
   <canvas id="screen" width="800" height="600" tabindex="0"></canvas>
   <div id="status">Carregando…</div>
-  <div class="bar">
-    <button id="full" type="button">Tela cheia</button>
-    <button id="upload" type="button">Enviar save</button>
-    <input id="file" type="file" accept=".sav" multiple hidden>
-    <select id="saves" aria-label="Saves"></select>
-    <button id="download" type="button">Baixar save</button>
-    <button id="remove" type="button">Apagar save</button>
+  <!-- os controles antigos (saves, endereço do navegador) ficam escondidos: a página só mostra o que digitar -->
+  <div hidden>
+    <button id="full" type="button"></button><button id="upload" type="button"></button>
+    <input id="file" type="file" accept=".sav" multiple hidden><select id="saves" aria-label="Saves"></select>
+    <button id="download" type="button"></button><button id="remove" type="button"></button>
+    <span id="mycode"></span><input id="netaddr" type="text"><button id="setaddr" type="button"></button>
   </div>
-  <div class="bar">
-    <span>Endereço de rede deste navegador: <span id="mycode" class="code">…</span></span>
-    <input id="netaddr" type="text" aria-label="Novo endereço" placeholder="10.66.x.y">
-    <button id="setaddr" type="button">Trocar</button>
-  </div>
-  <div class="muted">Jogo em rede: quem cria o jogo informa o endereço acima; quem entra digita esse endereço no campo
-    de endereço da tela de entrar em jogo de rede.</div>
+  <div id="join" class="join">Para entrar no jogo da liga: <b>Jogo em Rede → Juntar-se a Jogo em Rede</b> e digite
+    <span id="hostaddr" class="code">10.66.0.1</span></div>
+  <div id="rooms" class="muted"></div>
+  <div class="muted">Host manual (jogo criado por outro jogador): digite o IP do Radmin de quem criou o jogo.</div>
 </div>
 <script src="cm0102.js"></script>
+<script>
+// O endereço do mediador (host automático da liga) e as salas abertas agora, do site da liga.
+(function () {
+  var base = (new URLSearchParams(location.search).get('liga') || '/liga/').replace(/\/?$/, '/');
+  fetch(base + 'api/rooms.php').then(function (r) { return r.json(); }).then(function (j) {
+    var rooms = j.rooms || [];
+    document.getElementById('hostaddr').textContent = rooms.length === 1 ? rooms[0].addr : (j.default || '10.66.0.1');
+    if (rooms.length > 1) document.getElementById('rooms').innerHTML = 'Jogos abertos agora: ' + rooms.map(function (r) {
+      var e = function (x) { return String(x).replace(/[&<>"]/g, function (c) { return '&#' + c.charCodeAt(0) + ';'; }); };
+      return e(r.home) + ' x ' + e(r.away) + ' → <span class="code">' + e(r.addr) + '</span>';
+    }).join(' · ');
+  }).catch(function () {});
+})();
+</script>
 <script>
 'use strict';
 // The page of the web build (docs/research/2026-11-08-web-gs-mvp.md). The game runs in a worker; this page draws

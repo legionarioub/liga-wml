@@ -149,8 +149,12 @@ if ($sib):
 
       <?php if ($mine && in_array($st['phase'], ['room', 'live', 'paused'], true) && !$m['interrupt_req']): ?>
         <p><a class="btn big green" href="<?= h(cfg('client_url')) ?>?m=<?= (int)$m['id'] ?>&t=<?= h(user_token((int)me()['id'])) ?>" target="_blank" rel="noopener">▶ Entrar no jogo</a></p>
-        <?php if (cfg('mediator_ip')): ?><p class="note">Prefere o CM do seu PC? Ligue o Radmin VPN e entre no jogo de rede do endereço
-          <b><?= h(cfg('mediator_ip')) ?></b>. O mediador (ABC) espera os dois técnicos e só avança quando os dois times do jogo estiverem lá.
+        <?php $ra = room_addr($m); ?>
+        <p class="note">No navegador (botão acima): Jogo em Rede → Juntar-se → digite <b class="addr"><?= h($ra['web']) ?></b>.</p>
+        <?php if ($ra['slot'] > 1): ?><p class="note warn">Este jogo abriu junto com outro, então pelo CM do PC não dá: entre pelo navegador com o endereço
+          <b><?= h($ra['web']) ?></b>.</p><?php endif ?>
+        <?php if ($ra['radmin']): ?><p class="note">Prefere o CM do seu PC? Ligue o Radmin VPN e entre no jogo de rede do endereço
+          <b><?= h($ra['radmin']) ?></b>. O site vê que você entrou do mesmo jeito (não leva WO). O mediador (ABC) espera os dois técnicos e só avança quando os dois times do jogo estiverem lá.
           No jogo: Adicionar Treinador → seu nome → nacionalidade → seu time (só os dois times do jogo aparecem) → Assumir Controlo → Terminar.</p><?php endif ?>
         <?php if ($st['phase'] === 'room'): ?><p class="muted">O jogo já abre na partida <?= h($home['name']) ?> x <?= h($away['name']) ?><?= $round['game_date'] ? ', no dia ' . h($round['game_date']) : '' ?>, esperando os dois técnicos.</p><?php endif ?>
       <?php endif ?>

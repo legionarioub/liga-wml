@@ -646,11 +646,22 @@ int nc_setopt(uint32_t h, int level, int name, int value, int seconds)
     }
 }
 
+/* RECOMP_NET_TCP_PORT: a game hosted beside another on the same computer (the league's mediator runs matches side by
+ * side) uses another port than the game's 6667, for TCP and for the LAN broadcasts, so the two games neither clash nor
+ * see each other; browsers reach it through the relay's bridge. */
+static uint16_t game_port(uint16_t port)
+{
+    static int other = -1;
+    if (other < 0) { const char *v = getenv("RECOMP_NET_TCP_PORT"); other = v && atoi(v) > 0 && atoi(v) < 65536 ? atoi(v) : 0; }
+    return port == 6667 && other ? (uint16_t)other : port;
+}
+
 int nc_bind(uint32_t h, uint32_t addr, uint16_t port)
 {
     Sock *k = find(h);
     flush_all(NULL);
     if (!k) return fail(HN_NOTSOCK);
+    port = game_port(port);
     if (k->stream) {
         if (hn_bind(k->s, addr, port) == 0) return 0;
         bind_error = hn_error();       /* the reason of "could not be created" (0.7.0 slice 7) */
@@ -900,6 +911,7 @@ static int hello(Sock *k)
 
 int nc_connect(uint32_t h, uint32_t addr, uint16_t port)
 {
+    port = game_port(port);          /* the start-up loopback test (0x8af40f) connects to the game's own port */
     Sock *k = find(h);
     flush_all(NULL);
     if (!k) return fail(HN_NOTSOCK);
@@ -1139,6 +1151,7 @@ uint64_t nc_resets_in(void) { return resets_in; }
 
 long nc_sendto(uint32_t h, const void *buf, uint32_t n, uint32_t addr, uint16_t port)
 {
+    port = game_port(port);
     Sock *k = find(h);
     flush_all(NULL);
     if (!k) return fail(HN_NOTSOCK);

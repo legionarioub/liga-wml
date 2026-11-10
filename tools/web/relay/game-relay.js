@@ -53,6 +53,13 @@ args.forEach((a, i) => {
   if (code && ip) bridges.set(code, { ip, port: port ? +port : null });
 });
 
+// The league's mediator runs matches side by side: slot N listens on port 6667 + 10 (N - 1). A bridge of 10.66.0.1
+// with no port also bridges 10.66.0.2..4 to the same address on those ports, unless they are given.
+for (const [code, b] of [...bridges]) {
+  if (code !== '10.66.0.1' || b.port) continue;
+  for (let n = 2; n <= 4; n++) if (!bridges.has('10.66.0.' + n)) bridges.set('10.66.0.' + n, { ip: b.ip, port: 6667 + (n - 1) * 10 });
+}
+
 function frame(op, payload) {       // server to client: not masked
   const n = payload.length;
   const head = n < 126 ? Buffer.from([0x80 | op, n])

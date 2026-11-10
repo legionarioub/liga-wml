@@ -15,7 +15,8 @@ $old = json_decode($m['live'] ?? '', true) ?: [];
 $name = fn($side) => team($side === 'home' ? (int)$m['home_id'] : (int)$m['away_id'])['name'] ?? $side;
 $absent = array_values(array_intersect(['home', 'away'], (array)($in['absent'] ?? [])));
 $paused = !empty($in['paused']) && $absent;
-$live = ['started' => !empty($in['started']), 'minute' => (int)($in['minute'] ?? 0), 'paused' => $paused, 'absent' => $absent,
+$addr = preg_match('/^10\.66\.\d{1,3}\.\d{1,3}$/', (string)($in['addr'] ?? '')) ? $in['addr'] : null;
+$live = ['addr' => $addr, 'slot' => max(1, (int)($in['slot'] ?? 1)), 'started' => !empty($in['started']), 'minute' => (int)($in['minute'] ?? 0), 'paused' => $paused, 'absent' => $absent,
          'paused_since' => $paused ? ($old['paused_since'] ?? now()) : null, 'drops' => [], 'updated' => now()];
 foreach ((array)($in['drops'] ?? []) as $i => $d) {
     $d = ['side' => in_array($d['side'] ?? '', ['home', 'away'], true) ? $d['side'] : '', 'who' => mb_substr((string)($d['who'] ?? ''), 0, 100),

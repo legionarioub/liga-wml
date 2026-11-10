@@ -2,8 +2,10 @@
 // The league mediator's sidecar (docs/research/2026-11-09-liga-*.md, src/recomp_rt/win/liga_host.c).
 //
 // Runs on the league's VPS next to the mediator build of the game ("CM0102 GS Mediador.exe", -DRECOMP_LIGA=ON).
-// Every 20 s it asks the league site for scheduled matches whose room is open (liga/api/jobs.php). For one match at a
-// time (the game's network port 6667 is one per computer) it:
+// Every 20 s it asks the league site for scheduled matches whose room is open (liga/api/jobs.php). Matches run side by
+// side, each in its own folders and on its own "slot": slot 1 listens on the game's port 6667 (desktop players over
+// Radmin and browsers at 10.66.0.1), slot N on port 6667 + 10 (N - 1), which only browsers reach (10.66.0.N through
+// the relay's bridge). For each match it:
 //   1. makes a fresh user folder with a copy of the league save,
 //   2. writes the job file and starts the game with a script that restores the save as a network game and takes the
 //      host's own manager (ABC) on Manager Status; liga_host.c then waits there for the two clubs' managers, adds the
@@ -45,7 +47,7 @@ function loadScript() {
   ].join('; ');
 }
 
-const VERSION = '2026-11-10b';
+const VERSION = '2026-11-10c';
 
 async function api(file, opts = {}) {
   const url = new URL(file, SITE + 'api/');
@@ -76,7 +78,7 @@ function readKv(file) {
   return out;
 }
 
-let job = null;   // { match, dir, out, proc, sent: Set, resultSent, started, info }
+const running = new Map();   // key -> job (several matches side by side, one slot each)   // { match, dir, out, proc, sent: Set, resultSent, started, info }
 
 function findFile(dir, name) {
   for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
@@ -96,24 +98,31 @@ function seasonSave(name) {
   return conf.save;
 }
 
-function runGame(dir, user, jobLines, script) {
+const slotPort = slot => 6667 + (slot - 1) * 10;
+const slotAddr = slot => slot === 1 ? (conf.webAddr || '10.66.0.1') : `10.66.0.${slot}`;
+
+function runGame(dir, user, jobLines, script, slot = 1) {
   const jobFile = path.join(dir, 'job.txt');
   fs.writeFileSync(jobFile, jobLines.join('\n') + '\n', 'utf8');
-  const env = { ...process.env, RECOMP_USER_DIR: user, CM0102_LIGA_JOB: jobFile, RECOMP_SCRIPT: script, RECOMP_NO_BOX: '1' };
+  const env = { ...process.env, RECOMP_USER_DIR: user, CM0102_LIGA_JOB: jobFile, RECOMP_SCRIPT: script, RECOMP_NO_BOX: '1',
+                // the tactics folder shows only the two clubs' registered tactics (put in the user folder) and takes no new ones
+                RECOMP_LOCKED_FOLDER: 'tactics' };
+  if (slot > 1) env.RECOMP_NET_TCP_PORT = String(slotPort(slot));
   const logFile = fs.openSync(path.join(dir, 'jogo.log'), 'a');
   return spawn(conf.exe, conf.args || [], { cwd: conf.game, env, stdio: ['ignore', logFile, logFile], windowsHide: false });
 }
 
 // Preparation: the save goes to the day before the match (27/12) with nobody joined and no offer for the two clubs,
 // so that the players join on the eve and one Continue brings the match day. Returns the save to use.
-function prepare(j, dir, base, official) {
+function prepare(job, j, dir, base, official) {
   return new Promise(resolve => {
     const user = path.join(dir, 'prep-user'), out = path.join(dir, 'prep-out');
     fs.mkdirSync(user, { recursive: true });
     fs.mkdirSync(out, { recursive: true });
     fs.copyFileSync(official, path.join(user, path.basename(official)));
     log('jogo', j.match, 'preparando o save (indo para a vespera do jogo)...');
-    const proc = runGame(dir, user, [...base, `out=${out}`, 'prep=1'], restoreScript(conf.gameName || 'LigaWML'));
+    const proc = runGame(dir, user, [...base, `out=${out}`, 'prep=1'], restoreScript(job.gameName), job.slot);
+    job.proc = proc;
     const timer = setTimeout(() => { try { proc.kill(); } catch (_) {} }, (conf.prepMinutes || 15) * 60e3);
     proc.on('exit', code => {
       clearTimeout(timer);
@@ -126,7 +135,29 @@ function prepare(j, dir, base, official) {
   });
 }
 
-async function startJob(j) {
+// The network game's name: "TeamA-x-TeamB" (the script types one word), so the players see which match it is.
+function gameName(j) {
+  const w = n => (n || '').normalize('NFD').replace(/[^A-Za-z0-9]/g, '').slice(0, 10) || 'Time';
+  return `${w(j.home.name)}-x-${w(j.away.name)}`;
+}
+
+// The two clubs' registered tactics (Painel → Táticas) into the game's tactics folder of this match only.
+async function putTactics(j, user) {
+  const dir = path.join(user, 'tactics');
+  fs.mkdirSync(dir, { recursive: true });
+  let n = 0;
+  for (const side of ['home', 'away'])
+    for (const t of j[side].tactics || []) {
+      const r = await fetch(new URL('tactics.php?id=' + t.id, SITE + 'api/'), { headers: { 'X-Liga-Host': conf.key } });
+      if (!r.ok) { log('jogo', j.match, 'tatica nao baixou:', t.name); continue; }
+      const name = `${j[side].name} - ${t.name}`.replace(/[\\/:*?"<>|]/g, '').slice(0, 80) + '.tct';
+      fs.writeFileSync(path.join(dir, name), Buffer.from(await r.arrayBuffer()));
+      n++;
+    }
+  log('jogo', j.match, `${n} tatica(s) no jogo`);
+}
+
+async function startJob(j, slot) {
   const dir = path.join(conf.work, `jogo-${j.match}-${Date.now()}`);
   const user = path.join(dir, 'user'), out = path.join(dir, 'out');
   fs.mkdirSync(user, { recursive: true });
@@ -136,20 +167,24 @@ async function startJob(j) {
   const legs = (j.legs && j.legs.length ? j.legs : [{ match: j.match, offset: j.offset || 0, limit: j.limit || 0 }])
     .map((l, i) => ({ ...l, home: i ? j.away : j.home, away: i ? j.home : j.away, file: i ? '_2' : '', png: i ? '2_' : '',
                       resultSent: false, statsSent: false, interrupted: 0 }));
-  job = { key: j.key || 'm-' + j.match, match: j.match, legs, dir, out, proc: null, sent: new Set(), resultSent: false, info: j,
-          started: Date.now(), lastPresence: 0, preparing: true };
+  const job = { key: j.key || 'm-' + j.match, match: j.match, legs, dir, out, proc: null, sent: new Set(), resultSent: false, info: j,
+                started: Date.now(), lastPresence: 0, preparing: true, slot, gameName: gameName(j) };
+  running.set(job.key, job);
+  log('jogo', j.match, `vaga ${slot}: endereco ${slotAddr(slot)}, jogo de rede "${job.gameName}"`);
   const official = seasonSave(j.save);
-  const save = conf.prepare === false ? official : await prepare(j, dir, base, official);
-  if (!job || job.match !== j.match) return;
+  const save = conf.prepare === false ? official : await prepare(job, j, dir, base, official);
+  if (job.stopped) return;
   // The save is ready a few minutes early; the host opens at the scheduled time.
   const wait = (j.sched_ts || 0) * 1000 - Date.now();
   if (wait > 0) {
     log('jogo', j.match, `save pronto; o host abre na hora marcada (em ${Math.round(wait / 1000)} s)`);
     await new Promise(r => setTimeout(r, wait));
-    if (!job || job.match !== j.match) return;
+    if (job.stopped) return;
   }
-  job.preparing = false;
   fs.copyFileSync(save, path.join(user, path.basename(official)));
+  await putTactics(j, user).catch(e => log('jogo', j.match, 'taticas:', e.message));
+  if (job.stopped) return;
+  job.preparing = false;
   const lines = [...base, `out=${out}`];
   for (const side of ['home', 'away']) {
     const t = j[side];
@@ -163,21 +198,21 @@ async function startJob(j) {
   if (conf.healAll === false) lines.push('heal_all=0');      // default: the save's injuries end for the match
   if (legs[0].limit > 0) lines.push(`limite=${legs[0].limit}`);           // the rest of an interrupted match: ends at this minute
   for (const l of conf.jobExtra || []) lines.push(l);          // tests: ["test=1"]
-  const proc = runGame(dir, user, lines, restoreScript(conf.gameName || 'LigaWML'));
+  const proc = runGame(dir, user, lines, restoreScript(job.gameName), slot);
   job.proc = proc;
   proc.on('exit', code => {
     log('jogo', j.match, 'terminou com código', code);
-    if (!job || job.proc !== proc) return;
+    if (job.stopped || job.proc !== proc) return;
     const rep = path.join(out, 'report.txt');
     const save = findFile(user, 'liga-relatorio.sav');
-    if (fs.existsSync(rep) && save && !job.reportRun) { const r = readKv(rep); startReport(j, dir, base, out, save, r.record, r.record2); }
+    if (fs.existsSync(rep) && save && !job.reportRun) { const r = readKv(rep); startReport(job, j, dir, base, out, save, r.record, r.record2); }
     else job.exited = true;
   });
   log('jogo', j.match, `${j.home.name} x ${j.away.name}`, 'aberto para os tecnicos em', dir);
 }
 
 // Second run: the match's save in single player, only the screens (result.txt is already sent).
-function startReport(j, dir, base, out, save, record, record2) {
+function startReport(job, j, dir, base, out, save, record, record2) {
   const user = path.join(dir, 'report-user');
   fs.mkdirSync(user, { recursive: true });
   fs.copyFileSync(save, path.join(user, 'liga-relatorio.sav'));
@@ -185,14 +220,15 @@ function startReport(j, dir, base, out, save, record, record2) {
   const proc = runGame(dir, user, [...base, `out=${out}`, 'report=1', `record=${record}`, ...(record2 ? [`record2=${record2}`] : [])], loadScript());
   job.proc = proc;
   job.reportRun = true;
-  proc.on('exit', code => { log('jogo', j.match, 'prints: terminou com código', code); if (job && job.proc === proc) job.exited = true; });
+  proc.on('exit', code => { log('jogo', j.match, 'prints: terminou com código', code); if (!job.stopped && job.proc === proc) job.exited = true; });
 }
 
-function stopJob(why) {
-  if (!job) return;
+function stopJob(job, why) {
+  if (!job || job.stopped) return;
   log('jogo', job.match, 'encerrado:', why);
+  job.stopped = true;
   try { if (job.proc && !job.exited) job.proc.kill(); } catch (_) { /* gone */ }
-  job = null;
+  running.delete(job.key);
 }
 
 function resultJson(r, match) {
@@ -254,7 +290,7 @@ function statsJson(file) {
       lines.push([+v.slice(0, a), +v.slice(a + 1, b), v.slice(b + 1).trim()]);
     }
   }
-  return { m: job.match, teams, players, lines };
+  return { m: 0, teams, players, lines };
 }
 
 const LABELS = {
@@ -262,8 +298,8 @@ const LABELS = {
   '06': 'Classificações Jogadores', '07': 'Dados {away}', '08': 'Tática {home}', '09': 'Tática {away}',
 };
 
-async function pump() {
-  if (!job || job.preparing) return;
+async function pump(job) {
+  if (!job || job.stopped || job.preparing) return;
   const out = job.out;
   const status = fs.existsSync(path.join(out, 'status.txt')) ? readKv(path.join(out, 'status.txt')) : null;
   if (status && status.msg && status.msg !== job.lastMsg) { job.lastMsg = status.msg; log('jogo', job.match, '[jogo]', status.msg); }
@@ -286,7 +322,7 @@ async function pump() {
         else if (k === 'back') { const d = [...drops].reverse().find(x => x.side === side && x.back_s < 0); if (d) d.back_s = +n; }
       }
     const cur = job.legs[(+status.leg || 1) - 1] || job.legs[0];
-    const live = { m: cur.match, started: status.started === '1', minute: +status.minute || 0, paused: status.paused === '1',
+    const live = { m: cur.match, slot: job.slot, addr: slotAddr(job.slot), started: status.started === '1', minute: +status.minute || 0, paused: status.paused === '1',
                    absent: (status.absent || '').split(',').filter(Boolean), drops };
     const key = JSON.stringify(live);
     if (key !== job.lastLive || Date.now() - (job.liveAt || 0) > 30000) {
@@ -299,7 +335,7 @@ async function pump() {
       }
     }
   }
-  if (fs.existsSync(path.join(out, 'cancelado.txt')) && !job.resultSent) { stopJob('partida nao iniciada; host encerrado'); return; }
+  if (fs.existsSync(path.join(out, 'cancelado.txt')) && !job.resultSent) { stopJob(job, 'partida nao iniciada; host encerrado'); return; }
   for (const leg of job.legs) {
     const rfile = path.join(out, `result${leg.file}.txt`), sfile = path.join(out, `stats${leg.file}.txt`);
     if (!leg.resultSent && fs.existsSync(rfile)) {
@@ -344,7 +380,7 @@ async function pump() {
   }
   if (fs.existsSync(path.join(out, 'done.txt')) && job.resultSent) {
     const pngs = fs.readdirSync(out).filter(f => /\.png$/.test(f));
-    if (pngs.every(f => job.sent.has(f))) stopJob('relatório completo');
+    if (pngs.every(f => job.sent.has(f))) stopJob(job, 'relatório completo');
   }
 }
 
@@ -396,24 +432,32 @@ function startRoster(r) {
 
 async function tick() {
   try {
-    if (job) {
-      if (job.preparing) return;
-      await pump();
-      if (job && job.exited) await pump();                     // what the game wrote before it ended
-      if (!job) return;
-      // The site gave up on this match (WO, rescheduled, approved), or it is far past its time, or the game ended.
-      const { jobs } = await api('jobs.php');
+    for (const job of [...running.values()]) {
+      if (job.preparing) continue;
+      await pump(job);
+      if (job.exited && !job.stopped) await pump(job);          // what the game wrote before it ended
+    }
+    const { jobs, roster } = await api('jobs.php?v=' + VERSION + (rosterFailed ? '&roster_wait=1' : ''));
+    // The site gave up on a match (WO, rescheduled, approved), or it is far past its time, or the game ended.
+    for (const job of [...running.values()]) {
+      if (job.preparing || job.stopped) continue;
       const still = jobs.find(x => (x.key || 'm-' + x.match) === job.key);
       const tooLong = Date.now() - job.started > (conf.maxHours || 4) * 3600e3;
       if ((!still && !job.resultSent) || tooLong || job.exited)
-        stopJob(!still ? 'o jogo saiu da sala no site (WO, remarcado, ou 1 h sem a partida comecar)' : tooLong ? 'tempo esgotado' : 'o jogo fechou');
+        stopJob(job, !still ? 'o jogo saiu da sala no site (WO, remarcado, ou 1 h sem a partida comecar)' : tooLong ? 'tempo esgotado' : 'o jogo fechou');
       else if (still) job.info = { ...job.info, interrupt: still.interrupt };
-      return;
     }
     if (rosterRun) return;
-    const { jobs, roster } = await api('jobs.php?v=' + VERSION + (rosterFailed ? '&roster_wait=1' : ''));
-    if (jobs.length) await startJob(jobs[0]);
-    else if (roster && roster.teams && roster.teams.length && Date.now() - rosterFailed > 10 * 60e3) startRoster(roster);
+    const slots = conf.slots || 3;
+    for (const j of jobs) {
+      if (running.has(j.key || 'm-' + j.match)) continue;
+      const used = new Set([...running.values()].map(x => x.slot));
+      let slot = 1;
+      while (used.has(slot)) slot++;
+      if (slot > slots) { log('jogo', j.match, `esperando vaga: ${slots} jogos ja abertos`); break; }
+      startJob(j, slot).catch(e => log('jogo', j.match, 'erro:', e.message));
+    }
+    if (!jobs.length && !running.size && roster && roster.teams && roster.teams.length && Date.now() - rosterFailed > 10 * 60e3) startRoster(roster);
   } catch (e) {
     log('erro:', e.message);
   }
@@ -422,4 +466,4 @@ async function tick() {
 log('mediador da liga (versao ' + VERSION + '): site', SITE, 'jogo', conf.exe);
 setInterval(tick, 20000);
 tick();
-process.on('SIGINT', () => { stopJob('mediador fechado'); if (rosterRun) try { rosterRun.proc.kill(); } catch (_) {} process.exit(0); });
+process.on('SIGINT', () => { for (const job of [...running.values()]) stopJob(job, 'mediador fechado'); if (rosterRun) try { rosterRun.proc.kill(); } catch (_) {} process.exit(0); });

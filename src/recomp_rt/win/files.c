@@ -703,6 +703,25 @@ int win_close_file(uint32_t h)
 static int is_std(uint32_t h) { return h >= STD_HANDLE_BASE + 10 && h <= STD_HANDLE_BASE + 12; }
 
 /* CreateFileA(name, access, share, security, disposition, flags, template) */
+/* A locked folder (RECOMP_LOCKED_FOLDER=tactics, the league host): its files come only from the user folder, where
+ * the sidecar puts the two clubs' registered tactics for each game, and nothing can be written there, so the
+ * players cannot make or save other tactics. A path is in it when its folder's last part is that name. */
+static int in_locked_folder(const char *winpath, int is_folder)
+{
+    static int read;
+    static char name[64];
+    if (!read) { read = 1; const char *v = getenv("RECOMP_LOCKED_FOLDER"); snprintf(name, sizeof name, "%s", v ? v : ""); }
+    if (!name[0]) return 0;
+    char full[1024];
+    full_path(winpath, full, sizeof full);
+    char *end = is_folder ? full + strlen(full) : strrchr(full, '\\');
+    if (!end) return 0;
+    while (end > full && end[-1] == '\\') end--;
+    *end = 0;
+    const char *last = strrchr(full, '\\');
+    return last && !strcasecmp(last + 1, name);
+}
+
 RT_IMPORT(CreateFileA)
 {
     const char *name = win_str(rt_arg(0));
@@ -733,6 +752,12 @@ RT_IMPORT(CreateFileA)
     }
     if (!win_paths(name, h, u, sizeof h)) {
         win_last_error = ERROR_PATH_NOT_FOUND;
+        rt_ret_stdcall(INVALID_HANDLE, 7);
+        return;
+    }
+    if ((access & 0x40000000u) && in_locked_folder(name, 0)) {
+        fprintf(stderr, "cm0102_recomp: %s: the folder is locked (no new tactics)\n", name);
+        win_last_error = ERROR_ACCESS_DENIED;
         rt_ret_stdcall(INVALID_HANDLE, 7);
         return;
     }
@@ -1287,7 +1312,7 @@ RT_IMPORT(FindFirstFileA)
     const char *sd = save_dir();
     int game_dir = sd && (HOST_FOLDS_CASE ? !strcasecmp(h, win_game_dir) : !strcmp(h, win_game_dir));
     find_add_dir(f, u, mask, is_root, game_dir ? SAV_SKIP : SAV_ALL);   /* the user folder first: it wins on equal names */
-    find_add_dir(f, h, mask, is_root, game_dir ? SAV_SKIP : SAV_ALL);
+    if (!in_locked_folder(dirpart, 1)) find_add_dir(f, h, mask, is_root, game_dir ? SAV_SKIP : SAV_ALL);
     if (game_dir) find_add_dir(f, sd, mask, 0, SAV_ONLY);       /* the saved games of the save folder */
     WIN_TRACE("FindFirstFileA(%s) in %s + %s: %d matches\n", pattern, u, h, f->count);
     if (!f->count) {

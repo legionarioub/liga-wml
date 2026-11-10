@@ -240,3 +240,7 @@ details.danger summary { cursor: pointer; color: var(--red); font-size: .85rem; 
 .br-team.win span { font-weight: 700; color: var(--navy); } .br-team.out { opacity: .55; }
 .br-legs { color: var(--muted); font-size: .72rem; }
 .round-week { align-items: end; margin: -4px 0 12px; max-width: 560px; }
+.drop { border: 2px dashed #b9c2d6; border-radius: 14px; padding: 26px 16px; text-align: center; color: var(--navy); cursor: pointer; background: #f7f9fc; }
+.drop.over { border-color: var(--blue); background: #e8f0ff; }
+.chip.on { background: var(--navy); color: #fff; } .chip.on b { color: #c9d0f0; }
+a.chip { color: var(--ink); }

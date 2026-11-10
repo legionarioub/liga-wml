@@ -557,3 +557,25 @@ function copa_phase_titles(int $n): array
     for ($s = $p; $s >= 2; $s /= 2) $out[] = copa_title($s);
     return $out;
 }
+
+/* O endereço que se digita no jogo para entrar na sala deste jogo: o do mediador (10.66.0.1), ou o da vaga em que o
+ * mediador abriu o jogo quando há jogos ao mesmo tempo (10.66.0.2...; o mediador informa em api/live.php). */
+function room_addr(array $m): array
+{
+    $live = json_decode($m['live'] ?? '', true) ?: [];
+    $web = $live['addr'] ?? (cfg('mediator_web') ?: '10.66.0.1');
+    $slot = (int)($live['slot'] ?? 1);
+    return ['web' => $web, 'slot' => $slot, 'radmin' => $slot <= 1 ? (string)cfg('mediator_ip') : ''];
+}
+
+/* Jogos já marcados perto deste horário (menos de 1 h de diferença), em qualquer competição: um só mediador abre um
+ * jogo por vez com o CM do PC, então os horários precisam de folga. O outro jogo do mesmo confronto da copa não conta. */
+function schedule_clash(array $m, int $t): ?array
+{
+    $sib = copa_sibling($m);
+    foreach (all("SELECT * FROM matches WHERE status IN ('proposed','scheduled') AND sched_at IS NOT NULL AND id <> ?", [$m['id']]) as $o) {
+        if ($sib && (int)$o['id'] === (int)$sib['id']) continue;
+        if (abs(ts($o['sched_at']) - $t) < 3600) return $o;
+    }
+    return null;
+}

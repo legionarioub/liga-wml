@@ -35,7 +35,9 @@ foreach ($rows as $m) {
                  * ele perde a volta) */
                 'suspended_games' => array_map(fn($p) => [$p['player'], (int)$p['games']], $sus[$id]['suspended'] ?? []),
                 'injured_games' => array_map(fn($p) => [$p['player'], (int)$p['games']], $sus[$id]['injured'] ?? []),
-                'hanging' => $lim > 1 ? array_column(array_filter($sus[$id]['yellows'] ?? [], fn($p) => $p['yellow'] + 1 >= $lim), 'player') : []];
+                'hanging' => $lim > 1 ? array_column(array_filter($sus[$id]['yellows'] ?? [], fn($p) => $p['yellow'] + 1 >= $lim), 'player') : [],
+                /* as táticas cadastradas do time (Painel → Táticas): só elas ficam no jogo */
+                'tactics' => array_map(fn($x) => ['id' => (int)$x['id'], 'name' => $x['name']], all('SELECT id, name FROM tactics WHERE team_id = ? ORDER BY name', [$id]))];
     };
     $legs = [['match' => (int)$m['id'], 'home' => (int)$m['home_id'], 'away' => (int)$m['away_id'], 'offset' => (int)$m['part_min'],
               'limit' => (int)$m['part_min'] > 0 ? 90 - (int)$m['part_min'] : 0]];
