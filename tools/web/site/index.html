@@ -23,6 +23,27 @@
   .muted { color: var(--muted); font-size: 12px; }
   .join { font-size: 15px; text-align: center; }
   .join .code { font-size: 18px; font-weight: 700; padding: 0 4px; }
+  /* celular: tela cheia deitado (body.mobile.fs), o jogo ocupa a tela toda */
+  #m-go { display: none; }
+  body.mobile #m-go { display: flex; position: fixed; inset: 0; z-index: 30; background: rgba(8, 12, 18, .94); align-items: center;
+                      justify-content: center; flex-direction: column; gap: 14px; padding: 24px; text-align: center; }
+  body.mobile.fs #m-go { display: none; }
+  #m-go button { font-size: 20px; padding: 14px 26px; background: var(--accent); border: 0; color: #fff; border-radius: 10px; }
+  #m-go .join { max-width: 520px; }
+  body.mobile.fs { overflow: hidden; }
+  body.mobile.fs canvas { position: fixed; inset: 0; margin: auto; z-index: 20; max-width: none;
+                          width: min(100vw, calc(100dvh * 4 / 3)); height: min(100dvh, calc(100vw * 3 / 4)); }
+  body.mobile.fs #wrap { visibility: hidden; }
+  body.mobile.fs canvas { visibility: visible; }
+  .m-btns { display: none; }
+  body.mobile.fs .m-btns { display: flex; position: fixed; top: 6px; right: 6px; z-index: 25; gap: 6px; }
+  .m-btns button { background: rgba(29, 37, 48, .8); font-size: 18px; padding: 4px 10px; }
+  #m-rot { display: none; }
+  @media (orientation: portrait) {
+    body.mobile.fs #m-rot { display: block; position: fixed; left: 0; right: 0; top: 0; z-index: 26; background: #b3261e; color: #fff;
+                            text-align: center; padding: 8px; font-size: 14px; pointer-events: none; }
+  }
+  #m-kb { position: fixed; left: 0; bottom: 0; width: 1px; height: 1px; opacity: 0; font-size: 16px; border: 0; padding: 0; z-index: -1; }
 </style>
 </head>
 <body>
@@ -422,6 +443,66 @@ M.webNet = {
     say('Não foi possível iniciar: ' + e);
     console.error(e);
   }
+})();
+</script>
+<div id="m-go"><button id="m-start" type="button">▶ Jogar em tela cheia</button>
+  <div class="muted">O jogo abre deitado, ocupando a tela toda. Toque = clique; o botão ⌨ abre o teclado (para digitar o endereço e nomes).</div>
+  <div class="join" id="m-join"></div></div>
+<div class="m-btns"><button id="m-kbb" type="button" title="Teclado">⌨</button><button id="m-exit" type="button" title="Sair da tela cheia">✕</button></div>
+<div id="m-rot">Gire o celular: o jogo é para jogar deitado</div>
+<input id="m-kb" type="text" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" aria-hidden="true">
+<script>
+// Celular: abre em tela cheia e deitado (o que o navegador deixar: no iPhone o Safari não tem tela cheia de página,
+// então o jogo só ocupa a tela e pede para girar), com um teclado para digitar no jogo.
+(function () {
+  var mobile = (window.matchMedia && matchMedia('(pointer: coarse)').matches) || /Android|iPhone|iPad|iPod|Mobi/i.test(navigator.userAgent);
+  if (!mobile) return;
+  var body = document.body, canvas = document.getElementById('screen');
+  body.classList.add('mobile');
+  var j = document.getElementById('join');
+  if (j) document.getElementById('m-join').innerHTML = j.innerHTML;
+  new MutationObserver(function () { document.getElementById('m-join').innerHTML = j.innerHTML; }).observe(j, { subtree: true, childList: true, characterData: true });
+  function enter() {
+    body.classList.add('fs');
+    var el = document.documentElement, rq = el.requestFullscreen || el.webkitRequestFullscreen;
+    var lock = function () { try { var o = screen.orientation; if (o && o.lock) o.lock('landscape').catch(function () {}); } catch (e) {} };
+    try {
+      var p = rq ? rq.call(el, { navigationUI: 'hide' }) : null;
+      if (p && p.then) p.then(lock, lock); else lock();
+    } catch (e) { lock(); }
+    canvas.focus();
+  }
+  function leave() {
+    body.classList.remove('fs');
+    var ex = document.exitFullscreen || document.webkitExitFullscreen;
+    if ((document.fullscreenElement || document.webkitFullscreenElement) && ex) ex.call(document);
+  }
+  document.getElementById('m-start').addEventListener('click', enter);
+  document.getElementById('m-exit').addEventListener('click', leave);
+  document.addEventListener('fullscreenchange', function () { if (!document.fullscreenElement) body.classList.remove('fs'); });
+  document.addEventListener('webkitfullscreenchange', function () { if (!document.webkitFullscreenElement) body.classList.remove('fs'); });
+
+  // Teclado: um campo escondido recebe o que se digita e passa para o jogo (como as teclas do PC).
+  var kb = document.getElementById('m-kb');
+  document.getElementById('m-kbb').addEventListener('click', function () { kb.value = ''; kb.focus(); });
+  function key(code, text) {
+    send(4, code, 0, 1, 0);
+    if (text) { var b = new TextEncoder().encode(text), w = new Int32Array(4); new Uint8Array(w.buffer).set(b.subarray(0, 15)); send(5, w[0], w[1], w[2], w[3]); }
+    send(4, code, 0, 0, 0);
+  }
+  kb.addEventListener('keydown', function (ev) {
+    if (ev.key === 'Enter') { key(13); ev.preventDefault(); }
+    else if (ev.key === 'Backspace') { key(8); ev.preventDefault(); }
+  });
+  kb.addEventListener('beforeinput', function (ev) {
+    if (ev.inputType === 'deleteContentBackward') { key(8); ev.preventDefault(); }
+    else if (ev.inputType === 'insertLineBreak') { key(13); ev.preventDefault(); }
+  });
+  kb.addEventListener('input', function (ev) {
+    var t = kb.value;
+    for (var i = 0; t && i < t.length; i++) { var c = t[i]; key(c.toLowerCase().charCodeAt(0), c); }
+    kb.value = '';
+  });
 })();
 </script>
 </body>
