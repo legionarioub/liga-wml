@@ -27,12 +27,15 @@ const log = (...a) => console.log(new Date().toISOString(), ...a);
 // The host's click path (verified on the pure GS build, 800x600; docs/research/2026-11-09-liga-network-host.md, 4):
 // first start of a fresh user folder (Game Settings), Network Play, Restore, game name, the save's row, Ok,
 // then on Manager Status the host takes ABC (first row) and answers Yes.
+// The name is typed one character every 100 ms, so Next waits for the whole name; then the Select File screen
+// (0x58f7c0) is awaited before the save's row is clicked (a slow server lists the saves of the game folder late).
 function restoreScript(gameName) {
+  const next = 6500 + 100 * gameName.length + 1500;
   return [
     '1000 click 400 300', 'wait setup',
     '1000 click 612 389', 'wait screen:0x823950', '3200 click 522 272', '4000 click 662 524', 'wait setup',
-    '1000 click 277 389', '4000 click 277 242', `6500 type ${gameName}`, '8500 click 705 572', '10000 click 705 572',
-    '13000 click 445 257', '15000 click 705 573', 'wait screen:0x81ff10 1800000',
+    '1000 click 277 389', '4000 click 277 242', `6500 type ${gameName}`, `${next} click 705 572`, `${next + 1500} click 705 572`,
+    'wait screen:0x58f7c0 120000', '2500 click 445 257', '4500 click 705 573', 'wait screen:0x81ff10 1800000',
     `2000 click ${conf.hostRow ? conf.hostRow.join(' ') : '150 188'}`, 'wait screen:0x823420', '1500 click 705 572',
   ].join('; ');
 }
@@ -47,7 +50,7 @@ function loadScript() {
   ].join('; ');
 }
 
-const VERSION = '2026-11-10d';
+const VERSION = '2026-11-10e';
 
 async function api(file, opts = {}) {
   const url = new URL(file, SITE + 'api/');
