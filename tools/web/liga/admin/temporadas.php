@@ -55,8 +55,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         q("UPDATE comps SET status = 'finished' WHERE season_id = ?", [(int)$_POST['id']]);
         flash('Temporada encerrada: as competições dela ficam como encerradas, com as estatísticas guardadas.');
     } elseif ($act === 'reopen') {
+        q("UPDATE seasons SET status = 'closed', closed = ? WHERE status = 'active' AND id <> ?", [now(), (int)$_POST['id']]);
         q("UPDATE seasons SET status = 'active', closed = NULL WHERE id = ?", [(int)$_POST['id']]);
-        flash('Temporada reaberta.');
+        q("UPDATE comps SET status = 'active' WHERE season_id = ?", [(int)$_POST['id']]);
+        flash('Temporada reaberta, com as competições dela em andamento de novo.');
     } elseif ($act === 'logo') {
         kv_set('site_logo', trim($_POST['site_logo'] ?? '') ?: null);
         flash('Logo da liga salvo.');
