@@ -32,10 +32,15 @@ function team(int $id): ?array { return teams_by_id()[$id] ?? null; }
 
 function current_comp(): ?array
 {
-    $slug = $_GET['c'] ?? ($_SESSION['comp'] ?? null);
+    /* Quem chega de fora do site (sem ?c=, vindo de outro endereço ou digitando o endereço) cai na liga; dentro do
+     * site vale a competição escolhida por último. */
+    $ref = (string)($_SERVER['HTTP_REFERER'] ?? '');
+    $inside = $ref !== '' && parse_url($ref, PHP_URL_HOST) === preg_replace('/:\d+$/', '', (string)($_SERVER['HTTP_HOST'] ?? ''));
+    $slug = $_GET['c'] ?? ($inside ? ($_SESSION['comp'] ?? null) : null);
     $c = $slug ? one("SELECT * FROM comps WHERE slug = ? AND format <> 'amistoso'", [$slug]) : null;
-    if (!$c) $c = one("SELECT c.* FROM comps c JOIN seasons s ON s.id = c.season_id WHERE c.status = 'active' AND s.status = 'active' AND c.format <> 'amistoso' ORDER BY c.id DESC LIMIT 1")
-        ?? one("SELECT * FROM comps WHERE status = 'active' AND format <> 'amistoso' ORDER BY id DESC LIMIT 1") ?? one("SELECT * FROM comps WHERE format <> 'amistoso' ORDER BY id DESC LIMIT 1");
+    /* Sem escolha: a liga (pontos corridos, grupos, suíço) antes da copa; entre elas, a mais nova. */
+    if (!$c) $c = one("SELECT c.* FROM comps c JOIN seasons s ON s.id = c.season_id WHERE c.status = 'active' AND s.status = 'active' AND c.format <> 'amistoso' ORDER BY (c.format IN ('copa', 'cup')), c.id DESC LIMIT 1")
+        ?? one("SELECT * FROM comps WHERE status = 'active' AND format <> 'amistoso' ORDER BY (format IN ('copa', 'cup')), id DESC LIMIT 1") ?? one("SELECT * FROM comps WHERE format <> 'amistoso' ORDER BY (format IN ('copa', 'cup')), id DESC LIMIT 1");
     if ($c) $_SESSION['comp'] = $c['slug'];
     return $c;
 }
