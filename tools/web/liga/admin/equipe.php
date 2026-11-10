@@ -64,6 +64,14 @@ $row = $round ? tw_get((int)$round['id']) : null;
 $f = $row['formation'] ?? '4-4-2';
 $d = $row['data'] ?? ['slots' => [], 'bench' => [], 'star' => [], 'coach' => []];
 $cands = $round ? tw_candidates($round) : [];
+/* os elencos da temporada (Painel → Temporadas → atualizar elencos): o nome sai da lista do time escolhido */
+$roster = [];
+foreach (all('SELECT team_id, player, position FROM team_players WHERE season_id = ? ORDER BY ord, player', [(int)val('SELECT season_id FROM comps WHERE id = ?', [$comp['id']])]) as $r)
+    $roster[(int)$r['team_id']][] = [$r['player'], tw_pos($r['position'])];
+/* as fotos que já existem (o rosto volta sozinho ao escrever o nome de novo) */
+$faces = [];
+foreach (glob(face_dir() . '/*.*') ?: [] as $ff) if (in_array(strtolower(pathinfo($ff, PATHINFO_EXTENSION)), FACE_EXT, true))
+    $faces[pathinfo($ff, PATHINFO_FILENAME)] = base_url() . 'uploads/faces/' . rawurlencode(basename($ff)) . '?v=' . filemtime($ff);
 $teams = all('SELECT t.id, t.name FROM teams t JOIN comp_teams ct ON ct.team_id = t.id WHERE ct.comp_id = ? ORDER BY t.name', [$comp['id']]) ?: all('SELECT id, name FROM teams ORDER BY name');
 ?>
 <h1>Equipe da rodada</h1>
@@ -88,7 +96,7 @@ $teams = all('SELECT t.id, t.name FROM teams t JOIN comp_teams ct ON ct.team_id 
   <div class="card"><h2>Titulares</h2>
     <table class="tbl" id="tw-slots"><tr><th>Pos</th><th title="Arraste uma foto (opcional)">Foto</th><th class="t">Jogador</th><th class="t">Time</th><th>Nota</th></tr>
       <?php foreach (TW_FORMATIONS[$f] as $i => [$p]): $s = $d['slots'][$i] ?? []; ?>
-        <tr><td><b><?= h($p) ?></b></td><td><span class="tw-face" title="Arraste uma foto aqui ou clique (opcional)"><?= ($fu = face_url((string)($s['name'] ?? ''))) ? '<img src="' . h($fu) . '" alt="">' : '＋' ?></span></td><td class="t"><input class="tw-name" list="tw-dl" value="<?= h($s['name'] ?? '') ?>"></td>
+        <tr><td><b><?= h($p) ?></b></td><td><span class="tw-face" title="Arraste uma foto aqui ou clique (opcional)"><?= ($fu = face_url((string)($s['name'] ?? ''))) ? '<img src="' . h($fu) . '" alt="">' : '＋' ?></span></td><td class="t"><input class="tw-name" list="tw-dl-all" value="<?= h($s['name'] ?? '') ?>"></td>
           <td class="t"><select class="tw-team"><option value="">—</option><?php foreach ($teams as $t): ?><option value="<?= (int)$t['id'] ?>" <?= (int)($s['team_id'] ?? 0) === (int)$t['id'] ? 'selected' : '' ?>><?= h($t['name']) ?></option><?php endforeach ?></select></td>
           <td><input class="tw-rating" type="number" min="1" max="10" value="<?= h($s['rating'] ?? '') ?>" style="width:4em"></td></tr>
       <?php endforeach ?>
@@ -98,7 +106,7 @@ $teams = all('SELECT t.id, t.name FROM teams t JOIN comp_teams ct ON ct.team_id 
     <table class="tbl" id="tw-bench"><tr><th>Pos</th><th title="Arraste uma foto (opcional)">Foto</th><th class="t">Jogador</th><th class="t">Time</th><th>Nota</th></tr>
       <?php for ($i = 0; $i < 9; $i++): $s = $d['bench'][$i] ?? ['pos' => TW_BENCH[$i]]; ?>
         <tr><td><select class="tw-pos"><?php foreach (['GR', 'DR', 'DC', 'DL', 'DMC', 'MR', 'MC', 'ML', 'AMR', 'AMC', 'AML', 'SC'] as $p): ?><option <?= ($s['pos'] ?? '') === $p ? 'selected' : '' ?>><?= $p ?></option><?php endforeach ?></select></td>
-          <td><span class="tw-face" title="Arraste uma foto aqui ou clique (opcional)"><?= ($fu = face_url((string)($s['name'] ?? ''))) ? '<img src="' . h($fu) . '" alt="">' : '＋' ?></span></td><td class="t"><input class="tw-name" list="tw-dl" value="<?= h($s['name'] ?? '') ?>"></td>
+          <td><span class="tw-face" title="Arraste uma foto aqui ou clique (opcional)"><?= ($fu = face_url((string)($s['name'] ?? ''))) ? '<img src="' . h($fu) . '" alt="">' : '＋' ?></span></td><td class="t"><input class="tw-name" list="tw-dl-all" value="<?= h($s['name'] ?? '') ?>"></td>
           <td class="t"><select class="tw-team"><option value="">—</option><?php foreach ($teams as $t): ?><option value="<?= (int)$t['id'] ?>" <?= (int)($s['team_id'] ?? 0) === (int)$t['id'] ? 'selected' : '' ?>><?= h($t['name']) ?></option><?php endforeach ?></select></td>
           <td><input class="tw-rating" type="number" min="1" max="10" value="<?= h($s['rating'] ?? '') ?>" style="width:4em"></td></tr>
       <?php endfor ?>
@@ -111,7 +119,7 @@ $teams = all('SELECT t.id, t.name FROM teams t JOIN comp_teams ct ON ct.team_id 
     <div class="stack" id="tw-star">
       <div class="row" style="align-items:center"><span class="tw-face big" title="Arraste uma foto aqui ou clique (opcional)"><?= ($fu = face_url((string)($st['name'] ?? ''))) ? '<img src="' . h($fu) . '" alt="">' : '＋ foto' ?></span>
         <small class="muted">Foto (opcional): arraste uma imagem no quadrado ou clique. Sem foto, aparece o escudo do time.</small></div>
-      <label>Jogador<input class="tw-name" list="tw-dl" data-k="name" value="<?= h($st['name'] ?? '') ?>"></label>
+      <label>Jogador<input class="tw-name" list="tw-dl-all" data-k="name" value="<?= h($st['name'] ?? '') ?>"></label>
       <div class="row"><label>Time<select class="tw-team" data-k="team_id"><option value="">—</option><?php foreach ($teams as $t): ?><option value="<?= (int)$t['id'] ?>" <?= (int)($st['team_id'] ?? 0) === (int)$t['id'] ? 'selected' : '' ?>><?= h($t['name']) ?></option><?php endforeach ?></select></label>
         <label>Posição<input data-k="pos" value="<?= h($st['pos'] ?? '') ?>" style="width:5em"></label>
         <label>Nota<input class="tw-rating" data-k="rating" type="number" min="1" max="10" value="<?= h($st['rating'] ?? '') ?>" style="width:4em"></label></div>
@@ -138,14 +146,47 @@ $teams = all('SELECT t.id, t.name FROM teams t JOIN comp_teams ct ON ct.team_id 
 <script>
 (function () {
   var C = <?= json_encode(array_map(fn($c) => ['n' => $c['name'], 't' => $c['team_id'], 'r' => $c['rating'], 'p' => $c['pos']], $cands), JSON_UNESCAPED_UNICODE) ?>;
+  var R = <?= json_encode($roster, JSON_UNESCAPED_UNICODE) ?>, F = <?= json_encode($faces, JSON_UNESCAPED_UNICODE) ?>;
   var by = {}; C.forEach(function (c) { by[c.n] = by[c.n] || c; });
-  /* ao escolher um nome da lista: time, nota (e posição, no jogador da rodada) */
+  var team_of = {}; Object.keys(R).forEach(function (t) { R[t].forEach(function (p) { if (!team_of[p[0]]) team_of[p[0]] = { t: +t, p: p[1] }; }); });
+  /* a chave do rosto, como face_key() do PHP */
+  var key = function (n) { return n.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, ''); };
+  /* uma lista por time, com o elenco da temporada: o nome sai da lista do time escolhido na linha */
+  var dls = document.createDocumentFragment();
+  Object.keys(R).forEach(function (t) {
+    var dl = document.createElement('datalist'); dl.id = 'tw-dl-' + t;
+    R[t].forEach(function (p) { var o = document.createElement('option'); o.value = p[0]; o.textContent = p[1] || ''; dl.appendChild(o); });
+    dls.appendChild(dl);
+  });
+  document.body.appendChild(dls);
+  var all = document.createElement('datalist'); all.id = 'tw-dl-all';
+  C.forEach(function (c) { var o = document.createElement('option'); o.value = c.n; o.textContent = 'nota ' + c.r; all.appendChild(o); });
+  Object.keys(team_of).forEach(function (n) { if (!by[n]) { var o = document.createElement('option'); o.value = n; all.appendChild(o); } });
+  document.body.appendChild(all);
+  function rowOf(i) { return i.closest('tr') || i.closest('.stack'); }
+  function setList(i) {
+    var box = rowOf(i), t = box && box.querySelector('.tw-team');
+    i.setAttribute('list', t && t.value && R[t.value] ? 'tw-dl-' + t.value : 'tw-dl-all');
+  }
+  function showFace(i) {
+    var box = rowOf(i), f = box && box.querySelector('.tw-face');
+    if (!f || f.classList.contains('busy')) return;
+    var u = F[key(i.value.trim())];
+    f.innerHTML = u ? '<img src="' + u + '" alt="">' : (f.classList.contains('big') ? '＋ foto' : '＋');
+  }
   document.querySelectorAll('.tw-name').forEach(function (i) {
+    setList(i);
+    var box = rowOf(i), t = box && box.querySelector('.tw-team');
+    if (t) t.addEventListener('change', function () { setList(i); i.focus(); });
+    i.addEventListener('focus', function () { setList(i); });
+    i.addEventListener('input', function () { showFace(i); });
+    /* ao escolher um nome: time, nota e posição (das notas da rodada, ou do elenco) e a foto, se já tiver */
     i.addEventListener('change', function () {
-      var c = by[i.value], box = i.closest('tr') || i.closest('.stack');
-      if (!c || !box) return;
+      var c = by[i.value], e = team_of[i.value];
       var t = box.querySelector('.tw-team'), r = box.querySelector('.tw-rating'), p = box.querySelector('[data-k=pos]');
-      if (t) t.value = c.t; if (r) r.value = c.r; if (p && !p.value) p.value = c.p;
+      if (c) { if (t) t.value = c.t; if (r && !r.value) r.value = c.r; if (p && !p.value) p.value = c.p; }
+      else if (e) { if (t && !t.value) t.value = e.t; if (p && !p.value) p.value = e.p; }
+      showFace(i); setList(i);
     });
   });
   /* fotos (opcional): arrastar ou clicar no quadrado da linha; vai para Painel → Rostos */
@@ -159,6 +200,8 @@ $teams = all('SELECT t.id, t.name FROM teams t JOIN comp_teams ct ON ct.team_id 
       box.classList.remove('busy');
       if (j.error) { alert(j.error); return; }
       box.innerHTML = j.url ? '<img src="' + j.url + '" alt="">' : (box.classList.contains('big') ? '＋ foto' : '＋');
+      var nm = (box.closest('tr') || box.closest('.stack')).querySelector('.tw-name').value.trim();
+      if (j.url) F[key(nm)] = j.url; else delete F[key(nm)];
     }).catch(function (e) { box.classList.remove('busy'); alert('Falhou: ' + e); });
   }
   document.querySelectorAll('.tw-face').forEach(function (box) {
