@@ -167,3 +167,54 @@ code { background: #eef1f6; padding: 1px 5px; border-radius: 4px; }
 .narr-list li.sep { background: #eef1f6; font-weight: 700; color: var(--navy); }
 .rules { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 8px 12px; }
 details.danger summary { cursor: pointer; color: var(--red); font-size: .85rem; }
+.ic-medal { --m: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath fill='none' stroke='black' stroke-width='2' d='M8 3l4 6 4-6M7 3h3m4 0h3'/%3E%3Ccircle cx='12' cy='15' r='6' fill='none' stroke='black' stroke-width='2'/%3E%3Cpath d='M12 12l1 2h2l-1.5 1.3.6 2.2L12 16.3 9.9 17.5l.6-2.2L9 14h2z'/%3E%3C/svg%3E"); }
+
+/* Ranking de clubes WML */
+.rk-hero { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 14px;
+  background: linear-gradient(135deg, var(--navy), #3a2f8f 60%, #7a4fd1); color: #fff; border-radius: 16px; padding: 22px 22px; box-shadow: 0 4px 18px rgba(27,37,89,.25); }
+.rk-hero h1 { color: #fff; margin: 0 0 4px; font-size: 1.7rem; letter-spacing: .01em; }
+.rk-hero p { margin: 0; color: #d8dcf7; }
+.rk-hero .rk-upd { color: #fff; border-color: rgba(255,255,255,.4); }
+.rk-podium { display: grid; grid-template-columns: 1fr 1.15fr 1fr; gap: 14px; align-items: end; margin-bottom: 16px; }
+.rk-step { background: var(--card); border-radius: 16px; padding: 16px 10px 14px; text-align: center; display: flex; flex-direction: column; align-items: center; gap: 4px;
+  box-shadow: 0 1px 3px rgba(20,30,60,.08); position: relative; border-top: 5px solid #c0c6d4; }
+.rk-step.p1 { border-top-color: var(--gold); padding-top: 22px; background: linear-gradient(180deg, #fff8e6, #fff 55%); }
+.rk-step.p2 { border-top-color: #a9b1c2; }
+.rk-step.p3 { border-top-color: #c98b5a; }
+.rk-step b { color: var(--navy); font-size: 1.02rem; }
+.rk-medal { font-size: 1.8rem; line-height: 1; }
+.rk-pts { font-size: 1.6rem; font-weight: 800; color: var(--navy); }
+.rk-pts span { font-size: .8rem; color: var(--muted); font-weight: 600; }
+.rk-step.p1 .rk-pts { font-size: 2rem; }
+.rk-cups { font-size: .85rem; letter-spacing: 1px; }
+.rk-head { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 8px; }
+.rk-head h2 { margin: 0; }
+.rk-table td.t a, .rk-table .rk-club { color: var(--ink); display: flex; align-items: center; gap: 8px; }
+.rk-table td.t small { color: var(--muted); }
+.rk-table .pos.m1 { background: var(--gold); } .rk-table .pos.m2 { background: #a9b1c2; } .rk-table .pos.m3 { background: #c98b5a; }
+.rk-table tr.top1 td { background: #fffaf0; }
+.rk-table b.pts { color: var(--navy); font-size: 1rem; }
+.rk-table td.pos-s { color: var(--green); } .rk-table td.neg-s { color: var(--red); }
+.rk-rule { display: grid; grid-template-columns: 1fr; gap: 2px; padding: 10px 12px; border-radius: 12px; margin-bottom: 8px; color: #fff; }
+.rk-rule b { font-size: .95rem; }
+.rk-rule span { font-size: .85rem; opacity: .95; }
+.rk-rule em { font-style: normal; font-weight: 800; }
+.rk-rule.a { background: #1c1c2b; } .rk-rule.c { background: #1f57c7; } .rk-rule.b { background: #d63a3a; }
+.rk-rule.r { background: #1a9fd6; } .rk-rule.f { background: #6b7486; }
+.rk-gallery .num { color: var(--gold); }
+.rk-titles { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 10px; }
+.rk-title { border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; display: flex; flex-direction: column; gap: 8px; border-left: 5px solid var(--navy); }
+.rk-title[hidden] { display: none; }
+.rk-title.f-serie-a { border-left-color: #1c1c2b; } .rk-title.f-serie-b { border-left-color: #d63a3a; }
+.rk-title.f-copa { border-left-color: #1f57c7; } .rk-title.f-recopa { border-left-color: #1a9fd6; }
+.rk-tag { font-size: .74rem; font-weight: 700; color: var(--muted); text-transform: uppercase; letter-spacing: .03em; }
+.rk-champ { display: flex; align-items: center; gap: 10px; }
+.rk-champ span { display: flex; flex-direction: column; }
+.rk-champ b { color: var(--navy); }
+.rk-foot { display: flex; justify-content: space-between; font-size: .8rem; }
+@media (max-width: 600px) {
+  .rk-podium { grid-template-columns: 1fr 1fr 1fr; gap: 6px; }
+  .rk-step { padding: 12px 4px; } .rk-step b { font-size: .82rem; } .rk-pts { font-size: 1.15rem; } .rk-step.p1 .rk-pts { font-size: 1.35rem; }
+  .rk-step small { display: none; }
+  .tabs a span { font-size: .7rem; }
+}
