@@ -4,14 +4,12 @@ require __DIR__ . '/inc/layout.php';
 $comp = current_comp();
 if (!$comp) redirect('index.php');
 
-page_head('Rankings da temporada', $comp, 'rankings.php');
+page_head('Rankings', $comp, 'rankings.php');
 $tb = teams_by_id();
 $cid = $comp['id'];
-/* Artilharia, assistências, cartões e lesões: todas as competições da temporada (menos amistosos). Suspensos,
- * pendurados, ataque e defesa: a competição escolhida (as suspensões são de cada competição). */
-$season = comp_season($comp);
-$sids = $season ? season_comp_ids((int)$season['id']) : [$cid];
-$in = implode(',', array_map('intval', $sids ?: [$cid]));
+/* Tudo da competição escolhida no topo do site: a copa mostra os números da copa, a liga os da liga. */
+$sids = [$cid];
+$in = (string)(int)$cid;
 $rank = fn(string $types) => all("SELECT e.player, e.team_id, COUNT(*) n FROM events e JOIN matches m ON m.id = e.match_id
     WHERE m.comp_id IN ($in) AND e.type IN ($types) AND m.status IN ('preliminary','approved') GROUP BY e.player, e.team_id ORDER BY n DESC, e.player LIMIT 20");
 $scorers = $rank("'goal','pen'");
@@ -24,9 +22,16 @@ $reds = $rank("'red'");
 $injured = all("SELECT e.*, m.finished_at FROM events e JOIN matches m ON m.id = e.match_id WHERE m.comp_id IN ($in) AND e.type = 'injury'
                 AND m.status IN ('preliminary','approved') ORDER BY m.finished_at DESC LIMIT 15");
 $sus = suspensions($comp);
-$attack = $defense = [];
-foreach (standings($comp) as $rows) foreach ($rows as $r) { $attack[] = $r; $defense[] = $r; }
-usort($attack, fn($a, $b) => $b['gp'] <=> $a['gp']);
+/* ataque e defesa pelos jogos disputados da competição (serve para liga e copa) */
+$gf = [];
+foreach (all("SELECT * FROM matches WHERE comp_id = ? AND status IN ('preliminary','approved','wo') AND hg IS NOT NULL AND home_id <> away_id", [$cid]) as $m) {
+    foreach ([[(int)$m['home_id'], (int)$m['hg'], (int)$m['ag']], [(int)$m['away_id'], (int)$m['ag'], (int)$m['hg']]] as [$t, $f, $a]) {
+        $gf[$t] ??= ['team_id' => $t, 'gp' => 0, 'gc' => 0, 'j' => 0];
+        $gf[$t]['gp'] += $f; $gf[$t]['gc'] += $a; $gf[$t]['j']++;
+    }
+}
+$attack = $defense = array_values($gf);
+usort($attack, fn($a, $b) => [$b['gp'], $a['j']] <=> [$a['gp'], $b['j']]);
 usort($defense, fn($a, $b) => [$a['gc'], -$a['j']] <=> [$b['gc'], -$b['j']]);
 
 function rank_list(array $rows, array $tb, string $unit, string $empty): void
@@ -41,8 +46,8 @@ function rank_list(array $rows, array $tb, string $unit, string $empty): void
     echo '</ul>';
 }
 ?>
-<h1>Rankings da temporada<?= $season ? ' <small class="muted">' . h($season['name']) . '</small>' : '' ?></h1>
-<p class="muted">Artilharia, assistências, cartões e lesões somam todas as competições da temporada. Suspensos, pendurados, ataque e defesa são de <?= h($comp['name']) ?>.</p>
+<h1>Rankings <small class="muted"><?= h($comp['name']) ?></small></h1>
+<p class="muted">Os números de <?= h($comp['name']) ?>. Para ver os de outra competição, troque no topo do site.</p>
 <div class="grid-auto">
   <div class="card"><h2>Suspensos</h2>
     <ul class="list">
@@ -72,10 +77,10 @@ function rank_list(array $rows, array $tb, string $unit, string $empty): void
     <?php endforeach ?><?php if (!$injured): ?><li class="muted">Sem lesões registradas.</li><?php endif ?></ul>
   </div>
   <div class="card"><h2>Melhor ataque</h2>
-    <ul class="list"><?php foreach (array_slice($attack, 0, 5) as $i => $r): ?><li><span class="n"><?= $i + 1 ?></span><?= team_logo($tb[$r['team_id']], 28) ?><span class="grow"><?= h($tb[$r['team_id']]['name']) ?></span><span class="num"><?= $r['gp'] ?></span><small>gols</small></li><?php endforeach ?></ul>
+    <ul class="list"><?php if (!$attack): ?><li class="muted">Sem jogos disputados ainda.</li><?php endif ?><?php foreach (array_slice($attack, 0, 5) as $i => $r): ?><li><span class="n"><?= $i + 1 ?></span><?= team_logo($tb[$r['team_id']], 28) ?><span class="grow"><?= h($tb[$r['team_id']]['name']) ?></span><span class="num"><?= $r['gp'] ?></span><small>gols</small></li><?php endforeach ?></ul>
   </div>
   <div class="card"><h2>Melhor defesa</h2>
-    <ul class="list"><?php foreach (array_slice($defense, 0, 5) as $i => $r): ?><li><span class="n"><?= $i + 1 ?></span><?= team_logo($tb[$r['team_id']], 28) ?><span class="grow"><?= h($tb[$r['team_id']]['name']) ?></span><span class="num"><?= $r['gc'] ?></span><small>sofridos</small></li><?php endforeach ?></ul>
+    <ul class="list"><?php if (!$defense): ?><li class="muted">Sem jogos disputados ainda.</li><?php endif ?><?php foreach (array_slice($defense, 0, 5) as $i => $r): ?><li><span class="n"><?= $i + 1 ?></span><?= team_logo($tb[$r['team_id']], 28) ?><span class="grow"><?= h($tb[$r['team_id']]['name']) ?></span><span class="num"><?= $r['gc'] ?></span><small>sofridos</small></li><?php endforeach ?></ul>
   </div>
 </div>
 

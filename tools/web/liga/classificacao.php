@@ -9,26 +9,51 @@ $tb = teams_by_id();
 $q = (int)$s['ko_qualify'];
 
 if ($comp['format'] === 'copa'):
-    $rounds = all("SELECT * FROM rounds WHERE comp_id = ? ORDER BY num", [$comp['id']]);
-    $seeds = copa_seeds($comp); ?>
+    $br = copa_bracket($comp);
+    /* o que mostrar: o playoff ou a copa (como as fases do Copa Fácil); sem escolha, o playoff enquanto ele não acabou */
+    $pre_open = $br['pre'] && array_filter($br['pre'][0]['boxes'], fn($b) => $b['rows'][0]['win'] === null && $b['rows'][1]['win'] === null);
+    $view = ($_GET['v'] ?? '') === 'pre' || (($_GET['v'] ?? '') === '' && $pre_open) ? 'pre' : 'ko';
+    if (!$br['pre']) $view = 'ko';
+    $cols = $br[$view]; ?>
   <h1>Chaveamento</h1>
-  <p class="muted">Ida e volta no mesmo save (28/12 e 29/12). Vence o agregado; empate passa o mais bem colocado no ranking (número antes do nome).</p>
-  <?php if (!$rounds): ?><p class="muted">A tabela ainda não foi gerada.</p><?php endif ?>
-  <div class="bracket">
-  <?php foreach ($rounds as $r): ?>
-    <div class="br-col"><h2><?= h($r['title']) ?></h2>
-      <?php foreach (copa_ties((int)$r['id']) as $tie => $legs): $agg = copa_aggregate($legs); $w = copa_tie_winner($legs, $seeds); ?>
-        <a class="br-tie" href="jogo.php?id=<?= (int)$legs[0]['id'] ?>">
-          <?php foreach ($agg as $tid => $g): $t = $tb[$tid] ?? null; ?>
-            <div class="br-team <?= $w === $tid ? 'win' : ($w ? 'out' : '') ?>"><?= team_logo($t, 22) ?><small><?= isset($seeds[$tid]) && $seeds[$tid] < 1000 ? $seeds[$tid] . 'º' : '' ?></small>
-              <span><?= h($t['name'] ?? '?') ?></span><b><?= $g === null ? '' : $g ?></b></div>
+  <?php if ($br['pre']): ?>
+    <div class="br-tabs"><a class="<?= $view === 'pre' ? 'on' : '' ?>" href="?v=pre">Playoff (Fase 1)</a><a class="<?= $view === 'ko' ? 'on' : '' ?>" href="?v=ko">Copa</a></div>
+  <?php endif ?>
+  <p class="muted"><?= $view === 'pre' ? 'Os piores do ranking se enfrentam; os vencedores entram na Copa.' : 'Ida e volta no mesmo save (28/12 e 29/12).' ?>
+    Vence o agregado; empate passa o mais bem colocado no ranking (número antes do nome). Placar: ida | volta.</p>
+  <?php if (!$cols): ?><p class="muted">A tabela ainda não foi gerada.</p><?php else: ?>
+  <div class="cbr-wrap"><div class="cbr">
+    <?php foreach ($cols as $ci => $col): ?>
+      <div class="cbr-col<?= $ci ? '' : ' first' ?><?= $ci === count($cols) - 1 && $view === 'pre' ? ' last' : '' ?>">
+        <h3><?= h($col['title']) ?></h3>
+        <div class="cbr-boxes">
+        <?php foreach (array_chunk($col['boxes'], empty($col['single']) ? 2 : 1) as $pair): ?>
+          <div class="cbr-pair<?= count($pair) === 2 ? '' : ' one' ?>">
+          <?php foreach ($pair as $bx): $tag = $bx['href'] ? 'a' : 'div'; ?>
+            <<?= $tag ?> class="cbr-box"<?= $bx['href'] ? ' href="' . h($bx['href']) . '"' : '' ?>>
+              <small><?= h($bx['label']) ?></small>
+              <?php foreach ($bx['rows'] as $r): $t = $r['team'] ? ($tb[$r['team']] ?? null) : null; ?>
+                <div class="cbr-row <?= $r['win'] === true ? 'win' : ($r['win'] === false ? 'out' : '') ?>">
+                  <?= $t ? team_logo($t, 22) : '<span class="cbr-tbd">🏆</span>' ?>
+                  <span class="cbr-name"><?= $r['seed'] ? '<i>' . (int)$r['seed'] . 'º</i>' : '' ?><?= h($t['name'] ?? $r['text']) ?></span>
+                  <b><?= $r['g1'] ?? '' ?></b><b><?= $r['g2'] ?? '' ?></b>
+                </div>
+              <?php endforeach ?>
+            </<?= $tag ?>>
           <?php endforeach ?>
-          <small class="br-legs"><?php foreach ($legs as $l) if ($l['home_id'] != $l['away_id']) echo ((int)$l['leg'] === 1 ? 'Ida ' : ' · Volta ') . (in_array($l['status'], PLAYED, true) && $l['hg'] !== null ? (int)$l['hg'] . '-' . (int)$l['ag'] : h(STATUS[$l['status']] ?? '')) ?></small>
-        </a>
-      <?php endforeach ?>
-    </div>
-  <?php endforeach ?>
-  </div>
+          </div>
+        <?php endforeach ?>
+        </div>
+      </div>
+    <?php endforeach ?>
+    <?php if ($view === 'ko' && ($fin = end($cols)) && count($fin['boxes']) === 1): $champ = null;
+        foreach ($fin['boxes'][0]['rows'] as $r) if ($r['win'] === true) $champ = $r['team']; ?>
+      <div class="cbr-col cbr-champ"><h3>Campeão</h3><div class="cbr-boxes"><div class="cbr-pair one"><div class="cbr-box">
+        <?php if ($champ): ?><?= team_logo($tb[$champ] ?? null, 48) ?><b><?= h($tb[$champ]['name'] ?? '') ?></b><?php else: ?><span class="cbr-tbd big">🏆</span><small>A definir</small><?php endif ?>
+      </div></div></div></div>
+    <?php endif ?>
+  </div></div>
+  <?php endif ?>
 <?php elseif ($comp['format'] === 'cup'):
     $rounds = all("SELECT * FROM rounds WHERE comp_id = ? ORDER BY num", [$comp['id']]); ?>
   <h1>Chaveamento</h1>
