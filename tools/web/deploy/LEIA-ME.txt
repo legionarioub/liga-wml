@@ -1,0 +1,28 @@
+ATUALIZADOR AUTOMATICO DA LIGA (VPS)
+====================================
+
+Para o Claude atualizar a VPS sozinho, trabalhando no seu PC. Funciona assim:
+  PC  D:\cm0102-web\deploy\entrada\*.zip   --(Syncthing)-->   VPS  C:\liga-deploy\entrada
+  na VPS a janela "Liga - Atualizador" aplica cada zip (site, jogo no navegador, mediador, relay)
+  o resultado volta em  D:\cm0102-web\deploy\resultado  (o Claude le e confere)
+
+UMA VEZ SO:
+
+1) Na VPS: rode instalar-atualizador.bat (deste zip).
+   Ele cria C:\liga-deploy e a janela "Liga - Atualizador" (abre sozinha quando voce entra na VPS).
+
+2) Syncthing (gratis, sem conta), nos DOIS computadores:
+   - Baixe "Syncthing" para Windows: https://syncthing.net/downloads/  (ou o SyncTrayzor, que ja vem com icone na bandeja)
+   - Abra e deixe rodando. Ele abre uma pagina no navegador (http://127.0.0.1:8384).
+   - No PC: "Adicionar dispositivo remoto" e cole o ID da VPS (na VPS: Acoes > Mostrar ID).
+     Na VPS aceite o pedido do PC.
+   - No PC: "Adicionar pasta"
+       Nome: liga-deploy      Caminho: D:\cm0102-web\deploy
+       aba Compartilhamento: marque a VPS.
+   - Na VPS aceite a pasta e escolha o caminho  C:\liga-deploy
+   Pronto. Teste: um arquivo na pasta do PC aparece na VPS em segundos.
+
+DEPOIS:
+- O Claude poe o zip da atualizacao em D:\cm0102-web\deploy\entrada e confere em D:\cm0102-web\deploy\resultado.
+- O mediador so e reiniciado quando nao tem jogo rodando (se tiver, espera o jogo acabar).
+- Deixe abertos na VPS: "Liga - Atualizador", "Liga - Mediador", "Liga - Relay" e o Syncthing.
