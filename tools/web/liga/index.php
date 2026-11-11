@@ -18,8 +18,17 @@ foreach ($rounds as $r) if (ts($r['ends']) >= time()) { $cur = $r; break; }
 $cur ??= end($rounds) ?: null;
 $today = all("SELECT m.*, r.title round_title FROM matches m JOIN rounds r ON r.id = m.round_id WHERE m.comp_id = ? AND m.status = 'scheduled'
               AND m.sched_at >= ? ORDER BY m.sched_at LIMIT 6", [$comp['id'], date('Y-m-d H:i:s', time() - 3 * 3600)]);
-$recent = all("SELECT m.*, r.title round_title FROM matches m JOIN rounds r ON r.id = m.round_id WHERE m.comp_id = ? AND m.status IN ('preliminary','approved','wo')
-               AND m.home_id <> m.away_id ORDER BY COALESCE(m.finished_at, '') DESC, m.id DESC LIMIT 6", [$comp['id']]);
+/* Últimos resultados: pela hora em que o jogo acabou. Um resultado trazido do Copa Fácil não tem essa hora (ficou com
+ * a da importação, que poria a rodada inteira importada na frente dos jogos feitos depois): vale o começo da rodada
+ * dele. Assim os jogos entram na lista conforme vão sendo jogados, em qualquer competição. */
+$recent = all("SELECT m.*, r.title round_title, r.num round_num, r.starts round_starts,
+                      (SELECT COUNT(*) FROM log l WHERE l.match_id = m.id AND l.msg LIKE 'Resultado importado do Copa F%') imported
+               FROM matches m JOIN rounds r ON r.id = m.round_id WHERE m.comp_id = ? AND m.status IN ('preliminary','approved','wo')
+               AND m.home_id <> m.away_id", [$comp['id']]);
+foreach ($recent as &$rm) $rm['when'] = $rm['imported'] || !$rm['finished_at'] ? substr((string)$rm['round_starts'], 0, 10) . ' 00:00:00' : (string)$rm['finished_at'];
+unset($rm);
+usort($recent, fn($a, $b) => [$b['when'], (int)$b['round_num'], (int)$b['id']] <=> [$a['when'], (int)$a['round_num'], (int)$a['id']]);
+$recent = array_slice($recent, 0, 6);
 $played = (int)val("SELECT COUNT(*) FROM matches WHERE comp_id = ? AND status IN ('preliminary','approved','wo') AND home_id <> away_id", [$comp['id']]);
 $total = (int)val('SELECT COUNT(*) FROM matches WHERE comp_id = ? AND home_id <> away_id', [$comp['id']]);
 ?>
