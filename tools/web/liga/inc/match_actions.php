@@ -271,9 +271,25 @@ function match_action(array $m, array $comp, string $act, array $in, array $file
             if (in_array($row['status'], PLAYED, true) && !$m['finished_at']) $row['finished_at'] = now();
             if ($row['status'] === 'approved') { $row['approved_by'] = $u['id']; $row['approved_at'] = now(); }
             if ($row['status'] === 'scheduled') { $row['ok_home'] = 1; $row['ok_away'] = 1; }
+            if ($row['status'] !== 'scheduled' || isset($row['sched_at'])) $row['quick_until'] = null;
             upd('matches', $row, 'id = ?', [$id]);
             logmsg($id, 'Moderação: ' . (STATUS[$row['status']] ?? $row['status']) . ($row['hg'] !== null ? " {$row['hg']} x {$row['ag']}" : ''));
             return 'Jogo atualizado.';
+        case 'quick_open':
+            /* O administrador abre o jogo agora, por 1 hora (times sem login no site que combinaram fora dele). O
+             * mediador prepara o save e abre o host; passada 1 hora, fecha, jogado ou não (como um amistoso). */
+            if (!is_admin()) throw new RuntimeException('Só o administrador abre um jogo na hora.');
+            if (in_array($m['status'], PLAYED, true)) throw new RuntimeException('Este jogo já tem resultado.');
+            $slots = (int)(cfg('mediator_slots') ?: 3);
+            if (mediator_busy() >= $slots) throw new RuntimeException("As $slots salas do mediador estão ocupadas agora. Tente daqui a pouco.");
+            $until = date('Y-m-d H:i:00', time() + 3600);
+            $set = ['status' => 'scheduled', 'sched_at' => date('Y-m-d H:i:00'), 'ok_home' => 1, 'ok_away' => 1,
+                    'quick_until' => $until, 'interrupt_req' => 0, 'kicked_off' => null, 'live' => null];
+            upd('matches', $set, 'id = ?', [$id]);
+            q('DELETE FROM presence WHERE match_id = ?', [$id]);
+            if (($sib = copa_sibling($m)) && !in_array($sib['status'], PLAYED, true)) upd('matches', $set, 'id = ?', [(int)$sib['id']]);
+            logmsg($id, 'Administrador abriu o jogo agora, até ' . date('H:i', strtotime($until)));
+            return 'Jogo aberto agora até ' . date('H:i', strtotime($until)) . '. O mediador prepara o jogo de rede (1 a 3 min) e fecha sozinho em 1 hora.';
         case 'extend':
             if (!is_admin()) throw new RuntimeException('Só o administrador dá mais prazo a um jogo.');
             $d = trim((string)($in['until'] ?? ''));

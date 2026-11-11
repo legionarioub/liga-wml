@@ -357,6 +357,16 @@ if ($mine && in_array($m['status'], ['scheduled'], true) && $at && $now >= $at):
 <?php if (is_mod()): ?>
   <div class="card"><h2>Moderação</h2>
     <p><a class="btn ghost small" href="admin/ocr.php?m=<?= (int)$m['id'] ?>">📷 Resultado pelos prints (jogo feito fora do mediador)</a></p>
+    <?php if (is_admin() && !in_array($m['status'], PLAYED, true) && !is_friendly($comp)): ?>
+      <form method="post" class="stack" style="margin:.5rem 0 1rem"><?= csrf_field() ?>
+        <?php if (!empty($m['quick_until']) && $m['status'] === 'scheduled' && time() < ts($m['quick_until'])): ?>
+          <p class="badge green" style="align-self:flex-start">⚡ Aberto pelo administrador até <?= date('H:i', ts($m['quick_until'])) ?></p>
+        <?php else: ?>
+          <button class="btn amber" name="act" value="quick_open" data-confirm="Abrir este jogo AGORA por 1 hora? O mediador prepara o jogo de rede e fecha sozinho depois de 1 hora, jogado ou não. Serve para times sem login no site.">⚡ Abrir agora por 1 hora</button>
+          <small class="muted">Para técnicos sem login no site: o jogo abre já (sem esperar data, rodada anterior nem confirmação) e fica 1 hora no mediador.</small>
+        <?php endif ?>
+      </form>
+    <?php endif ?>
     <?php include __DIR__ . '/inc/mod_form.php'; ?>
   </div>
 <?php endif ?>
