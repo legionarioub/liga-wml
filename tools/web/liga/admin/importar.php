@@ -181,6 +181,24 @@ function import_seed(array $seed, string $slug): array
  * No Copa Fácil cada jogo tem details/<jogo>/list com "ac" (1 gol, 213 assistência, 3 amarelo, 4 vermelho, 8 gol contra)
  * e o jogador (player/<id>). Jogos do site que já têm lances do mediador ficam como estão. Pode rodar de novo: os lances
  * vindos do Copa Fácil são trocados pelos atuais. */
+/* O código do evento do Copa Fácil de uma competição do site: o guardado nela (settings cf_event, posto na importação),
+ * senão o das duas competições que vieram antes disso existir. */
+function cf_event_of(array $comp): string
+{
+    $s = json_decode($comp['settings'] ?? '', true) ?: [];
+    if (!empty($s['cf_event'])) return (string)$s['cf_event'];
+    if (str_starts_with((string)$comp['slug'], 'copaze')) return '-19pqx';
+    if (str_starts_with((string)$comp['slug'], 'seriea21')) return '-jl4s8';
+    return '';
+}
+function cf_event_save(int $cid, string $event): void
+{
+    $c = one('SELECT settings FROM comps WHERE id = ?', [$cid]);
+    $s = json_decode($c['settings'] ?? '', true) ?: [];
+    $s['cf_event'] = $event;
+    upd('comps', ['settings' => json_encode($s)], 'id = ?', [$cid]);
+}
+
 function copafacil_events_import(string $event, array $comp): array
 {
     $event = preg_replace('#^.*/events/#', '', trim($event));
@@ -202,6 +220,19 @@ function copafacil_events_import(string $event, array $comp): array
     $tb = teams_by_id();
     $bykey = [];
     foreach ($tb as $t) $bykey[club_key($t['name'])] = (int)$t['id'];
+    /* O evento é desta competição? Os times inscritos no evento e os da competição do site têm de ser quase os mesmos
+     * (um evento de outra competição com alguns times em comum registraria resultados errados). */
+    $evt = [];
+    foreach ($teams as $t) {                    /* todos os times inscritos no evento */
+        $n = (string)($t['name'] ?? '');
+        if ($n !== '') $evt[club_key($n)] = $n;
+    }
+    $mine = array_map('intval', array_column(all('SELECT team_id FROM comp_teams WHERE comp_id = ?', [$comp['id']]), 'team_id'));
+    $common = 0;
+    foreach ($evt as $k => $n) if (in_array($bykey[$k] ?? 0, $mine, true)) $common++;
+    if (count($evt) >= 4 && $mine && ($common < 0.8 * count($evt) || $common < 0.8 * count($mine)))
+        throw new RuntimeException("O evento $event não é de {$comp['name']}: ele tem " . count($evt) . ' times, a competição do site tem ' . count($mine) . " e só $common são os mesmos. Confira o código do evento"
+            . (cf_event_of($comp) && cf_event_of($comp) !== $event ? ' (o desta competição é ' . cf_event_of($comp) . ')' : '') . '.');
     $rounds = [];
     foreach (all('SELECT * FROM rounds WHERE comp_id = ?', [$comp['id']]) as $r) $rounds[(int)preg_replace('/\D/', '', $r['title']) ?: (int)$r['num']] = $r;
     $done = $skip = $ev = $miss = $res = 0;
@@ -286,6 +317,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['src'] ?? '') === 'events')
         $c = one('SELECT * FROM comps WHERE id = ?', [(int)($_POST['comp'] ?? 0)]);
         if (!$c) throw new RuntimeException('Escolha a competição.');
         [$done, $ev, $skip, $miss, $notes, $res] = copafacil_events_import($_POST['event'] ?? '', $c);
+        $code = preg_replace('#^.*/events/#', '', trim((string)($_POST['event'] ?? '')));
+        if (!$done && !$skip && $miss) throw new RuntimeException("Nenhum jogo desse evento ($code) existe em {$c['name']}: o código do evento é de outra competição? (" . implode('; ', array_slice($notes, 0, 3)) . ')'
+            . (cf_event_of($c) && cf_event_of($c) !== $code ? ' O código desta competição é ' . cf_event_of($c) . '.' : ''));
+        if ($done) cf_event_save((int)$c['id'], $code);
         flash("{$c['name']}: $ev lance(s) em $done jogo(s) do Copa Fácil" . ($res ? "; $res resultado(s) que faltavam no site registrados" : '') . ($skip ? "; $skip jogo(s) com lances do mediador ficaram como estavam" : '') .
               ($miss ? "; $miss jogo(s) não encontrados no site (" . implode('; ', array_slice($notes, 0, 5)) . ')' : '') . '. Artilharia e suspensões já contam.', $miss ? 'warn' : 'ok');
     } catch (Throwable $e) {
@@ -304,6 +339,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $seed = ($_POST['src'] ?? '') === 'online' ? copafacil_fetch($_POST['event'] ?? '') : json_decode(file_get_contents(__DIR__ . '/../data/seriea21.json'), true);
             [$cid, $nt, $nm] = import_seed($seed, $slug);
         }
+        if (in_array($_POST['src'] ?? '', ['cup', 'online'], true)) cf_event_save((int)$cid, preg_replace('#^.*/events/#', '', trim((string)($_POST['event'] ?? ''))));
         flash("Importado: $nt equipes e $nm jogos. Ajuste os prazos das rodadas se precisar.");
         redirect('admin/competicao.php?id=' . $cid);
     } catch (Throwable $e) {
@@ -341,8 +377,10 @@ admin_nav('importar.php');
       Jogos que já têm lances do mediador ficam como estão. Pode rodar de novo (os lances do Copa Fácil são substituídos).</p>
     <form method="post" class="stack"><?= csrf_field() ?>
       <input type="hidden" name="src" value="events">
-      <label>Código do evento<input name="event" required value="-jl4s8"></label>
-      <label>Competição do site<select name="comp"><?php foreach (all("SELECT id, name, slug FROM comps WHERE format <> 'amistoso' ORDER BY id DESC") as $c): ?><option value="<?= (int)$c['id'] ?>"><?= h($c['name']) ?> (<?= h($c['slug']) ?>)</option><?php endforeach ?></select></label>
+      <label>Competição do site<select name="comp" id="ev-comp" onchange="document.getElementById('ev-code').value = this.selectedOptions[0].dataset.ev || ''"><?php foreach (all("SELECT * FROM comps WHERE format <> 'amistoso' ORDER BY id DESC") as $c): ?><option value="<?= (int)$c['id'] ?>" data-ev="<?= h(cf_event_of($c)) ?>"><?= h($c['name']) ?> (<?= h($c['slug']) ?>)</option><?php endforeach ?></select></label>
+      <label>Código do evento no Copa Fácil (muda sozinho com a competição; Série A 21: <code>-jl4s8</code>, Copa Zé Tulipa 14: <code>-19pqx</code>)
+        <input name="event" id="ev-code" required placeholder="-jl4s8"></label>
+      <script>document.getElementById('ev-comp').onchange();</script>
       <button class="btn" data-confirm="Trazer os lances dos jogos do Copa Fácil para esta competição?">Trazer os lances</button>
     </form>
   </div>

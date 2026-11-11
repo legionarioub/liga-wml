@@ -1555,6 +1555,15 @@ static void liga_turn(void)
     static int full_done;
     if (!report_mode && phase == P_RUN && legs == 2 && !full_done && fr2_day >= 0 && today_day() == fr2_day && today_year() == fr2_year) {
         full_done = 1;
+        /* an injury of leg 1 ends for leg 2 (the league's rule: injured on the 28th, fit on the 29th); the bans of
+         * leg 1 (sent off, or booked with a suspension pending) are bans, not injuries, and stay */
+        int healed = 0;
+        for (int c = 0; c < 2; c++)
+            for (int i = 0; i < 50; i++) {
+                uint32_t s = rd32(g_mem, (c ? club_away : club_home) + CLUB_SQUAD + (uint32_t)i * 4);
+                if (s && rd32(g_mem, s + 0x61)) healed += heal(s);
+            }
+        fprintf(stderr, "recomp: liga: leg 2: %d injuries of leg 1 ended\n", healed);
         full_condition();
     }
     if (report_mode || phase != P_REPORT) return;
