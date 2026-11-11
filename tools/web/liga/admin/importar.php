@@ -205,19 +205,39 @@ function copafacil_events_import(string $event, array $comp): array
     $rounds = [];
     foreach (all('SELECT * FROM rounds WHERE comp_id = ?', [$comp['id']]) as $r) $rounds[(int)preg_replace('/\D/', '', $r['title']) ?: (int)$r['num']] = $r;
     $done = $skip = $ev = $miss = $res = 0;
-    $notes = [];
+    $notes = $used = [];
     db()->beginTransaction();
+    /* Copa: registrar um resultado cria os jogos da fase seguinte (copa_sync), que os jogos seguintes do Copa Fácil
+     * então encontram; por isso a lista é percorrida de novo enquanto houver jogo novo encontrado. */
+    $proc = $details = [];
+    for ($pass = 0; $pass < 5; $pass++) {
+    $progress = 0; $miss = 0; $notes = [];
     foreach ($matchs as $id => $m) {
-        $d = $get('details/' . rawurlencode((string)$id));
-        $list = (array)($d['list'] ?? []);
-        if (!$list) continue;
+        if (isset($proc[$id])) continue;
+        $details[$id] ??= $get('details/' . rawurlencode((string)$id));
+        $list = (array)($details[$id]['list'] ?? []);
+        if (!$list) { $proc[$id] = 1; continue; }
         $rn = (int)preg_replace('/\D/', '', (string)($sets[$m['m_set'] ?? '']['title'] ?? ''));
         $num = (int)preg_replace('/\D.*$/', '', preg_replace('/^\D*/', '', (string)($m['title'] ?? '')));
         $h = $bykey[club_key((string)($teams[$m['team1'] ?? '']['name'] ?? ''))] ?? 0;
         $a = $bykey[club_key((string)($teams[$m['team2'] ?? '']['name'] ?? ''))] ?? 0;
         $r = $rounds[$rn] ?? null;
-        $sm = $r ? one('SELECT * FROM matches WHERE round_id = ? AND ((home_id = ? AND away_id = ?) OR (home_id = ? AND away_id = ?))', [$r['id'], $h, $a, $a, $h]) : null;
-        if (!$sm) { $miss++; $notes[] = "$rn" . 'ª rodada, jogo ' . $num . ': não achei no site'; continue; }
+        $n1 = (string)($teams[$m['team1'] ?? '']['name'] ?? '?');
+        $n2 = (string)($teams[$m['team2'] ?? '']['name'] ?? '?');
+        if (!$h || !$a) { $miss++; $notes[] = "$n1 x $n2: time sem cadastro no site (" . (!$h ? $n1 : $n2) . ')'; continue; }
+        $sm = $r && $comp['format'] !== 'copa' ? one('SELECT * FROM matches WHERE round_id = ? AND ((home_id = ? AND away_id = ?) OR (home_id = ? AND away_id = ?))', [$r['id'], $h, $a, $a, $h]) : null;
+        if (!$sm) {
+            /* copa (as fases têm nome, não número, e há ida e volta) ou rodada com outro número: o jogo desses dois
+             * times na competição; primeiro o de mesmo mando, depois os ainda sem resultado, e cada jogo do site só
+             * uma vez por importação (a ida e a volta ficam cada uma no seu) */
+            foreach (all('SELECT x.* FROM matches x JOIN rounds r ON r.id = x.round_id WHERE x.comp_id = ? AND ((x.home_id = ? AND x.away_id = ?) OR (x.home_id = ? AND x.away_id = ?))
+                          ORDER BY (x.home_id = ?) DESC, r.num, x.leg, x.id', [$comp['id'], $h, $a, $a, $h, $h]) as $c)
+                if (empty($used[(int)$c['id']])) { $sm = $c; break; }
+        }
+        if (!$sm) { $miss++; $notes[] = "$n1 x $n2: esse confronto não existe nesta competição do site"; continue; }
+        $used[(int)$sm['id']] = 1;
+        $proc[$id] = 1;
+        $progress++;
         /* jogo com lances do mediador (ou lançados à mão): fica como está */
         if (val("SELECT COUNT(*) FROM events WHERE match_id = ? AND type IN ('goal','pen','own','assist','yellow','red') AND COALESCE(info, '') <> 'Copa Fácil'", [$sm['id']])) { $skip++; continue; }
         q("DELETE FROM events WHERE match_id = ? AND info = 'Copa Fácil'", [$sm['id']]);
@@ -240,6 +260,7 @@ function copafacil_events_import(string $event, array $comp): array
             upd('matches', ['hg' => $hg, 'ag' => $ag, 'status' => 'approved', 'finished_at' => now(), 'approved_at' => now(),
                 'sched_at' => null, 'prop_team' => null], 'id = ?', [$sm['id']]);
             logmsg((int)$sm['id'], "Resultado importado do Copa Fácil: $hg x $ag");
+            if ($comp['format'] === 'copa') copa_sync((int)$sm['id']);
             $res++;
         }
         foreach ($list as $e) {
@@ -252,6 +273,8 @@ function copafacil_events_import(string $event, array $comp): array
             $ev++;
         }
         $done++;
+    }
+    if (!$progress) break;
     }
     db()->commit();
     return [$done, $ev, $skip, $miss, $notes, $res];
