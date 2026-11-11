@@ -361,6 +361,12 @@ if ($mine && in_array($m['status'], ['scheduled'], true) && $at && $now >= $at):
       <form method="post" class="stack" style="margin:.5rem 0 1rem"><?= csrf_field() ?>
         <?php if (!empty($m['quick_until']) && $m['status'] === 'scheduled' && time() < ts($m['quick_until'])): ?>
           <p class="badge green" style="align-self:flex-start">⚡ Aberto pelo administrador até <?= date('H:i', ts($m['quick_until'])) ?></p>
+          <?php if ($m['quick_key']): $qu = quick_url($m); ?>
+            <label>Link da sala para os técnicos (cada um escolhe o time dele e entra, sem login)
+              <input type="text" readonly value="<?= h($qu) ?>" onclick="this.select()"></label>
+            <div class="btns"><button type="button" class="btn ghost small" onclick="navigator.clipboard.writeText('<?= h($qu) ?>');this.textContent='Copiado ✓'">Copiar link</button>
+              <a class="btn ghost small" href="https://wa.me/?text=<?= rawurlencode(team((int)$m['home_id'])['name'] . ' x ' . team((int)$m['away_id'])['name'] . ' – sala do jogo (escolha seu time e entre): ' . $qu) ?>" target="_blank" rel="noopener">Mandar no WhatsApp</a></div>
+          <?php endif ?>
         <?php else: ?>
           <button class="btn amber" name="act" value="quick_open" data-confirm="Abrir este jogo AGORA por 1 hora? O mediador prepara o jogo de rede e fecha sozinho depois de 1 hora, jogado ou não. Serve para times sem login no site.">⚡ Abrir agora por 1 hora</button>
           <small class="muted">Para técnicos sem login no site: o jogo abre já (sem esperar data, rodada anterior nem confirmação) e fica 1 hora no mediador.</small>

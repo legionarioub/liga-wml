@@ -284,12 +284,13 @@ function match_action(array $m, array $comp, string $act, array $in, array $file
             if (mediator_busy() >= $slots) throw new RuntimeException("As $slots salas do mediador estão ocupadas agora. Tente daqui a pouco.");
             $until = date('Y-m-d H:i:00', time() + 3600);
             $set = ['status' => 'scheduled', 'sched_at' => date('Y-m-d H:i:00'), 'ok_home' => 1, 'ok_away' => 1,
-                    'quick_until' => $until, 'interrupt_req' => 0, 'kicked_off' => null, 'live' => null];
+                    'quick_until' => $until, 'quick_key' => $m['quick_key'] ?: bin2hex(random_bytes(16)),
+                    'interrupt_req' => 0, 'kicked_off' => null, 'live' => null];
             upd('matches', $set, 'id = ?', [$id]);
             q('DELETE FROM presence WHERE match_id = ?', [$id]);
             if (($sib = copa_sibling($m)) && !in_array($sib['status'], PLAYED, true)) upd('matches', $set, 'id = ?', [(int)$sib['id']]);
             logmsg($id, 'Administrador abriu o jogo agora, até ' . date('H:i', strtotime($until)));
-            return 'Jogo aberto agora até ' . date('H:i', strtotime($until)) . '. O mediador prepara o jogo de rede (1 a 3 min) e fecha sozinho em 1 hora.';
+            return 'Jogo aberto agora até ' . date('H:i', strtotime($until)) . '. O mediador prepara o jogo de rede (1 a 3 min) e fecha sozinho em 1 hora. Mande o link da sala (abaixo, em Moderação) para os dois técnicos.';
         case 'extend':
             if (!is_admin()) throw new RuntimeException('Só o administrador dá mais prazo a um jogo.');
             $d = trim((string)($in['until'] ?? ''));
@@ -369,4 +370,23 @@ function save_stats(array $m, array $in): int
     }
     db()->commit();
     return $n;
+}
+
+/* O link público de um jogo aberto pelo administrador (sala.php?k=CHAVE): quem tem o link escolhe o time e entra sem
+ * login. A chave do cliente da liga é "q<CHAVE>-<time>"; vale enquanto o jogo está na sala (até 30 min depois do fim
+ * da hora, para o resultado e os prints). Devolve um técnico de mentira desse time, ou null. */
+function quick_guest(string $t): ?array
+{
+    if (!preg_match('/^q([0-9a-f]{32})-(\d+)$/', $t, $x)) return null;
+    $m = one('SELECT * FROM matches WHERE quick_key = ? ORDER BY leg LIMIT 1', [$x[1]]);
+    $team = (int)$x[2];
+    if (!$m || !in_array($team, [(int)$m['home_id'], (int)$m['away_id']], true)) return null;
+    if (!$m['quick_until'] || time() > ts($m['quick_until']) + 1800) return null;
+    return ['id' => null, 'team_id' => $team, 'role' => 'guest', 'name' => team($team)['name'], 'login' => ''];
+}
+
+function quick_url(array $m): string
+{
+    $https = ($_SERVER['HTTPS'] ?? '') && $_SERVER['HTTPS'] !== 'off';
+    return ($https ? 'https' : 'http') . '://' . ($_SERVER['HTTP_HOST'] ?? 'localhost') . base_url() . 'sala.php?k=' . $m['quick_key'];
 }

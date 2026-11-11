@@ -50,7 +50,7 @@ function loadScript() {
   ].join('; ');
 }
 
-const VERSION = '2026-11-10f';
+const VERSION = '2026-11-11a';
 
 async function api(file, opts = {}) {
   const url = new URL(file, SITE + 'api/');
@@ -457,11 +457,12 @@ async function tick() {
       if (job.preparing || job.stopped) continue;
       const still = jobs.find(x => (x.key || 'm-' + x.match) === job.key);
       const tooLong = Date.now() - job.started > (conf.maxHours || 4) * 3600e3;
-      // Amistoso: 1 h desde o inicio para jogar e terminar (5 min a mais para mandar os prints de um resultado ja enviado).
-      const hard = job.info && job.info.hard_end_ts ? job.info.hard_end_ts + (job.resultSent ? 300 : 0) : 0;
+      // Amistoso ou jogo aberto pelo admin: 1 h desde o inicio para jogar e terminar; com o resultado ja enviado, mais
+      // 15 min para a segunda abertura do jogo tirar e mandar os prints.
+      const hard = job.info && job.info.hard_end_ts ? job.info.hard_end_ts + (job.resultSent ? 900 : 0) : 0;
       const over = hard && Date.now() / 1000 > hard;
       if ((!still && !job.resultSent) || tooLong || over || job.exited)
-        stopJob(job, over ? 'amistoso: passou 1 h do inicio' : !still ? 'o jogo saiu da sala no site (WO, remarcado, ou 1 h sem a partida comecar)' : tooLong ? 'tempo esgotado' : 'o jogo fechou');
+        stopJob(job, over ? 'passou 1 h do inicio (amistoso ou aberto pelo admin)' : !still ? 'o jogo saiu da sala no site (WO, remarcado, ou 1 h sem a partida comecar)' : tooLong ? 'tempo esgotado' : 'o jogo fechou');
       else if (still) {
         job.info = { ...job.info, interrupt: still.interrupt };
         // VAR asked on the site: the host saves the tactics both clubs are using now

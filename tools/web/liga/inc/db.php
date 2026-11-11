@@ -127,6 +127,7 @@ function install_schema(PDO $pdo): void
     /* jogo marcado com pedido de mudança de horário: o horário combinado vale até o adversário aceitar */
     ensure_column($pdo, 'matches', 'change_at', 'VARCHAR(19) NULL');
     ensure_column($pdo, 'matches', 'quick_until', 'VARCHAR(19) NULL');   /* aberto pelo admin agora, até esta hora */
+    ensure_column($pdo, 'matches', 'quick_key', 'VARCHAR(40) NULL');     /* o link público desse jogo (sala.php?k=) */
     ensure_column($pdo, 'matches', 'change_team', 'INT NULL');
     /* VAR: quando o mediador salvou as táticas em uso no jogo (pedido pelo site, api/jobs.php → api/tactic.php) */
     ensure_column($pdo, 'vars', 'tct_at', 'VARCHAR(19) NULL');
