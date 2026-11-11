@@ -18,14 +18,23 @@ foreach ($rounds as $r) if (ts($r['ends']) >= time()) { $cur = $r; break; }
 $cur ??= end($rounds) ?: null;
 $today = all("SELECT m.*, r.title round_title FROM matches m JOIN rounds r ON r.id = m.round_id WHERE m.comp_id = ? AND m.status = 'scheduled'
               AND m.sched_at >= ? ORDER BY m.sched_at LIMIT 6", [$comp['id'], date('Y-m-d H:i:s', time() - 3 * 3600)]);
-/* Últimos resultados: pela hora em que o jogo acabou. Um resultado trazido do Copa Fácil não tem essa hora (ficou com
- * a da importação, que poria a rodada inteira importada na frente dos jogos feitos depois): vale o começo da rodada
- * dele. Assim os jogos entram na lista conforme vão sendo jogados, em qualquer competição. */
+/* Últimos resultados: pela hora em que o jogo acabou, para os jogos entrarem na lista conforme vão sendo jogados, em
+ * qualquer competição. Um resultado importado não tem essa hora de verdade: o do Copa Fácil ficou com a hora da
+ * importação, e o da importação inicial com uma hora igual para a rodada toda. Importado é o que tem o registro da
+ * importação no histórico, o que só tem lances "Copa Fácil" sem moderador, ou o que divide a mesma hora com 3 ou mais
+ * jogos; para esses vale o começo da rodada. E nenhum jogo conta como jogado antes do começo da rodada dele (as datas
+ * das rodadas podem ter sido acertadas depois). */
 $recent = all("SELECT m.*, r.title round_title, r.num round_num, r.starts round_starts,
-                      (SELECT COUNT(*) FROM log l WHERE l.match_id = m.id AND l.msg LIKE 'Resultado importado do Copa F%') imported
+                      (SELECT COUNT(*) FROM log l WHERE l.match_id = m.id AND l.msg LIKE '%importado do Copa%') imp_log,
+                      (SELECT COUNT(*) FROM events e WHERE e.match_id = m.id AND e.info = 'Copa Fácil') imp_ev,
+                      (SELECT COUNT(*) FROM matches x WHERE x.comp_id = m.comp_id AND x.finished_at = m.finished_at) same_time
                FROM matches m JOIN rounds r ON r.id = m.round_id WHERE m.comp_id = ? AND m.status IN ('preliminary','approved','wo')
                AND m.home_id <> m.away_id", [$comp['id']]);
-foreach ($recent as &$rm) $rm['when'] = $rm['imported'] || !$rm['finished_at'] ? substr((string)$rm['round_starts'], 0, 10) . ' 00:00:00' : (string)$rm['finished_at'];
+foreach ($recent as &$rm) {
+    $start = substr((string)$rm['round_starts'], 0, 10) . ' 00:00:00';
+    $imported = $rm['imp_log'] || ($rm['imp_ev'] && !$rm['approved_by']) || (int)$rm['same_time'] >= 3 || !$rm['finished_at'];
+    $rm['when'] = $imported ? $start : max((string)$rm['finished_at'], $start);
+}
 unset($rm);
 usort($recent, fn($a, $b) => [$b['when'], (int)$b['round_num'], (int)$b['id']] <=> [$a['when'], (int)$a['round_num'], (int)$a['id']]);
 $recent = array_slice($recent, 0, 6);
