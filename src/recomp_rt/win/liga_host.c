@@ -837,14 +837,46 @@ static int pct(uint32_t tb, uint32_t won, uint32_t all)
     return a > 0 ? w * 100 / a : -1;
 }
 
-static void write_stats(uint32_t eng, uint32_t rec, uint32_t fix)
+/* live: the same lines while the match runs, for the site's live match screen (aovivo.txt, every few seconds from
+ * liga_hold). The game keeps the record of a running match current itself: the commentary step fills it
+ * (fill_match_record 0x729ff0 called at 0x6b55ae and 0x6b591c), and the live tabs read it ([entry + 0x5f]). The live
+ * file adds the minute, the score so far (the record's goal events: +0x57, 4 bytes each: side, slot, type, minute)
+ * and those events. */
+static void write_stats_file(uint32_t eng, uint32_t rec, uint32_t fix, int live, int over)
 {
-    char path[1100];
-    out_path(path, sizeof path, leg_file("stats.txt"));
+    char path[1100], final[1100];
+    out_path(path, sizeof path, live ? "aovivo.txt.tmp" : leg_file("stats.txt"));
+    out_path(final, sizeof final, "aovivo.txt");
     FILE *f = fopen(path, "w");
     if (!f) return;
     int home_first = rd32(g_mem, fix + 0x1c) == leg_home();
     const char *side_name[2] = {home_first ? "home" : "away", home_first ? "away" : "home"};
+    if (live) {
+        int goals[2] = {0, 0};
+        fprintf(f, "leg=%d\nminute=%d\nover=%d\n", cur_leg ? cur_leg : leg_of(fix), over ? g_mem[rec + 0x4d] + 1 : live_minute, over);   /* +0x4d: the last minute */
+        for (int i = 0; i < 50; i++) {
+            uint32_t e = rec + 0x57u + 4u * (uint32_t)i;
+            if (g_mem[e] == 0xff) break;
+            int side = g_mem[e], slot = g_mem[e + 1], type = g_mem[e + 2], minute = g_mem[e + 3] + 1;
+            const char *t = type == 1 ? "goal" : type == 2 ? "own" : type == 3 ? "pen" : type == 5 ? "red" : type == 6 ? "injury" : NULL;
+            if (!t || side > 1) continue;
+            if (type == 1 || type == 3) goals[side]++;
+            if (type == 2) goals[!side]++;
+            uint32_t st = row_staff(row_of(rec, side, slot));
+            fprintf(f, "event=%s;%s;%d;%s\n", side_name[side], t, minute, st ? staff_name(st) : "");
+        }
+        fprintf(f, "score=%d;%d\n", home_first ? goals[0] : goals[1], home_first ? goals[1] : goals[0]);
+        /* yellow cards: the engine log's entries 8185 (side +6, slot +5, minute +4), as record_match reads them */
+        uint32_t lg = eng ? rd32(g_mem, eng + 0x8f7au) : 0;
+        int ln = lg ? (int16_t)rd16(g_mem, lg + 6u) : 0;
+        for (int i = 0; i < ln && i < 700; i++) {
+            uint32_t e = lg + 0x720u + 14u * (uint32_t)i;
+            int sd = (int8_t)g_mem[e + 6], sl = (int8_t)g_mem[e + 5];
+            if (rd16(g_mem, e) - 8000 != 185 || sd < 0 || sd > 1 || sl < 0 || sl > 19) continue;
+            uint32_t st = row_staff(row_of(rec, sd, sl));
+            if (st) fprintf(f, "event=%s;yellow;%d;%s\n", side_name[sd], g_mem[e + 4] + 1, staff_name(st));
+        }
+    }
     uint32_t tb0 = rec + 0x11f, tb1 = rec + 0x11f + 0x625;
     int ph = g_mem[tb0 + 0x22], pa = g_mem[tb1 + 0x22];
     int poss = ph && pa ? ph : 50;
@@ -890,8 +922,11 @@ static void write_stats(uint32_t eng, uint32_t rec, uint32_t fix)
         }
     }
     fclose(f);
+    if (live) { remove(final); rename(path, final); return; }
     fprintf(stderr, "recomp: liga: statistics written (%d log entries)\n", n);
 }
+
+static void write_stats(uint32_t eng, uint32_t rec, uint32_t fix) { write_stats_file(eng, rec, fix, 0, 1); }
 
 void o_007293f0(void);
 
@@ -923,7 +958,7 @@ RT_WRAP(007293f0, liga_record_match)
         save_tct(eng + 0x91e2u + 0x18e3u, leg_file("tatica_visitante.tct"));
         if (var_n) var_take(eng, 0);   /* a VAR still waiting: the tactics of this match */
         o_007293f0();
-        if (!rt_unwinding) write_stats(eng, rec, fix);
+        if (!rt_unwinding) { write_stats(eng, rec, fix); write_stats_file(eng, rec, fix, 1, 1); }
         return;
     }
     o_007293f0();
@@ -1341,6 +1376,15 @@ static void liga_hold(void)
         if (!over && !end_state) live_minute = (int16_t)rd16(g_mem, eng + ENG_CLOCK) / 11 + 1;
     }
     if (end_state == 1 && over) { end_fixup(eng); live_minute = end_min; }   /* the screens show the last minute */
+    {   /* the live match screen of the site: the record as it stands, every 3 s */
+        static uint64_t live_at;
+        uint64_t t = SDL_GetTicks64();
+        uint32_t rec = e ? rd32(g_mem, e + 0x5f) : 0, fix = eng ? rd32(g_mem, eng + 0x4792u) : 0;
+        if (eng && rec && fix && !over && is_our(fix) && t - live_at >= 3000) {
+            live_at = t;
+            write_stats_file(eng, rec, fix, 1, 0);
+        }
+    }
     if (limit_min > 0 && !win_random_hook) win_random_hook = liga_random;
     int changed = 0;
     if (!h != absent_home) { absent_home = !h; changed = 1; if (absent_home) add_drop("home", last_staff[0]); else add_back("home"); }

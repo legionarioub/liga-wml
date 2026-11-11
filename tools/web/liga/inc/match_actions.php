@@ -290,7 +290,7 @@ function match_action(array $m, array $comp, string $act, array $in, array $file
             q('DELETE FROM presence WHERE match_id = ?', [$id]);
             if (($sib = copa_sibling($m)) && !in_array($sib['status'], PLAYED, true)) upd('matches', $set, 'id = ?', [(int)$sib['id']]);
             logmsg($id, 'Administrador abriu o jogo agora, até ' . date('H:i', strtotime($until)));
-            return 'Jogo aberto agora até ' . date('H:i', strtotime($until)) . '. O mediador prepara o jogo de rede (1 a 3 min) e fecha sozinho em 1 hora. Mande o link da sala (abaixo, em Moderação) para os dois técnicos.';
+            return 'Jogo aberto agora até ' . date('H:i', strtotime($until)) . '. O mediador prepara o jogo de rede (1 a 3 min) e fecha sozinho em 1 hora. O link do jogo (abaixo, em Moderação) é público: quem abre assiste ao vivo; para jogar, cada técnico entra com o login dele.';
         case 'extend':
             if (!is_admin()) throw new RuntimeException('Só o administrador dá mais prazo a um jogo.');
             $d = trim((string)($in['until'] ?? ''));
@@ -372,21 +372,9 @@ function save_stats(array $m, array $in): int
     return $n;
 }
 
-/* O link público de um jogo aberto pelo administrador (sala.php?k=CHAVE): quem tem o link escolhe o time e entra sem
- * login. A chave do cliente da liga é "q<CHAVE>-<time>"; vale enquanto o jogo está na sala (até 30 min depois do fim
- * da hora, para o resultado e os prints). Devolve um técnico de mentira desse time, ou null. */
-function quick_guest(string $t): ?array
-{
-    if (!preg_match('/^q([0-9a-f]{32})-(\d+)$/', $t, $x)) return null;
-    $m = one('SELECT * FROM matches WHERE quick_key = ? ORDER BY leg LIMIT 1', [$x[1]]);
-    $team = (int)$x[2];
-    if (!$m || !in_array($team, [(int)$m['home_id'], (int)$m['away_id']], true)) return null;
-    if (!$m['quick_until'] || time() > ts($m['quick_until']) + 1800) return null;
-    return ['id' => null, 'team_id' => $team, 'role' => 'guest', 'name' => team($team)['name'], 'login' => ''];
-}
-
+/* O link público de um jogo (a página dele, com a tela ao vivo). Para entrar e jogar, cada técnico usa o login dele. */
 function quick_url(array $m): string
 {
     $https = ($_SERVER['HTTPS'] ?? '') && $_SERVER['HTTPS'] !== 'off';
-    return ($https ? 'https' : 'http') . '://' . ($_SERVER['HTTP_HOST'] ?? 'localhost') . base_url() . 'sala.php?k=' . $m['quick_key'];
+    return ($https ? 'https' : 'http') . '://' . ($_SERVER['HTTP_HOST'] ?? 'localhost') . base_url() . 'jogo.php?id=' . (int)$m['id'];
 }

@@ -598,3 +598,15 @@ function schedule_clash(array $m, int $t): ?array
     }
     return null;
 }
+
+/* Os jogos com a partida rolando agora no mediador (começada, e com notícia dele nos últimos 3 minutos). */
+function live_matches(): array
+{
+    $out = [];
+    foreach (all("SELECT m.id, m.live, h.name home, a.name away FROM matches m JOIN teams h ON h.id = m.home_id JOIN teams a ON a.id = m.away_id
+                  WHERE m.status = 'scheduled' AND m.kicked_off IS NOT NULL") as $r) {
+        $live = json_decode($r['live'] ?? '', true) ?: [];
+        if (!empty($live['updated']) && time() - ts($live['updated']) < 180) $out[] = $r;
+    }
+    return $out;
+}

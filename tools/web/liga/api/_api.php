@@ -24,7 +24,6 @@ function api_caller(): array
     $hk = (string)cfg('host_key');
     if ($k !== null && $hk !== '' && $hk !== 'troque-esta-chave' && hash_equals($hk, $k)) return ['host' => true, 'user' => null];
     $t = api_param('t');
-    if ($t !== null && ($g = quick_guest($t))) return ['host' => false, 'user' => $g];   /* link público (sala.php) */
     if ($t !== null && strlen($t) >= 20) {
         $u = one('SELECT * FROM users WHERE token = ?', [$t]);
         if ($u) return ['host' => false, 'user' => $u];

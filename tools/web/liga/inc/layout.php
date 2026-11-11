@@ -57,6 +57,7 @@ function page_head(string $title, ?array $comp = null, string $tab = ''): void
 </nav>
 <main>
 <?php foreach ($u ? friendly_alerts() : [] as [$href, $txt]): ?><a class="flash ok alert-link" href="<?= $b . h($href) ?>"><?= h($txt) ?></a><?php endforeach ?>
+<?php foreach (live_matches() as $lm): ?><a class="flash ok alert-link" href="<?= $b ?>jogo.php?id=<?= (int)$lm['id'] ?>">🔴 Ao vivo: <?= h($lm['home']) ?> x <?= h($lm['away']) ?> — assistir</a><?php endforeach ?>
 <?php foreach (flash() as [$k, $msg]): ?><div class="flash <?= h($k) ?>"><?= h($msg) ?></div><?php endforeach;
 }
 

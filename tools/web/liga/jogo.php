@@ -49,6 +49,10 @@ page_head($home['name'] . ' x ' . $away['name'], $comp, 'jogos.php');
   <?php if ($m['notes']): ?><p class="note" style="margin-top:12px"><?= nl2br(h($m['notes'])) ?></p><?php endif ?>
 </div>
 
+<?php /* ---------- a tela da partida ao vivo (pública): durante o jogo, e depois dele com o que o mediador mandou ---------- */
+if (is_file(__DIR__ . '/data/aovivo/' . (int)$m['id'] . '.json') || ($m['status'] === 'scheduled' && in_array($st['phase'], ['room', 'live', 'paused'], true)))
+    include __DIR__ . '/inc/aovivo.php'; ?>
+
 <?php /* ---------- copa: ida e volta no mesmo save ---------- */
 $sib = copa_sibling($m);
 $primary = $sib ? copa_primary($m) : $m;
@@ -218,6 +222,9 @@ if ($sib):
         <?php if ($st['phase'] === 'room'): ?><p class="muted">O jogo já abre na partida <?= h($home['name']) ?> x <?= h($away['name']) ?><?= $round['game_date'] ? ', no dia ' . h($round['game_date']) : '' ?>, esperando os dois técnicos.</p><?php endif ?>
       <?php endif ?>
 
+      <?php if (!$mine && !is_mod() && in_array($st['phase'], ['room', 'live', 'paused'], true)): ?>
+        <p class="note">Você está assistindo. Para entrar e jogar, o técnico de cada time precisa <a href="login.php">entrar com o login dele</a>.</p>
+      <?php endif ?>
       <?php if ($st['phase'] === 'room' || $st['phase'] === 'expired'): ?>
         <h3>Presentes</h3>
         <ul class="list" id="presence-list">
@@ -361,15 +368,14 @@ if ($mine && in_array($m['status'], ['scheduled'], true) && $at && $now >= $at):
       <form method="post" class="stack" style="margin:.5rem 0 1rem"><?= csrf_field() ?>
         <?php if (!empty($m['quick_until']) && $m['status'] === 'scheduled' && time() < ts($m['quick_until'])): ?>
           <p class="badge green" style="align-self:flex-start">⚡ Aberto pelo administrador até <?= date('H:i', ts($m['quick_until'])) ?></p>
-          <?php if ($m['quick_key']): $qu = quick_url($m); ?>
-            <label>Link da sala para os técnicos (cada um escolhe o time dele e entra, sem login)
+          <?php $qu = quick_url($m); ?>
+            <label>Link do jogo (público: quem abre assiste ao vivo; para jogar, cada técnico entra com o login dele)
               <input type="text" readonly value="<?= h($qu) ?>" onclick="this.select()"></label>
             <div class="btns"><button type="button" class="btn ghost small" onclick="navigator.clipboard.writeText('<?= h($qu) ?>');this.textContent='Copiado ✓'">Copiar link</button>
-              <a class="btn ghost small" href="https://wa.me/?text=<?= rawurlencode(team((int)$m['home_id'])['name'] . ' x ' . team((int)$m['away_id'])['name'] . ' – sala do jogo (escolha seu time e entre): ' . $qu) ?>" target="_blank" rel="noopener">Mandar no WhatsApp</a></div>
-          <?php endif ?>
+              <a class="btn ghost small" href="https://wa.me/?text=<?= rawurlencode(team((int)$m['home_id'])['name'] . ' x ' . team((int)$m['away_id'])['name'] . ' – ao vivo e sala do jogo: ' . $qu) ?>" target="_blank" rel="noopener">Mandar no WhatsApp</a></div>
         <?php else: ?>
-          <button class="btn amber" name="act" value="quick_open" data-confirm="Abrir este jogo AGORA por 1 hora? O mediador prepara o jogo de rede e fecha sozinho depois de 1 hora, jogado ou não. Serve para times sem login no site.">⚡ Abrir agora por 1 hora</button>
-          <small class="muted">Para técnicos sem login no site: o jogo abre já (sem esperar data, rodada anterior nem confirmação) e fica 1 hora no mediador.</small>
+          <button class="btn amber" name="act" value="quick_open" data-confirm="Abrir este jogo AGORA por 1 hora? O mediador prepara o jogo de rede e fecha sozinho depois de 1 hora, jogado ou não.">⚡ Abrir agora por 1 hora</button>
+          <small class="muted">O jogo abre já (sem esperar data, rodada anterior nem confirmação dos técnicos) e fica 1 hora no mediador. Para entrar e jogar, cada técnico usa o login dele.</small>
         <?php endif ?>
       </form>
     <?php endif ?>

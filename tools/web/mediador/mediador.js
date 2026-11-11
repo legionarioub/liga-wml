@@ -50,7 +50,7 @@ function loadScript() {
   ].join('; ');
 }
 
-const VERSION = '2026-11-11a';
+const VERSION = '2026-11-11b';
 
 async function api(file, opts = {}) {
   const url = new URL(file, SITE + 'api/');
@@ -337,6 +337,26 @@ async function pump(job) {
         fs.appendFileSync(path.join(out, 'cmd.txt'), 'interromper=1\n');
         log('jogo', job.match, 'remarcacao pedida: encerrando a partida no minuto em que parou');
       }
+    }
+  }
+  // The live match screen of the site: aovivo.txt (liga_host.c, every 3 s while the match runs) as JSON to aovivo.php.
+  const afile = path.join(out, 'aovivo.txt');
+  if (fs.existsSync(afile)) {
+    const mt = fs.statSync(afile).mtimeMs;
+    if (mt !== job.aovivoAt) {
+      job.aovivoAt = mt;
+      try {
+        const s = statsJson(afile), kv = readKv(afile);
+        const leg = job.legs[(+kv.leg || 1) - 1] || job.legs[0];
+        const [hg, ag] = (kv.score || '0;0').split(';').map(Number);
+        const events = fs.readFileSync(afile, 'utf8').split(/\r?\n/).filter(l => l.startsWith('event=')).map(l => {
+          const f = l.slice(6).split(';');
+          return { side: f[0], type: f[1], minute: +f[2], player: f.slice(3).join(';') };
+        });
+        const body = JSON.stringify({ m: leg.match, minute: +kv.minute || 0, over: kv.over === '1', hg, ag, offset: leg.offset || 0,
+                                      events, teams: s.teams, players: s.players, lines: s.lines });
+        await api('aovivo.php', { method: 'POST', body, headers: { 'Content-Type': 'application/json' } }).catch(e => log('ao vivo:', e.message));
+      } catch (e) { log('ao vivo:', e.message); }
     }
   }
   if (fs.existsSync(path.join(out, 'cancelado.txt')) && !job.resultSent) { stopJob(job, 'partida nao iniciada; host encerrado'); return; }
