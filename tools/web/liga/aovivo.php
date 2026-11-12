@@ -18,5 +18,6 @@ page_head('Ao vivo: ' . $home['name'] . ' x ' . $away['name'], $comp, is_friendl
   <span class="muted"><?= h($comp['name']) ?> · <?= h($round['title']) ?></span>
   <?php if ($mine && $m['status'] === 'scheduled'): ?><a class="btn small green" href="jogo.php?id=<?= (int)$m['id'] ?>#sala" style="margin-left:auto">▶ Entrar no jogo (você joga esta partida)</a><?php endif ?>
 </p>
+<style>main { max-width: 1280px; }</style>
 <?php include __DIR__ . '/inc/aovivo.php'; ?>
 <?php page_foot();

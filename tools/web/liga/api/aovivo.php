@@ -41,7 +41,8 @@ $comp = one('SELECT * FROM comps WHERE id = ?', [$m['comp_id']]);
 $st = match_state($m, $comp);
 $round = one('SELECT * FROM rounds WHERE id = ?', [$m['round_id']]);
 $out = ['m' => (int)$m['id'], 'status' => $m['status'], 'phase' => $st['phase'], 'home' => team((int)$m['home_id'])['name'], 'away' => team((int)$m['away_id'])['name'],
-        'competition' => $comp['name'], 'round' => $round['title'] ?? '', 'game_date' => $round['game_date'] ?? '', 'now' => time(), 'data' => null, 'results' => []];
+        'competition' => $comp['name'], 'round' => $round['title'] ?? '', 'ready' => room_ready($m),
+        'present' => array_values(array_map(fn($t) => (int)$t === (int)$m['home_id'] ? 'home' : 'away', array_keys($st['present']))), 'game_date' => $round['game_date'] ?? '', 'now' => time(), 'data' => null, 'results' => []];
 /* "Últimos Resultados": os outros jogos já terminados da competição, os mais recentes primeiro (a cada 30 s basta) */
 if (empty($_GET['n']) || (int)($_GET['r'] ?? 0)) {
     foreach (all("SELECT m.hg, m.ag, m.status, h.name home, a.name away, r.title FROM matches m JOIN teams h ON h.id = m.home_id JOIN teams a ON a.id = m.away_id
