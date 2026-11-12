@@ -1375,6 +1375,33 @@ static void read_cmd(void)
     write_status("");
 }
 
+/* The live match screen of the site (aovivo.txt): the record as it stands, at most every 2 s. Called from the host's
+ * input poll and from each commentary step of the match (0x6b55c0): while the match runs the host's own screen loop
+ * does not poll (only when the match is paused), but the commentary steps go on, one per line. */
+static void live_tick(void)
+{
+    static uint64_t live_at;
+    uint64_t t = SDL_GetTicks64();
+    if (phase != P_RUN || report_mode || t - live_at < 2000) return;
+    uint32_t e = our_entry(), eng = e ? rd32(g_mem, e + 0x57) : 0;
+    uint32_t rec = e ? rd32(g_mem, e + 0x5f) : 0, fix = eng ? rd32(g_mem, eng + 0x4792u) : 0;
+    if (!eng || !rec || !fix || entry_over(e) || !is_our(fix)) return;
+    live_at = t;
+    live_started = 1;
+    if (!end_state) live_minute = (int16_t)rd16(g_mem, eng + ENG_CLOCK) / 11 + 1;
+    write_stats_file(eng, rec, fix, 1, 0);
+}
+
+void o_006b55c0(void);
+
+/* The commentary step (thiscall, the human game record; docs/research/2026-10-15-commentary-speed-inventory.md): one
+ * per shown line, also while the host's screen loop does not poll. */
+RT_WRAP(006b55c0, liga_commentary_step)
+{
+    o_006b55c0();
+    if (!rt_unwinding) live_tick();
+}
+
 /* Every input poll in RUN: who is here, the drops, the pause and the held days. */
 static void liga_hold(void)
 {
@@ -1390,15 +1417,7 @@ static void liga_hold(void)
         if (!over && !end_state) live_minute = (int16_t)rd16(g_mem, eng + ENG_CLOCK) / 11 + 1;
     }
     if (end_state == 1 && over) { end_fixup(eng); live_minute = end_min; }   /* the screens show the last minute */
-    {   /* the live match screen of the site: the record as it stands, every 3 s */
-        static uint64_t live_at;
-        uint64_t t = SDL_GetTicks64();
-        uint32_t rec = e ? rd32(g_mem, e + 0x5f) : 0, fix = eng ? rd32(g_mem, eng + 0x4792u) : 0;
-        if (eng && rec && fix && !over && is_our(fix) && t - live_at >= 3000) {
-            live_at = t;
-            write_stats_file(eng, rec, fix, 1, 0);
-        }
-    }
+    live_tick();
     if (limit_min > 0 && !win_random_hook) win_random_hook = liga_random;
     int changed = 0;
     if (!h != absent_home) { absent_home = !h; changed = 1; if (absent_home) add_drop("home", last_staff[0]); else add_back("home"); }

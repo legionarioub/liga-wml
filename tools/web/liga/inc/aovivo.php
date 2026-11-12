@@ -4,8 +4,8 @@
  * (Panorama, Estatísticas, Zonas de Ação, Relatório), quatro embaixo (Dados dos dois times, Classificações Jogadores,
  * Últimos Resultados) e a faixa de baixo: no Panorama a narração fica no quadro do meio, nas outras abas ela corre na
  * faixa. Os dados vêm de api/aovivo.php (o mediador manda o registro da partida a cada poucos segundos); cada
- * espectador troca de aba à vontade e nada disso chega ao jogo. As linhas novas entram uma a uma, no ritmo de
- * leitura, e o placar e os números de cada leva só mudam depois da última linha dela.
+ * espectador troca de aba à vontade e nada disso chega ao jogo. As linhas novas entram uma a uma, no ritmo em que o jogo
+ * as narra (a velocidade de narração dos técnicos), e o placar e os números de cada leva só mudam depois da última linha dela.
  * Espera: $m (jogo), $home, $away (times). */
 $cm_id = (int)$m['id'];
 ?>
@@ -153,7 +153,7 @@ $cm_id = (int)$m['id'];
   const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
   /* ids dos lances no registro do jogo: 140 gol, 183 segundo amarelo, 184 vermelho, 185 amarelo */
   const isGoal = id => id === 140, isCard = id => id === 183 || id === 184 || id === 185;
-  let lines = [], shown = null, queue = [], pending = null, first = true, timer = null, tab = 'pano', info = {}, results = [], lastH = null, lastA = null;
+  let pace = 1500, lastBatch = 0, lines = [], shown = null, queue = [], pending = null, first = true, timer = null, tab = 'pano', info = {}, results = [], lastH = null, lastA = null;
 
   const tabs = document.querySelectorAll('.cmx-tabs button');
   tabs.forEach(b => b.onclick = () => {
@@ -251,7 +251,7 @@ $cm_id = (int)$m['id'];
       if (!pending || !shown) $('cmx-min').textContent = l[0] + off;
     }
     if (!queue.length && pending) { render(pending); pending = null; }
-    if (queue.length) timer = setTimeout(step, Math.max(900, Math.min(2600, 600 + queue[0][2].length * 28)) / (queue.length > 8 ? 3 : 1));
+    if (queue.length) timer = setTimeout(step, pace);
   }
 
   let polls = 0;
@@ -268,7 +268,14 @@ $cm_id = (int)$m['id'];
         if (d.from < want) { lines = []; queue = []; first = true; }       /* o mediador recomeçou a partida */
         const fresh = d.lines; delete d.lines;
         if (first) { lines = lines.concat(fresh); render(d); drawLines(d.offset); first = false; }
-        else { queue = queue.concat(fresh); pending = d; if (!timer) step(); }
+        else {
+          /* o ritmo do jogo: as linhas novas chegam juntas a cada poucos segundos; mostradas espaçadas pelo tempo entre as
+           * duas levas, elas correm na velocidade de narração que os técnicos usam (rápida no jogo, rápida aqui) */
+          const now = Date.now(), gap = lastBatch ? now - lastBatch : 2500;
+          lastBatch = now;
+          if (fresh.length) pace = Math.max(120, Math.min(4000, gap / (fresh.length + queue.length)));
+          queue = queue.concat(fresh); pending = d; if (!timer) step();
+        }
       } else {
         /* antes da bola rolar: o que se passa na sala, pelo site */
         const st = $('cmx-st'), live = j.phase === 'live' || j.phase === 'paused';
@@ -286,7 +293,7 @@ $cm_id = (int)$m['id'];
           : 'A sala está aberta. A partida começa quando os dois técnicos entrarem e derem início.';
       }
       bottom();
-      setTimeout(poll, d && d.over ? 30000 : 3000);
+      setTimeout(poll, d && d.over ? 30000 : 2000);
     } catch (e) { setTimeout(poll, 6000); }
   }
   drawResults();

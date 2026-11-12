@@ -50,7 +50,7 @@ function loadScript() {
   ].join('; ');
 }
 
-const VERSION = '2026-11-12a';
+const VERSION = '2026-11-12b';
 
 async function api(file, opts = {}) {
   const url = new URL(file, SITE + 'api/');
@@ -339,28 +339,7 @@ async function pump(job) {
       }
     }
   }
-  // The live match screen of the site: aovivo.txt (liga_host.c, every 3 s while the match runs) as JSON to aovivo.php.
-  const afile = path.join(out, 'aovivo.txt');
-  if (fs.existsSync(afile)) {
-    const mt = fs.statSync(afile).mtimeMs;
-    if (mt !== job.aovivoAt) {
-      job.aovivoAt = mt;
-      try {
-        const s = statsJson(afile), kv = readKv(afile);
-        const leg = job.legs[(+kv.leg || 1) - 1] || job.legs[0];
-        const [hg, ag] = (kv.score || '0;0').split(';').map(Number);
-        const events = fs.readFileSync(afile, 'utf8').split(/\r?\n/).filter(l => l.startsWith('event=')).map(l => {
-          const f = l.slice(6).split(';');
-          return { side: f[0], type: f[1], minute: +f[2], player: f.slice(3).join(';') };
-        });
-        const colours = {};
-        for (const [k, v] of kv.lines) if (k === 'colours') { const [sd, fg, bg] = v.split(';'); colours[sd] = { fg: '#' + fg, bg: '#' + bg }; }
-        const body = JSON.stringify({ m: leg.match, minute: +kv.minute || 0, over: kv.over === '1', hg, ag, offset: leg.offset || 0,
-                                      events, colours, teams: s.teams, players: s.players, lines: s.lines });
-        await api('aovivo.php', { method: 'POST', body, headers: { 'Content-Type': 'application/json' } }).catch(e => log('ao vivo:', e.message));
-      } catch (e) { log('ao vivo:', e.message); }
-    }
-  }
+  await postLive(job);
   if (fs.existsSync(path.join(out, 'cancelado.txt')) && !job.resultSent) { stopJob(job, 'partida nao iniciada; host encerrado'); return; }
   for (const leg of job.legs) {
     const rfile = path.join(out, `result${leg.file}.txt`), sfile = path.join(out, `stats${leg.file}.txt`);
@@ -465,6 +444,34 @@ function startRoster(r) {
     rosterRun = null;
   });
 }
+
+// The live match screen of the site: aovivo.txt (liga_host.c, every 2 s while the match runs) as JSON to aovivo.php.
+// Sent from its own fast loop (every 2 s), not only from the 20 s tick, so the spectators follow the match as it goes.
+async function postLive(job) {
+  if (!job || job.stopped || job.preparing || !job.out || job.livePosting) return;
+  const afile = path.join(job.out, 'aovivo.txt');
+  if (!fs.existsSync(afile)) return;
+  const mt = fs.statSync(afile).mtimeMs;
+  if (mt === job.aovivoAt) return;
+  job.aovivoAt = mt;
+  job.livePosting = true;
+  try {
+    const s = statsJson(afile), kv = readKv(afile);
+    const leg = job.legs[(+kv.leg || 1) - 1] || job.legs[0];
+    const [hg, ag] = (kv.score || '0;0').split(';').map(Number);
+    const events = fs.readFileSync(afile, 'utf8').split(/\r?\n/).filter(l => l.startsWith('event=')).map(l => {
+      const f = l.slice(6).split(';');
+      return { side: f[0], type: f[1], minute: +f[2], player: f.slice(3).join(';') };
+    });
+    const colours = {};
+    for (const [k, v] of kv.lines) if (k === 'colours') { const [sd, fg, bg] = v.split(';'); colours[sd] = { fg: '#' + fg, bg: '#' + bg }; }
+    const body = JSON.stringify({ m: leg.match, minute: +kv.minute || 0, over: kv.over === '1', hg, ag, offset: leg.offset || 0,
+                                  events, colours, teams: s.teams, players: s.players, lines: s.lines });
+    await api('aovivo.php', { method: 'POST', body, headers: { 'Content-Type': 'application/json' } });
+  } catch (e) { log('ao vivo:', e.message); }
+  job.livePosting = false;
+}
+setInterval(() => { for (const job of running.values()) postLive(job); }, 2000);
 
 async function tick() {
   try {
