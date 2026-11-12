@@ -94,7 +94,8 @@ $row = function (array $m) use ($t, $tb, $lg, $fcs): string {
           <button class="btn ghost small" name="act" value="f_cancel" data-confirm="Cancelar o amistoso?">Cancelar</button></form><?php endif ?>
       <?php elseif ($first['status'] === 'scheduled'): $st = match_state($first, $fc); ?>
         <span class="badge blue"><?= $st['phase'] === 'live' ? 'Em andamento' : ($st['phase'] === 'paused' ? 'Pausado' : 'Aberto: entrem!') ?></span>
-        <a class="btn small<?= $me_in ? ' green' : ' ghost' ?>" href="jogo.php?id=<?= (int)$first['id'] ?><?= $me_in ? '#sala' : '' ?>"><?= $me_in ? 'Entrar no jogo ›' : 'Assistir ›' ?></a>
+        <?php if ($me_in): ?><a class="btn small green" href="jogo.php?id=<?= (int)$first['id'] ?>#sala">▶ Entrar no jogo</a>
+        <?php else: ?><a class="btn small red" href="aovivo.php?id=<?= (int)$first['id'] ?>">📺 Assistir ao vivo</a><?php endif ?>
       <?php else: ?>
         <span class="badge <?= $first['status'] === 'cancelled' ? 'gray' : 'green' ?>"><?= $first['status'] === 'cancelled' ? 'Cancelado' : 'Jogado' ?></span>
       <?php endif ?>

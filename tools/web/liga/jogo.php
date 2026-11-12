@@ -49,12 +49,16 @@ page_head($home['name'] . ' x ' . $away['name'], $comp, 'jogos.php');
   <?php if ($m['notes']): ?><p class="note" style="margin-top:12px"><?= nl2br(h($m['notes'])) ?></p><?php endif ?>
 </div>
 
-<?php /* ---------- a tela da partida ao vivo (pública): durante o jogo, e depois dele com o que o mediador mandou. Para quem
- * assiste ela vem no topo; para os dois técnicos (que vêm aqui para entrar e jogar) a sala do jogo vem primeiro e a
- * transmissão fica no fim da página. Antes da partida começar ela só aparece para quem assiste. ---------- */
+<?php /* ---------- dois caminhos: quem vai jogar entra pela sala (Entrar no jogo); quem é de fora, logado ou não, assiste
+ * pela página da transmissão (aovivo.php). Durante o jogo, e depois dele com o que o mediador mandou. ---------- */
 $has_live = is_file(__DIR__ . '/data/aovivo/' . (int)$m['id'] . '.json');
-$show_live = $has_live || ($m['status'] === 'scheduled' && in_array($st['phase'], ['room', 'live', 'paused'], true) && ($m['kicked_off'] || !$mine));
-if ($show_live && !$mine) include __DIR__ . '/inc/aovivo.php'; ?>
+$show_live = $has_live || ($m['status'] === 'scheduled' && in_array($st['phase'], ['room', 'live', 'paused'], true));
+if ($show_live): ?>
+  <div class="card" style="display:flex;gap:12px;flex-wrap:wrap;align-items:center;justify-content:center">
+    <?php if ($mine && $m['status'] === 'scheduled'): ?><a class="btn big green" href="#sala">▶ Entrar no jogo</a><?php endif ?>
+    <a class="btn big<?= $mine && $m['status'] === 'scheduled' ? ' ghost' : ' red' ?>" href="aovivo.php?id=<?= (int)$m['id'] ?>">📺 <?= $played ? 'Ver a tela da partida' : 'Assistir ao vivo' ?></a>
+  </div>
+<?php endif ?>
 
 <?php /* ---------- copa: ida e volta no mesmo save ---------- */
 $sib = copa_sibling($m);
@@ -178,7 +182,7 @@ if ($sib):
                                      : 'o jogo volta para "a marcar"'; ?>
   <div class="card" <?= $mine && $st['open'] && in_array($st['phase'], ['room', 'live', 'paused'], true) ? 'data-presence="' . (int)$m['id'] . '" data-url="api/presence.php"' : '' ?>>
     <h2 id="sala">Sala do jogo</h2>
-    <?php if ($mine && $show_live): ?><p class="muted">📺 <a href="#aovivo">Transmissão ao vivo desta partida</a> (o que os espectadores veem), no fim da página.</p><?php endif ?>
+
     <?php if ($fr && $st['deadline'] && in_array($st['phase'], ['room', 'live', 'paused'], true)): ?>
       <p class="note warn">⏱ Amistoso: vocês têm até <b><?= date('H:i', $st['deadline']) ?></b> para jogar ida e volta
         (<span class="countdown" data-until="<?= $st['deadline'] ?>" data-done="acabou" data-reload="1"></span>). Às <?= date('H:i', $st['deadline']) ?> o jogo fecha, terminado ou não;
@@ -307,8 +311,6 @@ if ($sib):
     <?php endif ?>
   </div>
 <?php endif ?>
-
-<?php if ($show_live && $mine): ?><div id="aovivo"><?php include __DIR__ . '/inc/aovivo.php'; ?></div><?php endif ?>
 
 <?php if ($shots): ?>
   <div class="card"><h2>Prints da partida</h2>
