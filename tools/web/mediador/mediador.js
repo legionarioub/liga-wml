@@ -50,7 +50,7 @@ function loadScript() {
   ].join('; ');
 }
 
-const VERSION = '2026-11-11b';
+const VERSION = '2026-11-12a';
 
 async function api(file, opts = {}) {
   const url = new URL(file, SITE + 'api/');
@@ -353,8 +353,10 @@ async function pump(job) {
           const f = l.slice(6).split(';');
           return { side: f[0], type: f[1], minute: +f[2], player: f.slice(3).join(';') };
         });
+        const colours = {};
+        for (const [k, v] of kv.lines) if (k === 'colours') { const [sd, fg, bg] = v.split(';'); colours[sd] = { fg: '#' + fg, bg: '#' + bg }; }
         const body = JSON.stringify({ m: leg.match, minute: +kv.minute || 0, over: kv.over === '1', hg, ag, offset: leg.offset || 0,
-                                      events, teams: s.teams, players: s.players, lines: s.lines });
+                                      events, colours, teams: s.teams, players: s.players, lines: s.lines });
         await api('aovivo.php', { method: 'POST', body, headers: { 'Content-Type': 'application/json' } }).catch(e => log('ao vivo:', e.message));
       } catch (e) { log('ao vivo:', e.message); }
     }

@@ -866,6 +866,20 @@ static void write_stats_file(uint32_t eng, uint32_t rec, uint32_t fix, int live,
             fprintf(f, "event=%s;%s;%d;%s\n", side_name[side], t, minute, st ? staff_name(st) : "");
         }
         fprintf(f, "score=%d;%d\n", home_first ? goals[0] : goals[1], home_first ? goals[1] : goals[0]);
+        /* the kit colours of each club (0x53b640, cdecl (club, kit 1, u16 *fg, u16 *bg), RGB565), as the game paints
+         * the club's name on its screens */
+        if (!scratch) scratch = win_static_alloc(0x400);
+        for (int sd = 0; sd < 2; sd++) {
+            uint32_t club = rd32(g_mem, fix + (sd ? 0x20u : 0x1cu));
+            if (!club) continue;
+            wr16(g_mem, scratch + 0x3f0, 0); wr16(g_mem, scratch + 0x3f2, 0);
+            uint32_t a[4] = {club, 1, scratch + 0x3f0, scratch + 0x3f2};
+            call_c(0x53b640u, 4, a);
+            uint16_t fg = rd16(g_mem, scratch + 0x3f0), bg = rd16(g_mem, scratch + 0x3f2);
+            #define RGB(c) ((c) >> 11 & 31) * 255 / 31, ((c) >> 5 & 63) * 255 / 63, ((c) & 31) * 255 / 31
+            fprintf(f, "colours=%s;%02x%02x%02x;%02x%02x%02x\n", side_name[sd], RGB(fg), RGB(bg));
+            #undef RGB
+        }
         /* yellow cards: the engine log's entries 8185 (side +6, slot +5, minute +4), as record_match reads them */
         uint32_t lg = eng ? rd32(g_mem, eng + 0x8f7au) : 0;
         int ln = lg ? (int16_t)rd16(g_mem, lg + 6u) : 0;

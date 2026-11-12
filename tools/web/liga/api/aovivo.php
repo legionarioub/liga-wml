@@ -22,6 +22,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $d['events'][] = ['side' => ($e['side'] ?? '') === 'away' ? 'away' : 'home', 'type' => preg_replace('/[^a-z]/', '', (string)($e['type'] ?? '')),
                           'minute' => (int)($e['minute'] ?? 0), 'player' => $clean($e['player'] ?? '')];
     foreach (['home', 'away'] as $sd) if (isset($in['teams'][$sd])) $d['teams'][$sd] = $num($in['teams'][$sd]);
+    foreach (['home', 'away'] as $sd)
+        foreach (['fg', 'bg'] as $k)
+            if (preg_match('/^#[0-9a-f]{6}$/i', (string)($in['colours'][$sd][$k] ?? ''))) $d['colours'][$sd][$k] = $in['colours'][$sd][$k];
     foreach (array_slice((array)($in['players'] ?? []), 0, 44) as $p) $d['players'][] = $num($p);
     foreach (array_slice((array)($in['lines'] ?? []), 0, 1500) as $l) $d['lines'][] = [(int)($l[0] ?? 0), (int)($l[1] ?? 0), $clean($l[2] ?? '')];
     $f = aovivo_file((int)$m['id']);
@@ -36,8 +39,16 @@ $f = aovivo_file((int)$m['id']);
 $d = is_file($f) ? (json_decode((string)file_get_contents($f), true) ?: null) : null;
 $comp = one('SELECT * FROM comps WHERE id = ?', [$m['comp_id']]);
 $st = match_state($m, $comp);
+$round = one('SELECT * FROM rounds WHERE id = ?', [$m['round_id']]);
 $out = ['m' => (int)$m['id'], 'status' => $m['status'], 'phase' => $st['phase'], 'home' => team((int)$m['home_id'])['name'], 'away' => team((int)$m['away_id'])['name'],
-        'now' => time(), 'data' => null];
+        'competition' => $comp['name'], 'round' => $round['title'] ?? '', 'game_date' => $round['game_date'] ?? '', 'now' => time(), 'data' => null, 'results' => []];
+/* "Últimos Resultados": os outros jogos já terminados da competição, os mais recentes primeiro (a cada 30 s basta) */
+if (empty($_GET['n']) || (int)($_GET['r'] ?? 0)) {
+    foreach (all("SELECT m.hg, m.ag, m.status, h.name home, a.name away, r.title FROM matches m JOIN teams h ON h.id = m.home_id JOIN teams a ON a.id = m.away_id
+                  JOIN rounds r ON r.id = m.round_id WHERE m.comp_id = ? AND m.id <> ? AND m.status IN ('preliminary','approved','wo') AND m.home_id <> m.away_id
+                  ORDER BY r.num DESC, COALESCE(m.finished_at, '') DESC, m.id DESC LIMIT 18", [$m['comp_id'], $m['id']]) as $x)
+        $out['results'][] = ['home' => $x['home'], 'away' => $x['away'], 'hg' => (int)$x['hg'], 'ag' => (int)$x['ag'], 'round' => $x['title']];
+}
 if ($d) {
     $n = max(0, (int)($_GET['n'] ?? 0));
     $d['total'] = count($d['lines']);
