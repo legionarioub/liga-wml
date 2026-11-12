@@ -48,7 +48,8 @@ $cm_id = (int)$m['id'];
 .cmx-tabs button.on { color: var(--y); border: 1px solid var(--y); }
 /* quadro do meio */
 .cmx-body { min-height: 430px; background: rgba(0, 0, 0, .45); border: 1px solid rgba(255, 255, 255, .05); padding: 10px 14px; position: relative; }
-.cmx-pane { display: none; } .cmx-pane.on { display: block; }
+.cmx-pane { display: none; } .cmx-pane.on { display: block; } .cmx-pane[hidden] { display: none !important; }
+.cmx.waiting .cmx-pane, .cmx.waiting .cmx-tabs { display: none !important; } .cmx.waiting .cmx-body { min-height: 0; } .cmx.waiting .cmx-wait { padding: 40px 10px; }
 .cmx-wait { text-align: center; padding: 150px 10px; color: #cfd3ff; }
 .cmx-yh { color: var(--y); text-align: center; font-family: 'Russo One', sans-serif; font-size: 1.25rem; padding: 6px 0 10px; background: rgba(0, 0, 0, .35); margin: -4px -6px 8px; }
 .cmx-info { display: flex; justify-content: space-between; color: var(--c); font-size: .85rem; padding: 4px 6px; background: rgba(0, 0, 0, .35); margin: 0 -6px; }
@@ -103,7 +104,7 @@ $cm_id = (int)$m['id'];
   .cmx-cols { grid-template-columns: 1fr; } .cmx-tabs { grid-template-columns: 1fr 1fr; } .cmx-tabs button { padding: 9px 4px; } .cmx-box { margin: 6px 0; } .cmx-poss { margin: 26px 0 0; grid-template-columns: 90px 1fr; } .cmx-body { min-height: 340px; padding: 8px; }
 }
 </style>
-<div class="cmx" id="cmx" data-m="<?= $cm_id ?>">
+<div class="cmx waiting" id="cmx" data-m="<?= $cm_id ?>">
   <div class="cmx-bg"></div>
   <div class="cmx-grid">
     <div class="cmx-left">
@@ -121,7 +122,7 @@ $cm_id = (int)$m['id'];
         <button class="on" data-p="pano">Panorama Jogo</button><button data-p="stats">Estatísticas Jogo</button><button data-p="zona">Zonas de Ação</button><button data-p="rep">Relatório Jogo</button>
       </div>
       <div class="cmx-body">
-        <div class="cmx-wait" id="cmx-wait">A partida ainda não começou. Esta tela se atualiza sozinha.</div>
+        <div class="cmx-wait" id="cmx-wait">📺 Transmissão ao vivo: a partida ainda não começou. Esta tela se atualiza sozinha quando a bola rolar.</div>
         <div class="cmx-pane on" id="cmx-pano" hidden>
           <div class="cmx-yh" id="cmx-half">Primeiro Tempo</div>
           <div class="cmx-info"><span id="cmx-date"></span><span id="cmx-comp"></span></div>
@@ -171,7 +172,7 @@ $cm_id = (int)$m['id'];
 
   function render(d) {
     shown = d;
-    $('cmx-wait').hidden = true; $('cmx-pano').hidden = false;
+    $('cmx-wait').hidden = true; $('cmx-pano').hidden = false; root.classList.remove('waiting');
     const off = d.offset || 0, min = Math.min(d.minute + off, 120);
     $('cmx-min').textContent = d.over ? 'FIM' : min;
     $('cmx-half').textContent = d.over ? 'Fim de Jogo' : min <= 45 ? 'Primeiro Tempo' : min <= 90 ? 'Segundo Tempo' : 'Prorrogação';

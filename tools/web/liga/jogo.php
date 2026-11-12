@@ -49,9 +49,12 @@ page_head($home['name'] . ' x ' . $away['name'], $comp, 'jogos.php');
   <?php if ($m['notes']): ?><p class="note" style="margin-top:12px"><?= nl2br(h($m['notes'])) ?></p><?php endif ?>
 </div>
 
-<?php /* ---------- a tela da partida ao vivo (pública): durante o jogo, e depois dele com o que o mediador mandou ---------- */
-if (is_file(__DIR__ . '/data/aovivo/' . (int)$m['id'] . '.json') || ($m['status'] === 'scheduled' && in_array($st['phase'], ['room', 'live', 'paused'], true)))
-    include __DIR__ . '/inc/aovivo.php'; ?>
+<?php /* ---------- a tela da partida ao vivo (pública): durante o jogo, e depois dele com o que o mediador mandou. Para quem
+ * assiste ela vem no topo; para os dois técnicos (que vêm aqui para entrar e jogar) a sala do jogo vem primeiro e a
+ * transmissão fica no fim da página. Antes da partida começar ela só aparece para quem assiste. ---------- */
+$has_live = is_file(__DIR__ . '/data/aovivo/' . (int)$m['id'] . '.json');
+$show_live = $has_live || ($m['status'] === 'scheduled' && in_array($st['phase'], ['room', 'live', 'paused'], true) && ($m['kicked_off'] || !$mine));
+if ($show_live && !$mine) include __DIR__ . '/inc/aovivo.php'; ?>
 
 <?php /* ---------- copa: ida e volta no mesmo save ---------- */
 $sib = copa_sibling($m);
@@ -174,7 +177,8 @@ if ($sib):
     $resched_note = $m['kicked_off'] ? 'a partida é encerrada no minuto em que parou (placar, estatísticas e prints dessa parte ficam guardados) e o jogo volta para "a marcar"; no jogo remarcado valem só os minutos que faltam'
                                      : 'o jogo volta para "a marcar"'; ?>
   <div class="card" <?= $mine && $st['open'] && in_array($st['phase'], ['room', 'live', 'paused'], true) ? 'data-presence="' . (int)$m['id'] . '" data-url="api/presence.php"' : '' ?>>
-    <h2>Sala do jogo</h2>
+    <h2 id="sala">Sala do jogo</h2>
+    <?php if ($mine && $show_live): ?><p class="muted">📺 <a href="#aovivo">Transmissão ao vivo desta partida</a> (o que os espectadores veem), no fim da página.</p><?php endif ?>
     <?php if ($fr && $st['deadline'] && in_array($st['phase'], ['room', 'live', 'paused'], true)): ?>
       <p class="note warn">⏱ Amistoso: vocês têm até <b><?= date('H:i', $st['deadline']) ?></b> para jogar ida e volta
         (<span class="countdown" data-until="<?= $st['deadline'] ?>" data-done="acabou" data-reload="1"></span>). Às <?= date('H:i', $st['deadline']) ?> o jogo fecha, terminado ou não;
@@ -303,6 +307,8 @@ if ($sib):
     <?php endif ?>
   </div>
 <?php endif ?>
+
+<?php if ($show_live && $mine): ?><div id="aovivo"><?php include __DIR__ . '/inc/aovivo.php'; ?></div><?php endif ?>
 
 <?php if ($shots): ?>
   <div class="card"><h2>Prints da partida</h2>
