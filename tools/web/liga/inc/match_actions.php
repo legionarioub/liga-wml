@@ -291,6 +291,19 @@ function match_action(array $m, array $comp, string $act, array $in, array $file
             if (($sib = copa_sibling($m)) && !in_array($sib['status'], PLAYED, true)) upd('matches', $set, 'id = ?', [(int)$sib['id']]);
             logmsg($id, 'Administrador abriu o jogo agora, até ' . date('H:i', strtotime($until)));
             return 'Jogo aberto agora até ' . date('H:i', strtotime($until)) . '. O mediador prepara o jogo de rede (1 a 3 min) e fecha sozinho em 1 hora. O link do jogo (abaixo, em Moderação) é público: quem abre assiste ao vivo; para jogar, cada técnico entra com o login dele.';
+        case 'quick_cancel':
+            /* Cancelar o jogo aberto agora pelo administrador: volta para "a marcar" como estava antes; o mediador vê que o
+             * jogo saiu da sala e fecha o host (uma partida começada é descartada: nada vai para a súmula). */
+            if (!is_admin()) throw new RuntimeException('Só o administrador cancela um jogo aberto por ele.');
+            if (empty($m['quick_until']) || $m['status'] !== 'scheduled') throw new RuntimeException('Este jogo não está aberto pelo administrador.');
+            $back = ['status' => 'pending', 'sched_at' => null, 'ok_home' => 0, 'ok_away' => 0, 'prop_team' => null, 'quick_until' => null,
+                     'interrupt_req' => 0, 'kicked_off' => null, 'live' => null];
+            upd('matches', $back, 'id = ?', [$id]);
+            q('DELETE FROM presence WHERE match_id = ?', [$id]);
+            if (($sib = copa_sibling($m)) && $sib['status'] === 'scheduled') { upd('matches', $back, 'id = ?', [(int)$sib['id']]); q('DELETE FROM presence WHERE match_id = ?', [(int)$sib['id']]); }
+            @unlink(__DIR__ . '/../data/aovivo/' . $id . '.json');
+            logmsg($id, 'Administrador cancelou o jogo aberto agora: volta para "a marcar"' . ($m['kicked_off'] ? ' (a partida começada foi descartada)' : ''));
+            return 'Jogo cancelado: voltou para "a marcar" e o mediador fecha o host em instantes.';
         case 'extend':
             if (!is_admin()) throw new RuntimeException('Só o administrador dá mais prazo a um jogo.');
             $d = trim((string)($in['until'] ?? ''));

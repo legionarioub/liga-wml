@@ -376,6 +376,7 @@ if ($mine && in_array($m['status'], ['scheduled'], true) && $at && $now >= $at):
       <form method="post" class="stack" style="margin:.5rem 0 1rem"><?= csrf_field() ?>
         <?php if (!empty($m['quick_until']) && $m['status'] === 'scheduled' && time() < ts($m['quick_until'])): ?>
           <p class="badge green" style="align-self:flex-start">⚡ Aberto pelo administrador até <?= date('H:i', ts($m['quick_until'])) ?></p>
+          <button class="btn red" name="act" value="quick_cancel" data-confirm="<?= h($m['kicked_off'] ? 'A partida já começou! Cancelar mesmo assim? Ela é descartada, o host fecha e o jogo volta para \'a marcar\'.' : 'Cancelar este jogo aberto agora? O host fecha e o jogo volta para \'a marcar\'.') ?>">✕ Cancelar este jogo aberto</button>
           <?php $qu = quick_url($m); ?>
             <label>Link do jogo (público: quem abre assiste ao vivo; para jogar, cada técnico entra com o login dele)
               <input type="text" readonly value="<?= h($qu) ?>" onclick="this.select()"></label>
