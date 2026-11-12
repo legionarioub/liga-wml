@@ -1382,7 +1382,7 @@ static void live_tick(void)
 {
     static uint64_t live_at;
     uint64_t t = SDL_GetTicks64();
-    if (phase != P_RUN || report_mode || t - live_at < 2000) return;
+    if (phase != P_RUN || report_mode || t - live_at < 1500) return;
     uint32_t e = our_entry(), eng = e ? rd32(g_mem, e + 0x57) : 0;
     uint32_t rec = e ? rd32(g_mem, e + 0x5f) : 0, fix = eng ? rd32(g_mem, eng + 0x4792u) : 0;
     if (!eng || !rec || !fix || entry_over(e) || !is_our(fix)) return;
@@ -1399,6 +1399,16 @@ void o_006b55c0(void);
 RT_WRAP(006b55c0, liga_commentary_step)
 {
     o_006b55c0();
+    if (!rt_unwinding) live_tick();
+}
+
+void o_006b98c0(void);
+
+/* run_match_steps 0x6b98c0 (thiscall on the engine): every path that moves a match on calls it, the network match of
+ * remote channels included, so the live file follows the match minute by minute. */
+RT_WRAP(006b98c0, liga_engine_step)
+{
+    o_006b98c0();
     if (!rt_unwinding) live_tick();
 }
 

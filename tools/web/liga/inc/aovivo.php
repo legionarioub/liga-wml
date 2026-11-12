@@ -220,6 +220,14 @@ $cm_id = (int)$m['id'];
     }
   }
 
+  /* o que não estraga o lance segue o jogo na hora: minuto, situação, estatísticas e notas; o placar e os gols mudam
+   * quando a linha do gol aparece (render ao fim da leva) */
+  function renderNow(d) {
+    const keepH = lastH, keepA = lastA, ev = shown ? shown.events : d.events;
+    render(Object.assign({}, d, { hg: shown ? shown.hg : d.hg, ag: shown ? shown.ag : d.ag, events: ev }));
+    lastH = keepH; lastA = keepA;
+    shown = Object.assign({}, d, { hg: (shown || d).hg, ag: (shown || d).ag, events: ev });
+  }
   function drawResults() {
     let html = '', last = '';
     for (const r of results) {
@@ -271,10 +279,15 @@ $cm_id = (int)$m['id'];
         else {
           /* o ritmo do jogo: as linhas novas chegam juntas a cada poucos segundos; mostradas espaçadas pelo tempo entre as
            * duas levas, elas correm na velocidade de narração que os técnicos usam (rápida no jogo, rápida aqui) */
-          const now = Date.now(), gap = lastBatch ? now - lastBatch : 2500;
+          const now = Date.now(), gap = lastBatch ? now - lastBatch : 2000;
           lastBatch = now;
-          if (fresh.length) pace = Math.max(120, Math.min(4000, gap / (fresh.length + queue.length)));
-          queue = queue.concat(fresh); pending = d; if (!timer) step();
+          queue = queue.concat(fresh); pending = d;
+          /* atraso máximo de uma leva: o que ficou para trás aparece de uma vez, e a leva nova corre dentro dos ~2 s até a
+           * próxima (o placar e o minuto acompanham o jogo, e não a fila) */
+          if (queue.length > fresh.length + 2) { lines = lines.concat(queue.slice(0, queue.length - fresh.length)); queue = queue.slice(-fresh.length); drawLines(d.offset); }
+          pace = Math.max(80, Math.min(2000, Math.min(gap, 2500) / Math.max(1, queue.length)));
+          renderNow(d);
+          if (!timer) step();
         }
       } else {
         /* antes da bola rolar: o que se passa na sala, pelo site */
