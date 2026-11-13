@@ -5,58 +5,20 @@
  * de mesmo nome no time é substituída, como no envio pelo Painel → Táticas. */
 require __DIR__ . '/../inc/layout.php';
 require __DIR__ . '/_nav.php';
-require_once __DIR__ . '/../inc/ranking.php';
+
+require_once __DIR__ . '/../inc/taticas_import.php';
 
 require_admin();
-$src = __DIR__ . '/../data/import-taticas';
-$dst = __DIR__ . '/../data/tactics';
-$man = is_file("$src/manifest.json") ? (json_decode((string)file_get_contents("$src/manifest.json"), true) ?: []) : [];
-
-/* folders: nome da subpasta → [arquivos] */
-$folders = [];
-foreach ($man as $f) $folders[$f['folder']][] = $f;
-ksort($folders);
-
-/* o time de uma subpasta: a parte antes do " - ", comparada sem acento, caixa, "FC"/"EC"... com os times do site */
+$folders = tactics_import_folders();
 $teams = all('SELECT * FROM teams ORDER BY name');
-$guess = function (string $folder) use ($teams): int {
-    $k = club_key(preg_split('/\s+-\s*|\s*-\s+/u', $folder)[0]);
-    $best = 0; $score = 0;
-    foreach ($teams as $t) {
-        $tk = club_key($t['name']);
-        if ($tk === '' || $k === '') continue;
-        $sc = $tk === $k ? 4 : (str_starts_with($tk, $k) || str_starts_with($k, $tk) ? 3 : (str_contains($tk, $k) || str_contains($k, $tk) ? 2
-            : (levenshtein($tk, $k) <= max(1, intdiv(min(strlen($tk), strlen($k)), 6)) ? 1 : 0)));   /* "brejo da cruz" ~ "brejo do cruz" */
-        if ($sc > $score) { $score = $sc; $best = (int)$t['id']; }
-    }
-    return $best;
-};
+$guess = fn(string $folder): int => tactics_import_guess($folder, $teams);
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     check_csrf();
-    $ok = $bad = $rep = 0;
-    $per = [];
-    foreach ($folders as $folder => $files) {
-        $team = (int)($_POST['team'][md5($folder)] ?? 0);
-        if (!$team || !team($team)) continue;
-        if (!is_dir("$dst/$team")) mkdir("$dst/$team", 0775, true);
-        foreach ($files as $f) {
-            $path = "$src/" . basename($f['file']);
-            $data = is_file($path) ? (string)file_get_contents($path) : '';
-            if (strlen($data) < 100 || strlen($data) > 65536 || substr($data, 0, 4) !== "\x5e\xec\x98\x00") { $bad++; continue; }
-            $name = mb_substr(trim(preg_replace('/[^\p{L}\p{N} ._()\-!@,+]+/u', '', preg_replace('/\.tct$/i', '', $f['name']))), 0, 60) ?: 'tatica';
-            foreach (all('SELECT * FROM tactics WHERE team_id = ? AND name = ? AND friendly_tie IS NULL', [$team, $name]) as $old) {
-                @unlink("$dst/{$old['file']}");
-                q('DELETE FROM tactics WHERE id = ?', [$old['id']]);
-                $rep++;
-            }
-            $file = "$team/" . substr(md5($name . microtime() . $f['file']), 0, 8) . '.tct';
-            if (file_put_contents("$dst/$file", $data) === false) { $bad++; continue; }
-            ins('tactics', ['team_id' => $team, 'name' => $name, 'file' => $file, 'size' => strlen($data), 'created' => now()]);
-            $ok++;
-            $per[$team] = ($per[$team] ?? 0) + 1;
-        }
-    }
+    $map = [];
+    foreach ($folders as $folder => $files) $map[$folder] = (int)($_POST['team'][md5($folder)] ?? 0);
+    $r = tactics_import($map);
+    $ok = $r['ok']; $bad = $r['bad']; $rep = $r['rep']; $per = $r['per'];
     flash("$ok tática(s) cadastrada(s) em " . count($per) . ' time(s)' . ($rep ? " ($rep de mesmo nome substituída(s))" : '') . ($bad ? "; $bad arquivo(s) recusado(s) (não é .tct do CM 01/02)" : '') . '.', $bad ? 'warn' : 'ok');
     redirect('admin/taticas.php');
 }

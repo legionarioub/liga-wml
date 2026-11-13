@@ -9,7 +9,9 @@ $cur = current_season();
 /* O painel mostra se o mediador está vivo e a versão dele (Painel → Temporadas). */
 kv_set('mediator_seen', (string)time());
 kv_set('mediator_version', substr(preg_replace('/[^0-9A-Za-z.\-]/', '', (string)($_GET['v'] ?? 'antiga')), 0, 20) ?: 'antiga');
-friendly_expire();   /* amistoso aberto em que ninguém começou a partida a tempo volta para "a iniciar" */
+friendly_expire();
+require_once __DIR__ . '/../inc/taticas_import.php';
+tactics_import_auto();   /* o pacote de táticas de todos os times, uma vez */   /* amistoso aberto em que ninguém começou a partida a tempo volta para "a iniciar" */
 $out = [];
 $rows = all("SELECT m.* FROM matches m WHERE m.status = 'scheduled' AND m.sched_at IS NOT NULL ORDER BY m.sched_at");
 foreach ($rows as $m) {
