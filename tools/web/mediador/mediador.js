@@ -22,7 +22,30 @@ const { spawn } = require('child_process');
 const CONF_FILE = process.argv[2] || path.join(__dirname, 'mediador.json');
 const conf = JSON.parse(fs.readFileSync(CONF_FILE, 'utf8'));
 const SITE = conf.site.replace(/\/?$/, '/');
-const log = (...a) => console.log(new Date().toISOString(), ...a);
+// The log also goes to a file: C:\\liga-deploy\\resultado\\mediador-log.txt when that folder exists (it comes back to
+// Thiago's PC through Syncthing, with the deploy results), else mediador-log.txt next to this file.
+const LOG_DIR = conf.logDir || (fs.existsSync('C:\\liga-deploy\\resultado') ? 'C:\\liga-deploy\\resultado' : __dirname);
+const LOG_FILE = path.join(LOG_DIR, 'mediador-log.txt');
+const log = (...a) => {
+  const line = [new Date().toISOString(), ...a].join(' ');
+  console.log(line);
+  try {
+    if (fs.existsSync(LOG_FILE) && fs.statSync(LOG_FILE).size > 2e6) {
+      const t = fs.readFileSync(LOG_FILE, 'utf8');
+      fs.writeFileSync(LOG_FILE, t.slice(t.length - 1e6));
+    }
+    fs.appendFileSync(LOG_FILE, line + '\r\n');
+  } catch (_) { /* the log file is a help, never a stop */ }
+};
+// The game's own log of a match (jogo.log), its last lines, next to the mediator's log when the match ends.
+function keepGameLog(job) {
+  try {
+    const f = path.join(job.dir, 'jogo.log');
+    if (!fs.existsSync(f)) return;
+    const lines = fs.readFileSync(f, 'utf8').split(/\r?\n/).filter(l => !/^ALSA|^recomp: script \d+ (up|down|move)/.test(l));
+    fs.writeFileSync(path.join(LOG_DIR, `jogo-${job.match}.log.txt`), lines.slice(-400).join('\r\n'));
+  } catch (_) { /* help only */ }
+}
 
 // The host's click path (verified on the pure GS build, 800x600; docs/research/2026-11-09-liga-network-host.md, 4):
 // first start of a fresh user folder (Game Settings), Network Play, Restore, game name, the save's row, Ok,
@@ -50,7 +73,7 @@ function loadScript() {
   ].join('; ');
 }
 
-const VERSION = '2026-11-12c';
+const VERSION = '2026-11-13a';
 
 async function api(file, opts = {}) {
   const url = new URL(file, SITE + 'api/');
@@ -209,7 +232,10 @@ async function startJob(j, slot) {
     const rep = path.join(out, 'report.txt');
     const save = findFile(user, 'liga-relatorio.sav');
     if (fs.existsSync(rep) && save && !job.reportRun && j.prints !== false) { const r = readKv(rep); startReport(job, j, dir, base, out, save, r.record, r.record2); }
-    else job.exited = true;
+    else {
+      log('jogo', j.match, 'sem segunda abertura para os prints:', !fs.existsSync(rep) ? 'sem report.txt' : !save ? 'sem liga-relatorio.sav' : job.reportRun ? 'ja aberta' : 'prints desligados');
+      job.exited = true;
+    }
   });
   log('jogo', j.match, `${j.home.name} x ${j.away.name}`, 'aberto para os tecnicos em', dir);
 }
@@ -219,17 +245,22 @@ function startReport(job, j, dir, base, out, save, record, record2) {
   const user = path.join(dir, 'report-user');
   fs.mkdirSync(user, { recursive: true });
   fs.copyFileSync(save, path.join(user, 'liga-relatorio.sav'));
-  log('jogo', j.match, 'abrindo o jogo de novo para os prints (registro', record + ')');
+  log('jogo', j.match, 'abrindo o jogo de novo para os prints (registro', record + (record2 ? ', volta ' + record2 : ', sem a volta') + ')');
   const proc = runGame(dir, user, [...base, `out=${out}`, 'report=1', `record=${record}`, ...(record2 ? [`record2=${record2}`] : [])], loadScript());
   job.proc = proc;
   job.reportRun = true;
-  proc.on('exit', code => { log('jogo', j.match, 'prints: terminou com código', code); if (!job.stopped && job.proc === proc) job.exited = true; });
+  proc.on('exit', code => { log('jogo', j.match, 'prints: terminou com código', code, fs.existsSync(path.join(out, 'done.txt')) ? '(relatorio completo)' : '(SEM done.txt: o jogo fechou no meio dos prints)'); if (!job.stopped && job.proc === proc) job.exited = true; });
 }
 
 function stopJob(job, why) {
   if (!job || job.stopped) return;
   log('jogo', job.match, 'encerrado:', why);
   job.stopped = true;
+  const files = fs.existsSync(job.out) ? fs.readdirSync(job.out).filter(f => /\.png$/.test(f)) : [];
+  const unsent = files.filter(f => !job.sent.has(f));
+  log('jogo', job.match, `prints: ${files.length} tirados, ${files.length - unsent.length} enviados` + (unsent.length ? ` (nao enviados: ${unsent.join(', ')})` : ''),
+      '| resultados enviados:', job.legs.map(l => l.match + '=' + (l.resultSent ? 'sim' : 'nao')).join(' '));
+  keepGameLog(job);
   try { if (job.proc && !job.exited) job.proc.kill(); } catch (_) { /* gone */ }
   running.delete(job.key);
 }
@@ -388,9 +419,17 @@ async function pump(job) {
       let label = (LABELS[name.slice(0, 2)] || name).replace('{home}', leg.home.name).replace('{away}', leg.away.name);
       const off = leg.offset || 0;
       if (off || leg.interrupted) label = `Min ${off + 1}-${leg.interrupted ? off + leg.interrupted : 90} · ${label}`;
-      await api('shot.php', { method: 'POST', body: form({ m: leg.match, label }, full, f) });
-      job.sent.add(f);
-      log('jogo', leg.match, 'print enviado:', label);
+      try {
+        await api('shot.php', { method: 'POST', body: form({ m: leg.match, label }, full, f) });
+        job.sent.add(f);
+        log('jogo', leg.match, 'print enviado:', label);
+      } catch (e) {
+        // one print the site refuses does not hold the others (nor the end of the job): 3 tries, then it is left out
+        job.shotFails = job.shotFails || {};
+        job.shotFails[f] = (job.shotFails[f] || 0) + 1;
+        log('jogo', leg.match, `print ${f} recusado (${job.shotFails[f]}/3):`, e.message);
+        if (job.shotFails[f] >= 3) job.sent.add(f);
+      }
     }
   }
   if (fs.existsSync(path.join(out, 'done.txt')) && job.resultSent) {
@@ -477,8 +516,10 @@ async function tick() {
   try {
     for (const job of [...running.values()]) {
       if (job.preparing) continue;
-      await pump(job);
-      if (job.exited && !job.stopped) await pump(job);          // what the game wrote before it ended
+      try {
+        await pump(job);
+        if (job.exited && !job.stopped) await pump(job);          // what the game wrote before it ended
+      } catch (e) { log('jogo', job.match, 'erro ao mandar ao site:', e.message); }
     }
     const { jobs, roster } = await api('jobs.php?v=' + VERSION + (rosterFailed ? '&roster_wait=1' : ''));
     // The site gave up on a match (WO, rescheduled, approved), or it is far past its time, or the game ended.
