@@ -56,7 +56,7 @@ foreach ($rows as $m) {
         AND status = 'open' AND tct_at IS NULL AND created >= ?", [date('Y-m-d H:i:s', time() - 4 * 3600)]), 'id'));
     $out[] = ['var' => $var, 'key' => $sib ? 'tie-' . (int)$m['comp_id'] . '-' . $m['tie'] : 'm-' . (int)$m['id'], 'legs' => $legs,
               'match' => (int)$m['id'], 'sched_at' => $m['sched_at'], 'sched_ts' => $at, 'wo_ts' => $st['wo_at'], 'deadline_ts' => $st['deadline'],
-              'hard_end_ts' => $fr || $quick ? $st['deadline'] : 0, 'friendly' => $fr,
+              'hard_end_ts' => $fr || $quick ? $st['deadline'] : 0, 'friendly' => $fr, 'prints' => !$fr || friendly_prints_on(),
               'kicked_off' => (bool)$m['kicked_off'], 'interrupt' => (bool)$m['interrupt_req'],
               'offset' => (int)$m['part_min'], 'limit' => (int)$m['part_min'] > 0 ? 90 - (int)$m['part_min'] : 0,
               'game_date' => $round['game_date'] ?: (cfg('game_date') ?: '28/12/2002'),

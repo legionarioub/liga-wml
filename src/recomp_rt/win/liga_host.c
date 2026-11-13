@@ -1352,6 +1352,14 @@ static void read_cmd(void)
     remove(p);
     if (!stop || interrupting) return;
     uint32_t e = our_entry(), eng = e ? rd32(g_mem, e + 0x57) : 0;
+    if ((!eng || entry_over(e)) && legs == 2 && cur_leg == 2 && record_index >= 0 && phase == P_RUN) {
+        /* the time is up between the legs (a friendly's hour): leg 1 was played, leg 2 not started. Its result is already
+         * sent; the screens of leg 1 are still taken (the save for them at the next human turn, liga_turn) */
+        phase = P_REPORT;
+        set_msg("tempo esgotado antes do jogo de volta: tirando os prints do jogo de ida");
+        write_status("");
+        return;
+    }
     if (!eng || entry_over(e)) {
         /* nothing played: no result; the sidecar ends the program */
         char q[1100];

@@ -50,7 +50,7 @@ function loadScript() {
   ].join('; ');
 }
 
-const VERSION = '2026-11-12b';
+const VERSION = '2026-11-12c';
 
 async function api(file, opts = {}) {
   const url = new URL(file, SITE + 'api/');
@@ -208,7 +208,7 @@ async function startJob(j, slot) {
     if (job.stopped || job.proc !== proc) return;
     const rep = path.join(out, 'report.txt');
     const save = findFile(user, 'liga-relatorio.sav');
-    if (fs.existsSync(rep) && save && !job.reportRun) { const r = readKv(rep); startReport(job, j, dir, base, out, save, r.record, r.record2); }
+    if (fs.existsSync(rep) && save && !job.reportRun && j.prints !== false) { const r = readKv(rep); startReport(job, j, dir, base, out, save, r.record, r.record2); }
     else job.exited = true;
   });
   log('jogo', j.match, `${j.home.name} x ${j.away.name}`, 'aberto para os tecnicos em', dir);
@@ -490,6 +490,13 @@ async function tick() {
       // 15 min para a segunda abertura do jogo tirar e mandar os prints.
       const hard = job.info && job.info.hard_end_ts ? job.info.hard_end_ts + (job.resultSent ? 900 : 0) : 0;
       const over = hard && Date.now() / 1000 > hard;
+      // The hour is up with a result already sent (a friendly's leg 1): the host is asked to end, so it still takes the
+      // prints of what was played (a second opening of the game), within the 15 min above.
+      if (job.info && job.info.hard_end_ts && job.resultSent && !job.endAsked && Date.now() / 1000 > job.info.hard_end_ts && !job.reportRun) {
+        job.endAsked = true;
+        fs.appendFileSync(path.join(job.out, 'cmd.txt'), 'interromper=1\n');
+        log('jogo', job.match, 'passou 1 h: encerrando o jogo e tirando os prints do que foi jogado');
+      }
       if ((!still && !job.resultSent) || tooLong || over || job.exited)
         stopJob(job, over ? 'passou 1 h do inicio (amistoso ou aberto pelo admin)' : !still ? 'o jogo saiu da sala no site (WO, remarcado, ou 1 h sem a partida comecar)' : tooLong ? 'tempo esgotado' : 'o jogo fechou');
       else if (still) {

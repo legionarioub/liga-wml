@@ -4,6 +4,11 @@ require __DIR__ . '/inc/layout.php';
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     check_csrf();
+    if (($_POST['act'] ?? '') === 'f_prints' && is_admin()) {
+        kv_set('friendly_prints', !empty($_POST['on']) ? '1' : '0');
+        flash(!empty($_POST['on']) ? 'Prints dos amistosos ligados: o mediador tira, guarda e mostra na página do jogo.' : 'Prints dos amistosos desligados: o mediador não tira nem guarda, e os já guardados não aparecem.');
+        redirect('amistosos.php');
+    }
     try {
         $msg = friendly_action($_POST['act'] ?? '', $_POST);
         if (!empty($_POST['id'])) copa_sync((int)$_POST['id']);
@@ -64,6 +69,14 @@ $row = function (array $m) use ($t, $tb, $lg, $fcs): string {
     $me_in = $t && in_array($t, [(int)$m['home_id'], (int)$m['away_id']], true);
     $opp = $me_in ? ((int)$m['home_id'] === $t ? (int)$m['away_id'] : (int)$m['home_id']) : 0;
     ob_start(); ?>
+<?php if (is_admin()): $pon = friendly_prints_on(); ?>
+  <form method="post" class="card" style="display:flex;gap:12px;align-items:center;flex-wrap:wrap"><?= csrf_field() ?>
+    <input type="hidden" name="act" value="f_prints"><input type="hidden" name="on" value="<?= $pon ? '' : '1' ?>">
+    <span><b>Prints dos amistosos:</b> <?= $pon ? '<span class="badge green">ligados</span> o mediador tira, guarda e mostra na página do jogo' : '<span class="badge gray">desligados</span> não tira nem guarda (os já guardados ficam escondidos)' ?></span>
+    <button class="btn small <?= $pon ? 'ghost' : 'green' ?>"><?= $pon ? 'Desligar' : 'Ligar' ?></button>
+    <small class="muted">Só o administrador vê isto.</small>
+  </form>
+<?php endif ?>
   <div class="friendly">
     <div class="fr-legs">
       <?php foreach ($ls as $l): ?><a href="jogo.php?id=<?= (int)$l['id'] ?>"><small><?= (int)$l['leg'] === 1 ? 'Ida' : 'Volta' ?></small>

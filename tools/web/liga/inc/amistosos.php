@@ -201,3 +201,6 @@ function friendly_alerts(): array
     }
     return $out;
 }
+
+/* Prints dos amistosos: o administrador escolhe se o mediador tira, guarda e mostra (kv friendly_prints, padrão sim). */
+function friendly_prints_on(): bool { return (kv_get('friendly_prints') ?? '1') === '1'; }

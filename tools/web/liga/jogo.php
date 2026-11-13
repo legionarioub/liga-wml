@@ -312,7 +312,7 @@ if ($sib):
   </div>
 <?php endif ?>
 
-<?php if ($shots): ?>
+<?php if ($shots && (!$fr || friendly_prints_on())): ?>
   <div class="card"><h2>Prints da partida</h2>
     <div class="shots"><?php foreach ($shots as $sh): ?>
       <figure><a href="<?= h($sh['file']) ?>" target="_blank"><img loading="lazy" src="<?= h($sh['file']) ?>" alt=""></a>

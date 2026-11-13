@@ -78,6 +78,7 @@ $list = all('SELECT x.*, t.name team FROM tactics x JOIN teams t ON t.id = x.tea
 <div class="grid2">
   <div class="card">
     <h2>Enviar táticas</h2>
+    <?php if (is_admin() && is_file(__DIR__ . '/../data/import-taticas/manifest.json')): ?><p><a class="btn small green" href="importar-taticas.php">📥 Importar o pacote de táticas de todos os times</a></p><?php endif ?>
     <p class="muted">Escolha o time e arraste os arquivos <code>.tct</code> (pode ser vários de uma vez). Em cada jogo o mediador deixa no jogo só as
       táticas dos dois times do confronto; ninguém consegue gravar táticas novas no jogo, e cada jogo começa só com as cadastradas aqui.</p>
     <form method="post" enctype="multipart/form-data" class="stack" id="tct-form"><?= csrf_field() ?>

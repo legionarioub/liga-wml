@@ -7,6 +7,7 @@ $c = api_caller();
 $m = api_match();
 if (!$c['host'] && !caller_team($c, $m)) json_out(['error' => 'Você não é técnico deste jogo.'], 403);
 $fr = is_friendly(one('SELECT * FROM comps WHERE id = ?', [$m['comp_id']]));   /* amistoso já entra aprovado */
+if ($fr && !friendly_prints_on()) json_out(['ok' => true, 'skipped' => 'prints dos amistosos desligados']);
 if ($fr ? !in_array($m['status'], ['scheduled', 'preliminary', 'approved'], true) : (!in_array($m['status'], ['scheduled', 'preliminary', 'wo'], true) || $m['approved_at'])) json_out(['error' => 'Jogo fechado para prints.'], 409);
 $f = $_FILES['file']['tmp_name'] ?? '';
 if (!$f) json_out(['error' => 'Envie o arquivo em "file".'], 400);
