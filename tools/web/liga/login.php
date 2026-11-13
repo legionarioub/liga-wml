@@ -14,10 +14,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         flash('Administrador criado. Agora importe ou crie a competição.');
         redirect('admin/');
     }
-    $u = one('SELECT * FROM users WHERE login = ?', [$login]);
+    $u = find_login($login);
     if ($u && password_verify($pass, $u['pass'])) {
         session_regenerate_id(true);
         $_SESSION['uid'] = $u['id'];
+        if (!empty($u['must_change'])) { flash('Bem-vindo! Troque a senha padrão e informe seu nome e WhatsApp.', 'warn'); redirect('conta.php'); }
         $next = $_POST['next'] ?? '';
         redirect(preg_match('#^/[^/]#', $next) ? $next : 'meus-jogos.php');
     }
@@ -33,7 +34,8 @@ page_head('Entrar', current_comp());
   <form method="post" class="stack"><?= csrf_field() ?>
     <input type="hidden" name="next" value="<?= h($_GET['next'] ?? '') ?>">
     <?php if ($first): ?><label>Seu nome<input name="name" required></label><?php endif ?>
-    <label>Usuário<input name="login" required autocomplete="username" autofocus></label>
+    <label><?= $first ? 'Usuário' : 'Usuário (técnicos: o nome do time)' ?><input name="login" required autocomplete="username" autofocus<?= $first ? '' : ' list="times"' ?>></label>
+    <?php if (!$first): ?><datalist id="times"><?php foreach (all("SELECT login FROM users WHERE role = 'owner' ORDER BY login") as $l): ?><option value="<?= h($l['login']) ?>"><?php endforeach ?></datalist><?php endif ?>
     <label>Senha<input type="password" name="pass" required autocomplete="<?= $first ? 'new-password' : 'current-password' ?>"></label>
     <button class="btn"><?= $first ? 'Criar e entrar' : 'Entrar' ?></button>
   </form>

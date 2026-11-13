@@ -133,6 +133,8 @@ function install_schema(PDO $pdo): void
     ensure_column($pdo, 'vars', 'tct_at', 'VARCHAR(19) NULL');
     /* tática enviada por um técnico só para um amistoso ("comp-tie"); some depois do amistoso, nunca vale em jogo oficial */
     ensure_column($pdo, 'tactics', 'friendly_tie', 'VARCHAR(40) NULL');
+    /* login criado pelo admin com a senha padrão: o técnico troca senha, nome e WhatsApp no primeiro acesso */
+    ensure_column($pdo, 'users', 'must_change', 'INT NOT NULL DEFAULT 0');
     /* Regras da sala (v2): o jogo abre na hora marcada e o WO vale 20 min depois. */
     if (!$pdo->query("SELECT v FROM kv WHERE k = 'mig_sala_v2'")->fetchColumn()) {
         foreach ($pdo->query('SELECT id, settings FROM comps')->fetchAll() as $c) {

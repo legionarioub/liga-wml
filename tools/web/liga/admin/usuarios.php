@@ -28,6 +28,16 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     } elseif ($act === 'delete' && $uid !== (int)me()['id']) {
         q('DELETE FROM users WHERE id = ?', [$uid]);
         flash('Usuário apagado.');
+    } elseif ($act === 'team_logins') {
+        /* um login por time que ainda não tem técnico: usuário = nome do time, senha 123456, troca no primeiro acesso */
+        $made = $skip = 0;
+        foreach (all('SELECT * FROM teams ORDER BY name') as $t) {
+            if (val("SELECT id FROM users WHERE team_id = ? AND role = 'owner'", [$t['id']]) || find_login($t['name'])) { $skip++; continue; }
+            ins('users', ['login' => $t['name'], 'pass' => password_hash('123456', PASSWORD_DEFAULT), 'name' => $t['name'], 'role' => 'owner',
+                'team_id' => (int)$t['id'], 'must_change' => 1, 'created' => now()]);
+            $made++;
+        }
+        flash("$made login(s) criado(s): usuário = nome do time, senha 123456 (cada um troca no primeiro acesso)." . ($skip ? " $skip time(s) já tinham login e ficaram como estavam." : ''));
     } elseif ($act === 'token') {
         upd('users', ['token' => null], 'id = ?', [$uid]);
         flash('Chave do cliente trocada (o link antigo de "Entrar no jogo" para de funcionar).');
@@ -45,9 +55,12 @@ $sug = substr(str_shuffle('abcdefghjkmnpqrstuvwxyz23456789'), 0, 8);
 ?>
 <div class="grid2">
   <div class="card"><h2>Usuários (<?= count($users) ?>)</h2>
+    <form method="post" style="margin-bottom:10px"><?= csrf_field() ?>
+      <button class="btn green small" name="act" value="team_logins" data-confirm="Criar um login para cada time que ainda não tem técnico? Usuário = nome do time, senha 123456.">Criar login de todos os times (senha 123456)</button>
+      <small class="muted">Só para times sem login. No primeiro acesso cada um troca a senha e informa nome e WhatsApp.</small></form>
     <ul class="list"><?php foreach ($users as $u): ?>
       <li><?= $u['team_id'] ? team_logo($tb[$u['team_id']] ?? null, 30) : '' ?><span class="grow"><b><?= h($u['name']) ?></b> <small>@<?= h($u['login']) ?></small><br>
-        <small><?= h(ROLES[$u['role']] ?? $u['role']) ?><?= $u['team_id'] ? ' · ' . h($tb[$u['team_id']]['name'] ?? '') : '' ?></small></span>
+        <small><?= !empty($u['must_change']) ? '<b style="color:#b45309">senha padrão</b> · ' : '' ?><?= h(ROLES[$u['role']] ?? $u['role']) ?><?= $u['team_id'] ? ' · ' . h($tb[$u['team_id']]['name'] ?? '') : '' ?></small></span>
         <a class="btn ghost small" href="?id=<?= (int)$u['id'] ?>">Editar</a></li>
     <?php endforeach ?></ul>
   </div>
