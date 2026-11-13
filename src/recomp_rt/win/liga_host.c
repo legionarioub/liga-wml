@@ -1233,9 +1233,12 @@ static void report_screens(uint64_t now)
 {
     if (now < step_at) return;
     const Step *s = &steps[step];
-    if ((!s->kind || (report_pass == 1 && s->kind == 't')) && report_pass == 0 && report_record2 >= 0) {
+    /* leg 2's record: from the job in the second opening (report=1), or the one this network game just played when the
+     * screens run here (the managers left the full-time screens before the human turn's save, liga_turn) */
+    int rec2 = report_mode ? report_record2 : record_index2;
+    if (!s->kind && report_pass == 0 && rec2 >= 0) {
         report_pass = 1;
-        record_index = report_record2;
+        record_index = rec2;
         step = 0;
         step_at = now + 2500;
         return;
