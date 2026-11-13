@@ -569,6 +569,19 @@ async function tick() {
 }
 
 log('mediador da liga (versao ' + VERSION + '): site', SITE, 'jogo', conf.exe);
+// At start: the last matches' folders (files the game wrote, and its log) next to the mediator's log, to see afterwards
+// what happened in a match that ended before this version.
+try {
+  const dirs = fs.readdirSync(conf.work).filter(d => /^jogo-\d+-\d+$/.test(d))
+    .sort((a, b) => +b.split('-')[2] - +a.split('-')[2]).slice(0, 3);
+  for (const d of dirs) {
+    const dir = path.join(conf.work, d), out = path.join(dir, 'out');
+    const files = fs.existsSync(out) ? fs.readdirSync(out) : [];
+    log('pasta anterior', d, new Date(+d.split('-')[2]).toISOString(), 'arquivos:', files.join(', '));
+    for (const k of ['report.txt', 'status.txt']) if (files.includes(k)) log('  ', k + ':', fs.readFileSync(path.join(out, k), 'utf8').replace(/\r?\n/g, ' | '));
+    keepGameLog({ dir, match: d.split('-')[1] });
+  }
+} catch (e) { log('pastas anteriores:', e.message); }
 setInterval(tick, 20000);
 tick();
 process.on('SIGINT', () => { for (const job of [...running.values()]) stopJob(job, 'mediador fechado'); if (rosterRun) try { rosterRun.proc.kill(); } catch (_) {} process.exit(0); });
