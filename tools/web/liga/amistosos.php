@@ -69,14 +69,7 @@ $row = function (array $m) use ($t, $tb, $lg, $fcs): string {
     $me_in = $t && in_array($t, [(int)$m['home_id'], (int)$m['away_id']], true);
     $opp = $me_in ? ((int)$m['home_id'] === $t ? (int)$m['away_id'] : (int)$m['home_id']) : 0;
     ob_start(); ?>
-<?php if (is_admin()): $pon = friendly_prints_on(); ?>
-  <form method="post" class="card" style="display:flex;gap:12px;align-items:center;flex-wrap:wrap"><?= csrf_field() ?>
-    <input type="hidden" name="act" value="f_prints"><input type="hidden" name="on" value="<?= $pon ? '' : '1' ?>">
-    <span><b>Prints dos amistosos:</b> <?= $pon ? '<span class="badge green">ligados</span> o mediador tira, guarda e mostra na página do jogo' : '<span class="badge gray">desligados</span> não tira nem guarda (os já guardados ficam escondidos)' ?></span>
-    <button class="btn small <?= $pon ? 'ghost' : 'green' ?>"><?= $pon ? 'Desligar' : 'Ligar' ?></button>
-    <small class="muted">Só o administrador vê isto.</small>
-  </form>
-<?php endif ?>
+
   <div class="friendly">
     <div class="fr-legs">
       <?php foreach ($ls as $l): ?><a href="jogo.php?id=<?= (int)$l['id'] ?>"><small><?= (int)$l['leg'] === 1 ? 'Ida' : 'Volta' ?></small>
@@ -125,6 +118,14 @@ $row = function (array $m) use ($t, $tb, $lg, $fcs): string {
   como na copa. Não tem horário: desafie, o outro aceita, e quando os dois estiverem prontos qualquer um clica em <b>Iniciar</b>. O jogo abre na hora
   e os dois veem o aviso no topo do site. Depois de iniciado, vocês têm <b><?= FRIENDLY_MIN ?> minutos</b> para jogar ida e volta: aí o jogo fecha,
   terminado ou não (o que não terminou volta para "a iniciar"). O resultado não passa pela moderação; as estatísticas e os prints ficam na página do jogo.</p>
+<?php if (is_admin()): $pon = friendly_prints_on(); ?>
+  <form method="post" class="card" style="display:flex;gap:12px;align-items:center;flex-wrap:wrap;border:2px solid #f0c040"><?= csrf_field() ?>
+    <input type="hidden" name="act" value="f_prints"><input type="hidden" name="on" value="<?= $pon ? '' : '1' ?>">
+    <span><b>Prints dos amistosos:</b> <?= $pon ? '<span class="badge green">ligados</span> o mediador tira, guarda e mostra na página do jogo' : '<span class="badge gray">desligados</span> não tira nem guarda (os já guardados ficam escondidos)' ?></span>
+    <button class="btn small <?= $pon ? 'ghost' : 'green' ?>"><?= $pon ? 'Desligar' : 'Ligar' ?></button>
+    <small class="muted">Só o administrador vê isto.</small>
+  </form>
+<?php endif ?>
 
 <div class="grid2">
   <div>
