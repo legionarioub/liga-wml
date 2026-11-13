@@ -1473,6 +1473,26 @@ static void liga_poll(void)
     static uint64_t last;
     if (phase == P_REPORT) {
         wr32(g_mem, COUNTDOWN0, 0xffffffffu);              /* the host does not continue by itself */
+        if (!report_mode) {
+            /* The network game: the screens are taken by the second opening of the game, on the save made at the next
+             * human turn (liga_turn). Only when no turn comes (the managers left the full-time screens without going
+             * on) they are taken here, after the host's manager is back from holiday: on holiday the left bar asks
+             * "Voltar de ferias?" and that box covered every screen. */
+            static uint64_t since;
+            static int back;
+            if (!since) since = now;
+            if (now - since < 90000) return;
+            if (!back) {
+                back = 1;
+                uint32_t staff = host_staff();
+                uint32_t a[1] = {staff};
+                if (staff && call_this(FN_IS_HOLIDAY, rd32(g_mem, HUMANS), 1, a)) holiday(staff, 0);
+                step_at = now + 3000;
+                set_msg("os tecnicos nao continuaram: tirando os prints aqui mesmo");
+                write_status("");
+                return;
+            }
+        }
         report_screens(now);
         return;
     }
