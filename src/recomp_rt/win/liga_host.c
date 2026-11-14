@@ -39,6 +39,7 @@
  * 0x5b6900, for the moderator's VAR check. Yellow-card minutes come from the engine log there too. */
 #include "win.h"
 #include "engine_fit.h"
+#include "net_core.h"
 
 #include <ctype.h>
 #include <stdio.h>
@@ -1479,9 +1480,19 @@ static void liga_poll(void)
              * on) they are taken here, after the host's manager is back from holiday: on holiday the left bar asks
              * "Voltar de ferias?" and that box covered every screen. */
             static uint64_t since;
-            static int back;
+            static int back, kicked;
             if (!since) since = now;
-            if (now - since < 90000) return;
+            /* The league's rule: 60 s after the end of the (last) match, the managers who are still in the game are
+             * disconnected, so that the host goes on alone to the turn whose save gives the screens. */
+            if (!kicked && now - since >= 60000) {
+                kicked = 1;
+                uint32_t h[16];
+                int n = nc_peer_list(h, NULL, NULL, 16);
+                for (int i = 0; i < n; i++) nc_kick(h[i]);
+                fprintf(stderr, "recomp: liga: 60 s after the match: %d manager(s) disconnected\n", n);
+                if (n) { set_msg("fim de jogo: tecnicos desconectados para os prints"); write_status(""); }
+            }
+            if (now - since < 120000) return;
             if (!back) {
                 back = 1;
                 uint32_t staff = host_staff();
