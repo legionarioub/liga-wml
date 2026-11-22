@@ -141,6 +141,14 @@ function install_schema(PDO $pdo): void
         $pdo->exec("UPDATE rounds SET title = 'Host Manual' WHERE comp_id IN (SELECT id FROM comps WHERE format = 'amistoso')");
         $pdo->exec("INSERT INTO kv (k, v) VALUES ('mig_host_manual', '1')");
     }
+    /* o login "host" (senha 123456): só abre e cancela jogos do Host Manual */
+    if (!$pdo->query("SELECT v FROM kv WHERE k = 'mig_host_login'")->fetchColumn()) {
+        $has = $pdo->prepare('SELECT id FROM users WHERE login = ?');
+        $has->execute(['host']);
+        if (!$has->fetchColumn())
+            $pdo->prepare("INSERT INTO users (login, pass, name, role, created) VALUES ('host', ?, 'Host Manual', 'host', ?)")->execute([password_hash('123456', PASSWORD_DEFAULT), date('Y-m-d H:i:s')]);
+        $pdo->exec("INSERT INTO kv (k, v) VALUES ('mig_host_login', '1')");
+    }
     /* Regras da sala (v2): o jogo abre na hora marcada e o WO vale 20 min depois. */
     if (!$pdo->query("SELECT v FROM kv WHERE k = 'mig_sala_v2'")->fetchColumn()) {
         foreach ($pdo->query('SELECT id, settings FROM comps')->fetchAll() as $c) {

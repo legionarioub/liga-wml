@@ -106,7 +106,8 @@ function friendly_expire(): void
  * cadastradas dos dois times, entrar no jogo com o login do time. ---------- */
 function host_manual_open(int $home, int $away): int
 {
-    require_admin();
+    require_login();
+    if (!can_host()) throw new RuntimeException('Só o administrador ou o login do host abre jogos do Host Manual.');
     if (!$home || !$away || $home === $away || !team($home) || !team($away)) throw new RuntimeException('Escolha dois times diferentes.');
     $slots = (int)(cfg('mediator_slots') ?: 3);
     if (mediator_busy() >= $slots) throw new RuntimeException("As $slots salas do mediador estão ocupadas agora (jogos da liga ou outros hosts). Tente daqui a pouco.");
@@ -125,7 +126,8 @@ function host_manual_open(int $home, int $away): int
 /* Admin: abre de novo um host manual que fechou sem terminar, ou cancela um. */
 function host_manual_action(string $act, int $id): string
 {
-    require_admin();
+    require_login();
+    if (!can_host()) throw new RuntimeException('Só o administrador ou o login do host abre jogos do Host Manual.');
     $m = one('SELECT * FROM matches WHERE id = ?', [$id]);
     $fc = $m ? one('SELECT * FROM comps WHERE id = ?', [$m['comp_id']]) : null;
     if (!$m || !is_friendly($fc)) throw new RuntimeException('Jogo não encontrado.');

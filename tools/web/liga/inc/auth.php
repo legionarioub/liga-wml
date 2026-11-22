@@ -22,6 +22,8 @@ function me(): ?array
 }
 
 function is_admin(): bool { return (me()['role'] ?? '') === 'admin'; }
+/* Abre, abre de novo e cancela jogos do Host Manual: o administrador e o login "host" (papel host, só isso). */
+function can_host(): bool { return in_array(me()['role'] ?? '', ['admin', 'host'], true); }
 function is_mod(): bool { return in_array(me()['role'] ?? '', ['admin', 'mod'], true); }
 function my_team(): ?int { $t = me()['team_id'] ?? null; return $t ? (int)$t : null; }
 

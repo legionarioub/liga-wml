@@ -11,7 +11,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         redirect('host-manual.php');
     }
     $act = (string)($_POST['act'] ?? '');
-    if ($act === 'h_open' && is_admin()) {
+    if ($act === 'h_open' && can_host()) {
         try {
             $id = host_manual_open((int)($_POST['home'] ?? 0), (int)($_POST['away'] ?? 0));
             flash('Host aberto! O mediador prepara o jogo (1 a 3 min) e ele fica aberto por ' . FRIENDLY_MIN . ' minutos. Os técnicos entram pela página do jogo, com o login do time.');
@@ -19,7 +19,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         } catch (RuntimeException $e) { flash($e->getMessage(), 'err'); }
         redirect('host-manual.php');
     }
-    if (in_array($act, ['h_reopen', 'h_cancel'], true) && is_admin()) {
+    if (in_array($act, ['h_reopen', 'h_cancel'], true) && can_host()) {
         try { flash(host_manual_action($act, (int)($_POST['id'] ?? 0))); } catch (RuntimeException $e) { flash($e->getMessage(), 'err'); }
         redirect('host-manual.php');
     }
@@ -108,14 +108,14 @@ $row = function (array $m) use ($t, $tb, $lg, $fcs): string {
         <?php endif ?>
       <?php elseif ($first['status'] === 'pending'): ?>
         <span class="badge gray">Fechou sem terminar</span>
-        <?php if (is_admin()): ?><form method="post" class="btns"><?= csrf_field() ?><input type="hidden" name="id" value="<?= (int)$first['id'] ?>">
+        <?php if (can_host()): ?><form method="post" class="btns"><?= csrf_field() ?><input type="hidden" name="id" value="<?= (int)$first['id'] ?>">
           <button class="btn green small" name="act" value="h_reopen" data-confirm="Abrir o host deste jogo de novo agora (1 hora para jogar)?">▶ Abrir de novo</button>
           <button class="btn ghost small" name="act" value="h_cancel" data-confirm="Cancelar este jogo?">Cancelar</button></form><?php endif ?>
       <?php elseif ($first['status'] === 'scheduled'): $st = match_state($first, $fc); ?>
         <span class="badge blue"><?= $st['phase'] === 'live' ? 'Em andamento' : ($st['phase'] === 'paused' ? 'Pausado' : 'Aberto: entrem!') ?></span>
         <?php if ($me_in): ?><a class="btn small green" href="jogo.php?id=<?= (int)$first['id'] ?>#sala">▶ Entrar no jogo</a>
         <?php else: ?><a class="btn small red" href="aovivo.php?id=<?= (int)$first['id'] ?>">📺 Assistir ao vivo</a><?php endif ?>
-        <?php if (is_admin()): ?><form method="post" style="display:inline"><?= csrf_field() ?><input type="hidden" name="id" value="<?= (int)$first['id'] ?>">
+        <?php if (can_host()): ?><form method="post" style="display:inline"><?= csrf_field() ?><input type="hidden" name="id" value="<?= (int)$first['id'] ?>">
           <button class="btn ghost small" name="act" value="h_cancel" data-confirm="<?= h($first['kicked_off'] ? 'A partida já começou. Cancelar mesmo assim? O mediador fecha o host e nada fica registrado.' : 'Cancelar este jogo? O mediador fecha o host.') ?>">✕ Cancelar</button></form><?php endif ?>
       <?php else: ?>
         <span class="badge <?= $first['status'] === 'cancelled' ? 'gray' : 'green' ?>"><?= $first['status'] === 'cancelled' ? 'Cancelado' : 'Jogado' ?></span>
@@ -134,7 +134,7 @@ $row = function (array $m) use ($t, $tb, $lg, $fcs): string {
   navegador, e as táticas cadastradas dos dois times aparecem no jogo. O jogo fica aberto por <b><?= FRIENDLY_MIN ?> minutos</b>: aí fecha,
   terminado ou não. Quando a partida acaba, quem ainda estiver no jogo é desconectado em até 60 segundos, para o mediador tirar os prints.
   O resultado, as estatísticas e os prints ficam registrados na página do jogo.</p>
-<?php if (is_admin()): $pon = friendly_prints_on(); $all_teams = all('SELECT id, name FROM teams ORDER BY name'); ?>
+<?php if (can_host()): $pon = friendly_prints_on(); $all_teams = all('SELECT id, name FROM teams ORDER BY name'); ?>
   <div class="card" style="border:2px solid #f0c040">
     <h2>Abrir o host</h2>
     <form method="post" class="row" style="align-items:end"><?= csrf_field() ?>
@@ -144,12 +144,12 @@ $row = function (array $m) use ($t, $tb, $lg, $fcs): string {
         <?php foreach ($all_teams as $x): ?><option value="<?= (int)$x['id'] ?>"><?= h($x['name']) ?></option><?php endforeach ?></select></label>
       <button class="btn green" name="act" value="h_open" style="flex:0 0 auto" data-confirm="Abrir o host deste jogo agora? Ele fica aberto por <?= FRIENDLY_MIN ?> minutos.">▶ Abrir o host</button>
     </form>
-    <form method="post" style="display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin-top:12px"><?= csrf_field() ?>
+    <?php if (is_admin()): ?><form method="post" style="display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin-top:12px"><?= csrf_field() ?>
       <input type="hidden" name="act" value="f_prints"><input type="hidden" name="on" value="<?= $pon ? '' : '1' ?>">
       <span><b>Prints:</b> <?= $pon ? '<span class="badge green">ligados</span> o mediador tira, guarda e mostra na página do jogo' : '<span class="badge gray">desligados</span> só os dados do site (súmula e estatísticas)' ?></span>
       <button class="btn small <?= $pon ? 'ghost' : 'green' ?>"><?= $pon ? 'Desligar' : 'Ligar' ?></button>
-    </form>
-    <p class="muted" style="margin-bottom:0">Só o administrador vê isto.</p>
+    </form><?php endif ?>
+    <p class="muted" style="margin-bottom:0">Só o administrador e o login do host veem isto.</p>
   </div>
 <?php endif ?>
 

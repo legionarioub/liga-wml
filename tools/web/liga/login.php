@@ -20,7 +20,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $_SESSION['uid'] = $u['id'];
         if (!empty($u['must_change'])) { flash('Bem-vindo! Troque a senha padrão e informe seu nome e WhatsApp.', 'warn'); redirect('conta.php'); }
         $next = $_POST['next'] ?? '';
-        redirect(preg_match('#^/[^/]#', $next) ? $next : 'meus-jogos.php');
+        redirect(preg_match('#^/[^/]#', $next) ? $next : ($u['role'] === 'host' ? 'host-manual.php' : 'meus-jogos.php'));
     }
     usleep(400000);
     flash('Usuário ou senha incorretos.', 'err');

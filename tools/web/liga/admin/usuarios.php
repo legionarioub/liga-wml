@@ -3,7 +3,7 @@ require __DIR__ . '/../inc/layout.php';
 require __DIR__ . '/_nav.php';
 
 require_admin();
-const ROLES = ['owner' => 'Técnico', 'mod' => 'Moderador', 'admin' => 'Administrador (poder total)'];
+const ROLES = ['owner' => 'Técnico', 'host' => 'Host Manual (só abre e cancela jogos do Host Manual)', 'mod' => 'Moderador', 'admin' => 'Administrador (poder total)'];
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     check_csrf();

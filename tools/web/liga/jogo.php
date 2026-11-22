@@ -11,7 +11,7 @@ if ($fr) { friendly_expire(); $m = one('SELECT * FROM matches WHERE id = ?', [$m
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     check_csrf();
-    if ($fr && in_array($_POST['act'] ?? '', ['h_reopen', 'h_cancel'], true) && is_admin()) {
+    if ($fr && in_array($_POST['act'] ?? '', ['h_reopen', 'h_cancel'], true) && can_host()) {
         try { flash(host_manual_action($_POST['act'], (int)$m['id'])); } catch (RuntimeException $e) { flash($e->getMessage(), 'err'); }
         redirect('jogo.php?id=' . $m['id']);
     }
@@ -93,15 +93,15 @@ if ($sib):
       <a href="jogo.php?id=<?= (int)$primary['id'] ?>"><?= $fr ? 'Inicie' : 'Marque' ?> e entre pela página da ida ›</a></p>
   </div>
 <?php endif ?>
-<?php /* ---------- host manual (jogo único): fechou sem terminar, o admin abre de novo ---------- */ if ($fr && !$sib && in_array($m['status'], ['challenge', 'pending', 'scheduled'], true) && (is_admin() || $m['status'] !== 'scheduled')): ?>
+<?php /* ---------- host manual (jogo único): fechou sem terminar, o admin abre de novo ---------- */ if ($fr && !$sib && in_array($m['status'], ['challenge', 'pending', 'scheduled'], true) && (can_host() || $m['status'] !== 'scheduled')): ?>
   <div class="card">
     <h2>Host Manual</h2>
     <?php if ($m['status'] === 'scheduled'): ?>
       <p class="muted">Host aberto pelo administrador. Fica aberto até <?= date('H:i', $st['deadline']) ?>.</p>
     <?php else: ?>
-      <p>O host fechou sem a partida terminar. <?= is_admin() ? '' : 'O administrador pode abrir de novo.' ?></p>
+      <p>O host fechou sem a partida terminar. <?= can_host() ? '' : 'O administrador pode abrir de novo.' ?></p>
     <?php endif ?>
-    <?php if (is_admin()): ?><form method="post" class="btns"><?= csrf_field() ?>
+    <?php if (can_host()): ?><form method="post" class="btns"><?= csrf_field() ?>
       <?php if ($m['status'] !== 'scheduled'): ?><button class="btn green" name="act" value="h_reopen" data-confirm="Abrir o host deste jogo de novo agora (1 hora para jogar)?">▶ Abrir de novo</button><?php endif ?>
       <button class="btn ghost" name="act" value="h_cancel" data-confirm="<?= h($m['kicked_off'] ? 'A partida já começou. Cancelar mesmo assim? O mediador fecha o host e nada fica registrado.' : 'Cancelar este jogo? O mediador fecha o host.') ?>">✕ Cancelar este jogo</button>
     </form><?php endif ?>
