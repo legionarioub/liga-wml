@@ -37,9 +37,9 @@ $now = time();
 $at = ts($m['sched_at']);
 $played = in_array($m['status'], PLAYED, true);
 
-page_head($home['name'] . ' x ' . $away['name'], $comp, $fr ? 'amistosos.php' : 'jogos.php');
+page_head($home['name'] . ' x ' . $away['name'], $comp, $fr ? 'host-manual.php' : 'jogos.php');
 ?>
-<p><a href="<?= $fr ? 'amistosos.php' : 'jogos.php?r=' . (int)$round['id'] ?>">‹ <?= h($round['title']) ?></a></p>
+<p><a href="<?= $fr ? 'host-manual.php' : 'jogos.php?r=' . (int)$round['id'] ?>">‹ <?= h($round['title']) ?></a></p>
 <div class="card big-match">
   <div class="match-top"><?= h($round['title']) ?> · <?= $fr ? ((int)$m['leg'] === 1 ? 'IDA' : 'VOLTA') . ' · NÃO CONTA PARA NADA' : (!empty($m['tie']) && preg_match('/^(\d+)([AB])$/', (string)$m['num'], $mm) ? 'CONFRONTO ' . $mm[1] . ' · ' . ($mm[2] === 'A' ? 'IDA' : 'VOLTA')
       : 'JOGO ' . h($m['num']) . ($m['leg'] > 1 ? ' · volta' : '')) ?><?= $round['game_date'] ? ' · data no jogo ' . h($round['game_date']) : '' ?></div>

@@ -160,7 +160,7 @@ function wa_link(?array $coach, string $text): string
     return $n ? 'https://wa.me/' . $n . '?text=' . rawurlencode($text) : '';
 }
 
-/* Ações dos amistosos (amistosos.php e jogo.php). Devolve a mensagem para o técnico. */
+/* Ações dos amistosos (host-manual.php e jogo.php). Devolve a mensagem para o técnico. */
 function friendly_action(string $act, array $in): string
 {
     require_login();
@@ -237,7 +237,7 @@ function friendly_alerts(): array
     $out = [];
     foreach (all("SELECT * FROM matches WHERE comp_id = ? AND leg = 1 AND (home_id = ? OR away_id = ?) AND status IN ('challenge','scheduled')", [$fc['id'], $t, $t]) as $m) {
         $opp = team((int)$m['home_id'] === $t ? (int)$m['away_id'] : (int)$m['home_id'])['name'] ?? '';
-        if ($m['status'] === 'challenge' && (int)$m['prop_team'] !== $t) $out[] = ['amistosos.php', "🤝 $opp te desafiou para um amistoso. Aceitar?"];
+        if ($m['status'] === 'challenge' && (int)$m['prop_team'] !== $t) $out[] = ['host-manual.php', "🤝 $opp te desafiou para um amistoso. Aceitar?"];
         if ($m['status'] === 'scheduled') {
             $st = match_state($m, $fc);
             if (in_array($st['phase'], ['wait', 'room', 'live', 'paused'], true))

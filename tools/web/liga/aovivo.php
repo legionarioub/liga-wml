@@ -11,7 +11,7 @@ $tb = teams_by_id();
 $home = $tb[$m['home_id']];
 $away = $tb[$m['away_id']];
 $mine = user_side($m) !== null && user_side($m) !== '';
-page_head('Ao vivo: ' . $home['name'] . ' x ' . $away['name'], $comp, is_friendly($comp) ? 'amistosos.php' : 'jogos.php');
+page_head('Ao vivo: ' . $home['name'] . ' x ' . $away['name'], $comp, is_friendly($comp) ? 'host-manual.php' : 'jogos.php');
 ?>
 <p style="display:flex;gap:10px;flex-wrap:wrap;align-items:center">
   <a href="jogo.php?id=<?= (int)$m['id'] ?>">‹ Página do jogo</a>
