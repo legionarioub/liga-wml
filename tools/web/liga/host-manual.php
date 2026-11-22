@@ -113,6 +113,7 @@ $row = function (array $m) use ($t, $tb, $lg, $fcs): string {
           <button class="btn ghost small" name="act" value="h_cancel" data-confirm="Cancelar este jogo?">Cancelar</button></form><?php endif ?>
       <?php elseif ($first['status'] === 'scheduled'): $st = match_state($first, $fc); ?>
         <span class="badge blue"><?= $st['phase'] === 'live' ? 'Em andamento' : ($st['phase'] === 'paused' ? 'Pausado' : 'Aberto: entrem!') ?></span>
+        <?php $ip = room_addr($first); ?><small class="muted">IP do host: <b><?= h($ip['radmin'] ?: $ip['web']) ?></b></small>
         <?php if ($me_in): ?><a class="btn small green" href="jogo.php?id=<?= (int)$first['id'] ?>#sala">▶ Entrar no jogo</a>
         <?php else: ?><a class="btn small red" href="aovivo.php?id=<?= (int)$first['id'] ?>">📺 Assistir ao vivo</a><?php endif ?>
         <?php if (can_host()): ?><form method="post" style="display:inline"><?= csrf_field() ?><input type="hidden" name="id" value="<?= (int)$first['id'] ?>">

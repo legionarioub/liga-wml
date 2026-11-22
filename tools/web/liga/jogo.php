@@ -41,7 +41,7 @@ page_head($home['name'] . ' x ' . $away['name'], $comp, $fr ? 'host-manual.php' 
 ?>
 <p><a href="<?= $fr ? 'host-manual.php' : 'jogos.php?r=' . (int)$round['id'] ?>">‹ <?= h($round['title']) ?></a></p>
 <div class="card big-match">
-  <div class="match-top"><?= h($round['title']) ?> · <?= $fr ? ((int)$m['leg'] === 1 ? 'IDA' : 'VOLTA') . ' · NÃO CONTA PARA NADA' : (!empty($m['tie']) && preg_match('/^(\d+)([AB])$/', (string)$m['num'], $mm) ? 'CONFRONTO ' . $mm[1] . ' · ' . ($mm[2] === 'A' ? 'IDA' : 'VOLTA')
+  <div class="match-top"><?= h($round['title']) ?> · <?= $fr ? (copa_sibling($m) ? ((int)$m['leg'] === 1 ? 'IDA · ' : 'VOLTA · ') : '') . 'NÃO CONTA PARA NADA' : (!empty($m['tie']) && preg_match('/^(\d+)([AB])$/', (string)$m['num'], $mm) ? 'CONFRONTO ' . $mm[1] . ' · ' . ($mm[2] === 'A' ? 'IDA' : 'VOLTA')
       : 'JOGO ' . h($m['num']) . ($m['leg'] > 1 ? ' · volta' : '')) ?><?= $round['game_date'] ? ' · data no jogo ' . h($round['game_date']) : '' ?></div>
   <div class="match-row">
     <a class="side" href="time.php?id=<?= (int)$home['id'] ?>"><?= team_logo($home, 84) ?><span><?= h($home['name']) ?></span></a>
@@ -205,6 +205,12 @@ if ($sib):
       <p class="note warn">⏱ <?= $sib ? 'Amistoso' : 'Host manual' ?>: vocês têm até <b><?= date('H:i', $st['deadline']) ?></b> para jogar<?= $sib ? ' ida e volta' : '' ?>
         (<span class="countdown" data-until="<?= $st['deadline'] ?>" data-done="acabou" data-reload="1"></span>). Às <?= date('H:i', $st['deadline']) ?> o jogo fecha, terminado ou não.
         Quando a partida acaba, quem ficar no jogo é desconectado em até 60 segundos (para os prints).</p>
+    <?php endif ?>
+    <?php if (in_array($st['phase'], ['room', 'live', 'paused'], true) && !$m['interrupt_req']): $ip = room_addr($m); ?>
+      <div class="note" style="font-size:1.05em">🖧 <b>Endereço do host</b>:
+        <?php if ($ip['radmin']): ?>CM do PC (Radmin VPN): <b class="addr" style="font-size:1.15em"><?= h($ip['radmin']) ?></b> · <?php endif ?>
+        CM no navegador: <b class="addr"><?= h($ip['web']) ?></b>
+        <br><small class="muted">Jogo em Rede → Juntar-se → digite o endereço. Para jogar, entre com o login do seu time.</small></div>
     <?php endif ?>
     <?php if ((int)$m['part_min'] > 0): ?>
       <p class="note warn">Continuação de partida interrompida: valem só os minutos <b>1 a <?= 90 - (int)$m['part_min'] ?></b> deste jogo
