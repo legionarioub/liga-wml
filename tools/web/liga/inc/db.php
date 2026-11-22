@@ -135,6 +135,12 @@ function install_schema(PDO $pdo): void
     ensure_column($pdo, 'tactics', 'friendly_tie', 'VARCHAR(40) NULL');
     /* login criado pelo admin com a senha padrão: o técnico troca senha, nome e WhatsApp no primeiro acesso */
     ensure_column($pdo, 'users', 'must_change', 'INT NOT NULL DEFAULT 0');
+    /* Amistosos viraram "Host Manual" (o admin abre o jogo de dois times) */
+    if (!$pdo->query("SELECT v FROM kv WHERE k = 'mig_host_manual'")->fetchColumn()) {
+        $pdo->exec("UPDATE comps SET name = 'Host Manual' WHERE format = 'amistoso'");
+        $pdo->exec("UPDATE rounds SET title = 'Host Manual' WHERE comp_id IN (SELECT id FROM comps WHERE format = 'amistoso')");
+        $pdo->exec("INSERT INTO kv (k, v) VALUES ('mig_host_manual', '1')");
+    }
     /* Regras da sala (v2): o jogo abre na hora marcada e o WO vale 20 min depois. */
     if (!$pdo->query("SELECT v FROM kv WHERE k = 'mig_sala_v2'")->fetchColumn()) {
         foreach ($pdo->query('SELECT id, settings FROM comps')->fetchAll() as $c) {

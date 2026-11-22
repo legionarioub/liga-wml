@@ -1,5 +1,6 @@
 <?php
-/* Amistosos: desafiar, aceitar e iniciar (inc/amistosos.php). Não contam para nada. */
+/* Host Manual (os antigos amistosos, inc/amistosos.php): o administrador escolhe os dois times e abre o host na hora,
+ * um jogo só. Não conta para nada. A lista mostra também os amistosos de ida e volta de antes. */
 require __DIR__ . '/inc/layout.php';
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
@@ -9,8 +10,21 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         flash(!empty($_POST['on']) ? 'Prints dos amistosos ligados: o mediador tira, guarda e mostra na página do jogo.' : 'Prints dos amistosos desligados: o mediador não tira nem guarda, e os já guardados não aparecem.');
         redirect('amistosos.php');
     }
+    $act = (string)($_POST['act'] ?? '');
+    if ($act === 'h_open' && is_admin()) {
+        try {
+            $id = host_manual_open((int)($_POST['home'] ?? 0), (int)($_POST['away'] ?? 0));
+            flash('Host aberto! O mediador prepara o jogo (1 a 3 min) e ele fica aberto por ' . FRIENDLY_MIN . ' minutos. Os técnicos entram pela página do jogo, com o login do time.');
+            redirect('jogo.php?id=' . $id);
+        } catch (RuntimeException $e) { flash($e->getMessage(), 'err'); }
+        redirect('amistosos.php');
+    }
+    if (in_array($act, ['h_reopen', 'h_cancel'], true) && is_admin()) {
+        try { flash(host_manual_action($act, (int)($_POST['id'] ?? 0))); } catch (RuntimeException $e) { flash($e->getMessage(), 'err'); }
+        redirect('amistosos.php');
+    }
     try {
-        $msg = friendly_action($_POST['act'] ?? '', $_POST);
+        $msg = friendly_action($act, $_POST);
         if (!empty($_POST['id'])) copa_sync((int)$_POST['id']);
         flash($msg);
     } catch (RuntimeException $e) { flash($e->getMessage(), 'err'); }
@@ -55,9 +69,8 @@ foreach ($rows as $m) foreach ([(int)$m['home_id'], (int)$m['away_id']] as $x) $
 asort($teams_fr);
 $seasons_fr = [];
 foreach ($fcs as $c) if ($c['season_id']) $seasons_fr[(int)$c['season_id']] = $c['season'];
-$coaches = all('SELECT DISTINCT t.id, t.name FROM teams t JOIN users u ON u.team_id = t.id ORDER BY t.name');
 
-page_head('Amistosos', current_comp(), 'amistosos.php');
+page_head('Host Manual', current_comp(), 'amistosos.php');
 
 /* Um amistoso numa linha: os dois jogos, a situação e o que dá para fazer. */
 $row = function (array $m) use ($t, $tb, $lg, $fcs): string {
@@ -72,12 +85,12 @@ $row = function (array $m) use ($t, $tb, $lg, $fcs): string {
 
   <div class="friendly">
     <div class="fr-legs">
-      <?php foreach ($ls as $l): ?><a href="jogo.php?id=<?= (int)$l['id'] ?>"><small><?= (int)$l['leg'] === 1 ? 'Ida' : 'Volta' ?></small>
+      <?php foreach ($ls as $l): ?><a href="jogo.php?id=<?= (int)$l['id'] ?>"><?php if (count($ls) > 1): ?><small><?= (int)$l['leg'] === 1 ? 'Ida' : 'Volta' ?></small><?php endif ?>
         <?= team_logo($tb[$l['home_id']] ?? null, 22) ?> <b><?= h($tb[$l['home_id']]['name'] ?? '') ?></b>
         <?= in_array($l['status'], PLAYED, true) && $l['hg'] !== null ? '<b class="sc">' . (int)$l['hg'] . ' x ' . (int)$l['ag'] . '</b>' : ' x ' ?>
         <b><?= h($tb[$l['away_id']]['name'] ?? '') ?></b> <?= team_logo($tb[$l['away_id']] ?? null, 22) ?></a><?php endforeach ?>
       <?php $pl = array_filter($ls, fn($l) => in_array($l['status'], PLAYED, true)); if ($pl): $ag = copa_aggregate($ls); $i = 0; ?>
-        <span class="fr-sum muted"><?php if (count($pl) === count($ls)): ?>Agregado: <?php foreach ($ag as $tid => $g): ?><?= $i++ ? ' x ' : '' ?><?= h($tb[$tid]['name'] ?? '') ?> <b><?= (int)$g ?></b><?php endforeach ?> · <?php endif ?>
+        <span class="fr-sum muted"><?php if (count($ls) > 1 && count($pl) === count($ls)): ?>Agregado: <?php foreach ($ag as $tid => $g): ?><?= $i++ ? ' x ' : '' ?><?= h($tb[$tid]['name'] ?? '') ?> <b><?= (int)$g ?></b><?php endforeach ?> · <?php endif ?>
           <?= h(fmt_dt(max(array_column($pl, 'finished_at')))) ?><?= count($fcs) > 1 && $fc ? ' · ' . h($fc['season'] ?? '') : '' ?></span>
       <?php endif ?>
     </div>
@@ -94,18 +107,20 @@ $row = function (array $m) use ($t, $tb, $lg, $fcs): string {
             <button class="btn ghost small" name="act" value="f_cancel" data-confirm="Cancelar o desafio?">Cancelar</button></form><?php endif ?>
         <?php endif ?>
       <?php elseif ($first['status'] === 'pending'): ?>
-        <span class="badge gray">Aceito · a iniciar</span>
-        <?php if ($me_in): ?><form method="post" class="btns"><?= csrf_field() ?><input type="hidden" name="id" value="<?= (int)$first['id'] ?>">
-          <button class="btn green small" name="act" value="f_start" data-confirm="Iniciar o amistoso agora? O jogo abre em instantes e o adversário é avisado no site.">▶ Iniciar</button>
-          <button class="btn ghost small" name="act" value="f_cancel" data-confirm="Cancelar o amistoso?">Cancelar</button></form><?php endif ?>
+        <span class="badge gray">Fechou sem terminar</span>
+        <?php if (is_admin()): ?><form method="post" class="btns"><?= csrf_field() ?><input type="hidden" name="id" value="<?= (int)$first['id'] ?>">
+          <button class="btn green small" name="act" value="h_reopen" data-confirm="Abrir o host deste jogo de novo agora (1 hora para jogar)?">▶ Abrir de novo</button>
+          <button class="btn ghost small" name="act" value="h_cancel" data-confirm="Cancelar este jogo?">Cancelar</button></form><?php endif ?>
       <?php elseif ($first['status'] === 'scheduled'): $st = match_state($first, $fc); ?>
         <span class="badge blue"><?= $st['phase'] === 'live' ? 'Em andamento' : ($st['phase'] === 'paused' ? 'Pausado' : 'Aberto: entrem!') ?></span>
         <?php if ($me_in): ?><a class="btn small green" href="jogo.php?id=<?= (int)$first['id'] ?>#sala">▶ Entrar no jogo</a>
         <?php else: ?><a class="btn small red" href="aovivo.php?id=<?= (int)$first['id'] ?>">📺 Assistir ao vivo</a><?php endif ?>
+        <?php if (is_admin()): ?><form method="post" style="display:inline"><?= csrf_field() ?><input type="hidden" name="id" value="<?= (int)$first['id'] ?>">
+          <button class="btn ghost small" name="act" value="h_cancel" data-confirm="<?= h($first['kicked_off'] ? 'A partida já começou. Cancelar mesmo assim? O mediador fecha o host e nada fica registrado.' : 'Cancelar este jogo? O mediador fecha o host.') ?>">✕ Cancelar</button></form><?php endif ?>
       <?php else: ?>
         <span class="badge <?= $first['status'] === 'cancelled' ? 'gray' : 'green' ?>"><?= $first['status'] === 'cancelled' ? 'Cancelado' : 'Jogado' ?></span>
       <?php endif ?>
-      <?php if ($me_in && in_array($first['status'], ['challenge', 'pending', 'scheduled'], true) && ($wa = wa_link(team_coach($opp), 'Amistoso no site da liga: ' . base_url() . 'jogo.php?id=' . (int)$first['id']))): ?>
+      <?php if ($me_in && in_array($first['status'], ['challenge', 'pending', 'scheduled'], true) && ($wa = wa_link(team_coach($opp), 'Jogo no site da liga: ' . base_url() . 'jogo.php?id=' . (int)$first['id']))): ?>
         <a class="btn ghost small" href="<?= h($wa) ?>" target="_blank" rel="noopener">WhatsApp</a>
       <?php endif ?>
     </div>
@@ -113,58 +128,58 @@ $row = function (array $m) use ($t, $tb, $lg, $fcs): string {
 <?php return ob_get_clean();
 };
 ?>
-<h1>Amistosos</h1>
-<p class="muted">Fora da liga: amistoso não conta para classificação, estatísticas, suspensões nem ranking. São dois jogos (ida e volta) no mesmo save,
-  como na copa. Não tem horário: desafie, o outro aceita, e quando os dois estiverem prontos qualquer um clica em <b>Iniciar</b>. O jogo abre na hora
-  e os dois veem o aviso no topo do site. Depois de iniciado, vocês têm <b><?= FRIENDLY_MIN ?> minutos</b> para jogar ida e volta: aí o jogo fecha,
-  terminado ou não (o que não terminou volta para "a iniciar"). O resultado não passa pela moderação; as estatísticas e os prints ficam na página do jogo.</p>
-<?php if (is_admin()): $pon = friendly_prints_on(); ?>
-  <form method="post" class="card" style="display:flex;gap:12px;align-items:center;flex-wrap:wrap;border:2px solid #f0c040"><?= csrf_field() ?>
-    <input type="hidden" name="act" value="f_prints"><input type="hidden" name="on" value="<?= $pon ? '' : '1' ?>">
-    <span><b>Prints dos amistosos:</b> <?= $pon ? '<span class="badge green">ligados</span> o mediador tira, guarda e mostra na página do jogo' : '<span class="badge gray">desligados</span> não tira nem guarda (os já guardados ficam escondidos)' ?></span>
-    <button class="btn small <?= $pon ? 'ghost' : 'green' ?>"><?= $pon ? 'Desligar' : 'Ligar' ?></button>
-    <small class="muted">Só o administrador vê isto.</small>
-  </form>
+<h1>Host Manual</h1>
+<p class="muted">Jogo avulso, fora da liga: não conta para classificação, estatísticas, suspensões nem ranking. O administrador escolhe o time da casa
+  e o de fora e abre o host na hora. É um jogo só. Os técnicos entram pela página do jogo, com o login do time, pelo CM do PC ou pelo CM no
+  navegador, e as táticas cadastradas dos dois times aparecem no jogo. O jogo fica aberto por <b><?= FRIENDLY_MIN ?> minutos</b>: aí fecha,
+  terminado ou não. Quando a partida acaba, quem ainda estiver no jogo é desconectado em até 60 segundos, para o mediador tirar os prints.
+  O resultado, as estatísticas e os prints ficam registrados na página do jogo.</p>
+<?php if (is_admin()): $pon = friendly_prints_on(); $all_teams = all('SELECT id, name FROM teams ORDER BY name'); ?>
+  <div class="card" style="border:2px solid #f0c040">
+    <h2>Abrir o host</h2>
+    <form method="post" class="row" style="align-items:end"><?= csrf_field() ?>
+      <label>Time da casa<select name="home" required><option value="">Escolha…</option>
+        <?php foreach ($all_teams as $x): ?><option value="<?= (int)$x['id'] ?>"><?= h($x['name']) ?></option><?php endforeach ?></select></label>
+      <label>Time de fora<select name="away" required><option value="">Escolha…</option>
+        <?php foreach ($all_teams as $x): ?><option value="<?= (int)$x['id'] ?>"><?= h($x['name']) ?></option><?php endforeach ?></select></label>
+      <button class="btn green" name="act" value="h_open" style="flex:0 0 auto" data-confirm="Abrir o host deste jogo agora? Ele fica aberto por <?= FRIENDLY_MIN ?> minutos.">▶ Abrir o host</button>
+    </form>
+    <form method="post" style="display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin-top:12px"><?= csrf_field() ?>
+      <input type="hidden" name="act" value="f_prints"><input type="hidden" name="on" value="<?= $pon ? '' : '1' ?>">
+      <span><b>Prints:</b> <?= $pon ? '<span class="badge green">ligados</span> o mediador tira, guarda e mostra na página do jogo' : '<span class="badge gray">desligados</span> só os dados do site (súmula e estatísticas)' ?></span>
+      <button class="btn small <?= $pon ? 'ghost' : 'green' ?>"><?= $pon ? 'Desligar' : 'Ligar' ?></button>
+    </form>
+    <p class="muted" style="margin-bottom:0">Só o administrador vê isto.</p>
+  </div>
 <?php endif ?>
 
-<div class="grid2">
-  <div>
+<div class="<?= $t || !me() ? 'grid2' : '' ?>">
+  <?php if ($t || !me()): ?><div>
     <?php if ($t): ?>
-    <div class="card"><h2>Desafiar</h2>
-      <form method="post" class="row" style="align-items:end"><?= csrf_field() ?>
-        <label>Adversário<select name="team" required><option value="">Escolha o time…</option>
-          <?php foreach ($coaches as $c): if ((int)$c['id'] === $t) continue; ?><option value="<?= (int)$c['id'] ?>"><?= h($c['name']) ?></option><?php endforeach ?>
-        </select></label>
-        <button class="btn" name="act" value="f_challenge" style="flex:0 0 auto">Desafiar</button>
-      </form>
-      <p class="muted">Seu time manda na ida; a volta é na casa do adversário.</p>
-    </div>
-    <div class="card"><h2>Meus amistosos</h2>
-      <?php if (!$mine): ?><p class="muted">Nenhum amistoso em aberto.</p><?php endif ?>
+    <div class="card"><h2>Meus jogos</h2>
+      <?php if (!$mine): ?><p class="muted">Nenhum host aberto para o seu time.</p><?php endif ?>
       <?php foreach ($mine as $m) echo $row($m) ?>
     </div>
     <?php elseif (!me()): ?>
-      <div class="card"><p><a href="login.php?next=amistosos.php">Entre</a> para desafiar outro time.</p></div>
-    <?php else: ?>
-      <div class="card"><p class="muted">Sua conta não está ligada a um time.</p></div>
+      <div class="card"><p><a href="login.php?next=amistosos.php">Entre</a> com o login do seu time para jogar quando o host do seu jogo abrir.</p></div>
     <?php endif ?>
-  </div>
+  </div><?php endif ?>
   <div>
     <div class="card"><h2>Abertos agora</h2>
-      <?php if (!$open): ?><p class="muted">Nenhum amistoso rolando.</p><?php endif ?>
+      <?php if (!$open): ?><p class="muted">Nenhum host aberto.</p><?php endif ?>
       <?php foreach ($open as $m) echo $row($m) ?>
     </div>
   </div>
 </div>
 
-<div class="card" id="todos"><h2>Todos os amistosos</h2>
+<div class="card" id="todos"><h2>Todos os jogos</h2>
   <form method="get" action="amistosos.php#todos" class="row" style="align-items:end;margin-bottom:8px">
     <label>Time<select name="time"><option value="">Todos</option>
       <?php foreach ($teams_fr as $id => $n): ?><option value="<?= $id ?>" <?= $f['time'] === $id ? 'selected' : '' ?>><?= h($n) ?></option><?php endforeach ?></select></label>
     <label>Contra<select name="vs"><option value="">Qualquer um</option>
       <?php foreach ($teams_fr as $id => $n): ?><option value="<?= $id ?>" <?= $f['vs'] === $id ? 'selected' : '' ?>><?= h($n) ?></option><?php endforeach ?></select></label>
     <label>Situação<select name="st">
-      <?php foreach (['' => 'Todos', 'done' => 'Jogados', 'open' => 'Em aberto', 'cancelled' => 'Cancelados/recusados'] as $k => $n): ?><option value="<?= $k ?>" <?= $f['st'] === $k ? 'selected' : '' ?>><?= h($n) ?></option><?php endforeach ?></select></label>
+      <?php foreach (['' => 'Todos', 'done' => 'Jogados', 'open' => 'Abertos / fechados sem terminar', 'cancelled' => 'Cancelados'] as $k => $n): ?><option value="<?= $k ?>" <?= $f['st'] === $k ? 'selected' : '' ?>><?= h($n) ?></option><?php endforeach ?></select></label>
     <?php if (count($seasons_fr) > 1): ?><label>Temporada<select name="temp"><option value="">Todas</option>
       <?php foreach ($seasons_fr as $id => $n): ?><option value="<?= $id ?>" <?= $f['temp'] === $id ? 'selected' : '' ?>><?= h($n) ?></option><?php endforeach ?></select></label><?php endif ?>
     <button class="btn ghost" style="flex:0 0 auto">Filtrar</button>
@@ -172,9 +187,9 @@ $row = function (array $m) use ($t, $tb, $lg, $fcs): string {
   </form>
   <?php $done = array_filter($list, fn($m) => $state($m) === 'done'); if ($f['time'] && $done):
       $w = $d = $l = 0; foreach ($done as $m) { $ag = copa_aggregate($lg($m)); $mine_g = $ag[$f['time']] ?? 0; $oth = array_sum($ag) - $mine_g; $mine_g > $oth ? $w++ : ($mine_g < $oth ? $l++ : $d++); } ?>
-    <p class="muted"><?= h($teams_fr[$f['time']] ?? '') ?>: <?= count($done) ?> amistoso(s) jogado(s) · <?= $w ?> vitória(s), <?= $d ?> empate(s), <?= $l ?> derrota(s) no agregado.</p>
+    <p class="muted"><?= h($teams_fr[$f['time']] ?? '') ?>: <?= count($done) ?> jogo(s) · <?= $w ?> vitória(s), <?= $d ?> empate(s), <?= $l ?> derrota(s).</p>
   <?php endif ?>
-  <?php if (!$list): ?><p class="muted">Nenhum amistoso<?= array_filter($f) ? ' com esses filtros' : ' ainda' ?>.</p><?php endif ?>
+  <?php if (!$list): ?><p class="muted">Nenhum jogo<?= array_filter($f) ? ' com esses filtros' : ' ainda' ?>.</p><?php endif ?>
   <?php foreach (array_slice($list, 0, 100) as $m) echo $row($m) ?>
   <?php if (count($list) > 100): ?><p class="muted">Mostrando 100 de <?= count($list) ?>. Use os filtros para achar os outros.</p><?php endif ?>
 </div>

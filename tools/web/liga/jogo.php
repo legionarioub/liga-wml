@@ -11,6 +11,10 @@ if ($fr) { friendly_expire(); $m = one('SELECT * FROM matches WHERE id = ?', [$m
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     check_csrf();
+    if ($fr && in_array($_POST['act'] ?? '', ['h_reopen', 'h_cancel'], true) && is_admin()) {
+        try { flash(host_manual_action($_POST['act'], (int)$m['id'])); } catch (RuntimeException $e) { flash($e->getMessage(), 'err'); }
+        redirect('jogo.php?id=' . $m['id']);
+    }
     try { $msg = match_action($m, $comp, $_POST['act'] ?? '', $_POST, $_FILES); copa_sync((int)$m['id']); flash($msg); }
     catch (RuntimeException $e) { flash($e->getMessage(), 'err'); }
     redirect('jogo.php?id=' . $m['id']);
@@ -33,7 +37,7 @@ $now = time();
 $at = ts($m['sched_at']);
 $played = in_array($m['status'], PLAYED, true);
 
-page_head($home['name'] . ' x ' . $away['name'], $comp, 'jogos.php');
+page_head($home['name'] . ' x ' . $away['name'], $comp, $fr ? 'amistosos.php' : 'jogos.php');
 ?>
 <p><a href="<?= $fr ? 'amistosos.php' : 'jogos.php?r=' . (int)$round['id'] ?>">‹ <?= h($round['title']) ?></a></p>
 <div class="card big-match">
@@ -89,7 +93,21 @@ if ($sib):
       <a href="jogo.php?id=<?= (int)$primary['id'] ?>"><?= $fr ? 'Inicie' : 'Marque' ?> e entre pela página da ida ›</a></p>
   </div>
 <?php endif ?>
-<?php /* ---------- amistoso: desafio, iniciar ---------- */ if ($fr && !$secondary && in_array($m['status'], ['challenge', 'pending'], true)):
+<?php /* ---------- host manual (jogo único): fechou sem terminar, o admin abre de novo ---------- */ if ($fr && !$sib && in_array($m['status'], ['challenge', 'pending', 'scheduled'], true) && (is_admin() || $m['status'] !== 'scheduled')): ?>
+  <div class="card">
+    <h2>Host Manual</h2>
+    <?php if ($m['status'] === 'scheduled'): ?>
+      <p class="muted">Host aberto pelo administrador. Fica aberto até <?= date('H:i', $st['deadline']) ?>.</p>
+    <?php else: ?>
+      <p>O host fechou sem a partida terminar. <?= is_admin() ? '' : 'O administrador pode abrir de novo.' ?></p>
+    <?php endif ?>
+    <?php if (is_admin()): ?><form method="post" class="btns"><?= csrf_field() ?>
+      <?php if ($m['status'] !== 'scheduled'): ?><button class="btn green" name="act" value="h_reopen" data-confirm="Abrir o host deste jogo de novo agora (1 hora para jogar)?">▶ Abrir de novo</button><?php endif ?>
+      <button class="btn ghost" name="act" value="h_cancel" data-confirm="<?= h($m['kicked_off'] ? 'A partida já começou. Cancelar mesmo assim? O mediador fecha o host e nada fica registrado.' : 'Cancelar este jogo? O mediador fecha o host.') ?>">✕ Cancelar este jogo</button>
+    </form><?php endif ?>
+  </div>
+<?php endif ?>
+<?php /* ---------- amistoso de ida e volta (os de antes): desafio, iniciar ---------- */ if ($fr && $sib && !$secondary && in_array($m['status'], ['challenge', 'pending'], true)):
     $opp_coach = $mine ? team_coach($other) : null; ?>
   <div class="card">
     <h2>Amistoso</h2>
@@ -184,9 +202,9 @@ if ($sib):
     <h2 id="sala">Sala do jogo</h2>
 
     <?php if ($fr && $st['deadline'] && in_array($st['phase'], ['room', 'live', 'paused'], true)): ?>
-      <p class="note warn">⏱ Amistoso: vocês têm até <b><?= date('H:i', $st['deadline']) ?></b> para jogar ida e volta
-        (<span class="countdown" data-until="<?= $st['deadline'] ?>" data-done="acabou" data-reload="1"></span>). Às <?= date('H:i', $st['deadline']) ?> o jogo fecha, terminado ou não;
-        o que não terminou volta para "a iniciar".</p>
+      <p class="note warn">⏱ <?= $sib ? 'Amistoso' : 'Host manual' ?>: vocês têm até <b><?= date('H:i', $st['deadline']) ?></b> para jogar<?= $sib ? ' ida e volta' : '' ?>
+        (<span class="countdown" data-until="<?= $st['deadline'] ?>" data-done="acabou" data-reload="1"></span>). Às <?= date('H:i', $st['deadline']) ?> o jogo fecha, terminado ou não.
+        Quando a partida acaba, quem ficar no jogo é desconectado em até 60 segundos (para os prints).</p>
     <?php endif ?>
     <?php if ((int)$m['part_min'] > 0): ?>
       <p class="note warn">Continuação de partida interrompida: valem só os minutos <b>1 a <?= 90 - (int)$m['part_min'] ?></b> deste jogo
@@ -240,7 +258,7 @@ if ($sib):
           <?php if (!($st['phase'] === 'expired' ? $st['seen'] : $st['present'])): ?><li class="muted">Ninguém na sala<?= $st['phase'] === 'expired' ? '' : ' ainda' ?>.</li><?php endif ?>
         </ul>
         <?php if ($fr && $st['phase'] === 'room'): ?>
-          <p class="muted">O amistoso fica aberto até <?= $hm($st['deadline']) ?> (1 hora depois de iniciado).</p>
+          <p class="muted">O jogo fica aberto até <?= $hm($st['deadline']) ?> (1 hora depois de aberto).</p>
         <?php elseif ($st['phase'] === 'room' && $now < $st['wo_at']): ?>
           <p class="muted">Prazo para os dois entrarem: <?= $hm($st['wo_at']) ?> (<span class="countdown" data-until="<?= $st['wo_at'] ?>" data-done="agora" data-reload="1"></span>).
             Depois disso, quem estiver na sala pode pedir o WO, remarcar ou esperar até <?= $hm($st['deadline']) ?>.</p>
@@ -251,9 +269,9 @@ if ($sib):
 
       <?php if ($fr && $mine && !$m['interrupt_req'] && $st['phase'] !== 'live'): ?>
         <form method="post" class="btns" style="margin-top:10px"><?= csrf_field() ?>
-          <button class="btn ghost" name="act" value="reschedule" data-confirm="<?= h($m['kicked_off'] ? 'Encerrar a partida no minuto em que parou e deixar o resto para depois?' : 'Fechar o jogo e voltar o amistoso para "a iniciar"?') ?>">Fechar e deixar para depois</button>
+          <button class="btn ghost" name="act" value="reschedule" data-confirm="<?= h($m['kicked_off'] ? 'Encerrar a partida no minuto em que parou e deixar o resto para depois?' : 'Fechar o jogo agora? O administrador pode abrir de novo.') ?>">Fechar e deixar para depois</button>
         </form>
-        <p class="muted">Amistoso não tem WO.</p>
+        <p class="muted">Este jogo não tem WO.</p>
       <?php elseif ($mine && !$m['interrupt_req'] && ($st['can_wo'] || $st['can_resched'])): ?>
         <?php $wo_ok = wo_team_ok($st, $mine); ?>
         <div class="note" style="margin-top:10px"><b>O que fazer?</b>

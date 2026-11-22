@@ -18,9 +18,9 @@ function friendly_comp(bool $create = true): ?array
     $sid = (int)($season['id'] ?? 0);
     $c = one("SELECT * FROM comps WHERE format = 'amistoso' AND " . ($sid ? 'season_id = ?' : 'season_id IS NULL') . ' ORDER BY id DESC LIMIT 1', $sid ? [$sid] : []);
     if ($c || !$create) return $c;
-    $id = ins('comps', ['name' => 'Amistosos', 'slug' => 'amistosos-' . ($sid ?: 0) . '-' . substr(md5((string)microtime(true)), 0, 4), 'format' => 'amistoso',
+    $id = ins('comps', ['name' => 'Host Manual', 'slug' => 'amistosos-' . ($sid ?: 0) . '-' . substr(md5((string)microtime(true)), 0, 4), 'format' => 'amistoso',
         'settings' => json_encode(['interval_days' => 7, 'start' => date('Y-m-d')]), 'status' => 'active', 'created' => now(), 'season_id' => $sid ?: null]);
-    ins('rounds', ['comp_id' => $id, 'num' => 1, 'title' => 'Amistosos', 'stage' => 'friendly', 'starts' => '2000-01-01 00:00:00', 'ends' => '2099-12-31 23:59:00']);
+    ins('rounds', ['comp_id' => $id, 'num' => 1, 'title' => 'Host Manual', 'stage' => 'friendly', 'starts' => '2000-01-01 00:00:00', 'ends' => '2099-12-31 23:59:00']);
     return one('SELECT * FROM comps WHERE id = ?', [$id]);
 }
 
@@ -96,9 +96,56 @@ function friendly_expire(): void
         if (time() <= ts($m['sched_at']) + FRIENDLY_MIN * 60) continue;
         upd('matches', ['status' => 'pending', 'sched_at' => null, 'ok_home' => 0, 'ok_away' => 0, 'kicked_off' => null, 'live' => null, 'interrupt_req' => 0], 'id = ?', [$m['id']]);
         q('DELETE FROM presence WHERE match_id = ?', [$m['id']]);
-        logmsg((int)$m['id'], 'Amistoso: passou 1 hora do início sem terminar; o jogo fechou e voltou para "a iniciar"'
+        logmsg((int)$m['id'], 'Passou 1 hora do início sem terminar: o host fechou'
             . ($m['kicked_off'] ? ' (a partida tinha começado e não terminou a tempo)' : ''));
     }
+}
+
+/* ---------- Host Manual: o administrador escolhe o time da casa e o de fora e abre o host na hora, um jogo só. As
+ * regras são as dos amistosos de antes: 1 hora para jogar, não conta para nada, prints (se ligados), as táticas
+ * cadastradas dos dois times, entrar no jogo com o login do time. ---------- */
+function host_manual_open(int $home, int $away): int
+{
+    require_admin();
+    if (!$home || !$away || $home === $away || !team($home) || !team($away)) throw new RuntimeException('Escolha dois times diferentes.');
+    $slots = (int)(cfg('mediator_slots') ?: 3);
+    if (mediator_busy() >= $slots) throw new RuntimeException("As $slots salas do mediador estão ocupadas agora (jogos da liga ou outros hosts). Tente daqui a pouco.");
+    $fc = friendly_comp();
+    if (one("SELECT id FROM matches WHERE comp_id = ? AND status = 'scheduled' AND (home_id IN (?, ?) OR away_id IN (?, ?))", [$fc['id'], $home, $away, $home, $away]))
+        throw new RuntimeException('Um desses times já está num host aberto agora.');
+    $rid = (int)val('SELECT id FROM rounds WHERE comp_id = ? ORDER BY num LIMIT 1', [$fc['id']]);
+    $n = (int)val('SELECT COUNT(DISTINCT tie) FROM matches WHERE comp_id = ?', [$fc['id']]) + 1;
+    $id = ins('matches', ['comp_id' => $fc['id'], 'round_id' => $rid, 'num' => $n . 'H', 'home_id' => $home, 'away_id' => $away, 'leg' => 1,
+        'tie' => 'H' . $n . '-' . substr(md5((string)microtime(true)), 0, 4),
+        'status' => 'scheduled', 'sched_at' => date('Y-m-d H:i:00'), 'ok_home' => 1, 'ok_away' => 1, 'interrupt_req' => 0]);
+    logmsg($id, 'Host manual aberto por ' . (me()['name'] ?? 'admin') . ': ' . team($home)['name'] . ' x ' . team($away)['name']);
+    return $id;
+}
+
+/* Admin: abre de novo um host manual que fechou sem terminar, ou cancela um. */
+function host_manual_action(string $act, int $id): string
+{
+    require_admin();
+    $m = one('SELECT * FROM matches WHERE id = ?', [$id]);
+    $fc = $m ? one('SELECT * FROM comps WHERE id = ?', [$m['comp_id']]) : null;
+    if (!$m || !is_friendly($fc)) throw new RuntimeException('Jogo não encontrado.');
+    if ($act === 'h_reopen') {
+        if (!in_array($m['status'], ['pending', 'challenge'], true)) throw new RuntimeException('Este jogo não está fechado para abrir de novo.');
+        $slots = (int)(cfg('mediator_slots') ?: 3);
+        if (mediator_busy() >= $slots) throw new RuntimeException("As $slots salas do mediador estão ocupadas agora. Tente daqui a pouco.");
+        upd('matches', ['status' => 'scheduled', 'sched_at' => date('Y-m-d H:i:00'), 'ok_home' => 1, 'ok_away' => 1, 'interrupt_req' => 0, 'kicked_off' => null, 'live' => null], 'id = ?', [$id]);
+        q('DELETE FROM presence WHERE match_id = ?', [$id]);
+        logmsg($id, 'Host manual aberto de novo por ' . (me()['name'] ?? 'admin'));
+        return 'Host aberto de novo: o mediador abre o jogo em instantes (1 hora para jogar).';
+    }
+    if ($act === 'h_cancel') {
+        if (in_array($m['status'], PLAYED, true) || $m['status'] === 'cancelled') throw new RuntimeException('Este jogo já terminou.');
+        upd('matches', ['status' => 'cancelled', 'sched_at' => null, 'live' => null], 'id = ?', [$id]);
+        q('DELETE FROM presence WHERE match_id = ?', [$id]);
+        logmsg($id, 'Host manual cancelado por ' . (me()['name'] ?? 'admin') . ($m['kicked_off'] ? ' (a partida tinha começado)' : ''));
+        return 'Jogo cancelado: o mediador fecha o host.';
+    }
+    throw new RuntimeException('Ação desconhecida.');
 }
 
 /* Técnico (com WhatsApp) de um time. */
@@ -195,8 +242,8 @@ function friendly_alerts(): array
             $st = match_state($m, $fc);
             if (in_array($st['phase'], ['wait', 'room', 'live', 'paused'], true))
                 $out[] = ['jogo.php?id=' . (int)$m['id'] . '#sala', $st['phase'] === 'room' || $st['phase'] === 'wait'
-                    ? (room_ready($m) ? "⚽ Amistoso contra $opp aberto: entre agora!" : "⏳ Amistoso contra $opp: o servidor está preparando o jogo (1 a 3 min)")
-                    : "⚽ Amistoso contra $opp em andamento"];
+                    ? (room_ready($m) ? "⚽ Host manual contra $opp aberto: entre agora!" : "⏳ Host manual contra $opp: o servidor está preparando o jogo (1 a 3 min)")
+                    : "⚽ Host manual contra $opp em andamento"];
         }
     }
     return $out;

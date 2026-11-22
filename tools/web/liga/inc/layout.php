@@ -12,7 +12,7 @@ function page_head(string $title, ?array $comp = null, string $tab = ''): void
     $comps = all("SELECT c.name, c.slug, s.name season FROM comps c LEFT JOIN seasons s ON s.id = c.season_id WHERE c.format <> 'amistoso' ORDER BY c.season_id DESC, c.id DESC");
     $cname = $comp['name'] ?? cfg('site_name');
     $tabs = ['index.php' => ['Início', 'home'], 'classificacao.php' => ['Classificação', 'table'], 'jogos.php' => ['Jogos', 'ball'],
-             'rankings.php' => ['Rankings', 'trophy'], 'suspensos.php' => ['Suspensos', 'card'], 'equipe-da-rodada.php' => ['Equipe da rodada', 'shirt'], 'ranking-wml.php' => ['Ranking WML', 'medal'], 'amistosos.php' => ['Amistosos', 'ball']];
+             'rankings.php' => ['Rankings', 'trophy'], 'suspensos.php' => ['Suspensos', 'card'], 'equipe-da-rodada.php' => ['Equipe da rodada', 'shirt'], 'ranking-wml.php' => ['Ranking WML', 'medal'], 'amistosos.php' => ['Host Manual', 'ball']];
     ?><!doctype html>
 <html lang="pt-BR">
 <head>

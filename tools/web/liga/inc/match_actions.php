@@ -150,7 +150,7 @@ function match_action(array $m, array $comp, string $act, array $in, array $file
 
     $fr = is_friendly($comp);
     if ($fr && in_array($act, ['propose', 'confirm', 'reject', 'change_ok', 'change_no', 'wo', 'extend'], true))
-        throw new RuntimeException('Amistoso não tem horário marcado nem WO: é só clicar em Iniciar quando os dois estiverem prontos.');
+        throw new RuntimeException('Host manual não tem horário marcado nem WO: o administrador abre o jogo.');
     if (str_starts_with($act, 'f_')) return friendly_action($act, ['id' => $id] + $in);
 
     switch ($act) {
@@ -233,7 +233,7 @@ function match_action(array $m, array $comp, string $act, array $in, array $file
             }
             upd('matches', ['status' => 'pending', 'sched_at' => null, 'prop_team' => null, 'ok_home' => 0, 'ok_away' => 0, 'reschedules' => (int)$m['reschedules'] + 1,
                 'change_at' => null, 'change_team' => null], 'id = ?', [$id]);
-            if ($fr) { logmsg($id, 'Amistoso voltou para "a iniciar"'); return 'O amistoso voltou para "a iniciar". Quando quiserem, cliquem em Iniciar de novo.'; }
+            if ($fr) { q('DELETE FROM presence WHERE match_id = ?', [$id]); logmsg($id, 'Host manual fechado pelo técnico'); return 'O jogo fechou. O administrador pode abrir o host de novo.'; }
             q('DELETE FROM presence WHERE match_id = ?', [$id]);
             logmsg($id, 'Jogo remarcado (volta para "a marcar")');
             return 'Jogo voltou para "a marcar". Combinem o novo horário.';
