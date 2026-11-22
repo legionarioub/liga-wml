@@ -73,7 +73,7 @@ function loadScript() {
   ].join('; ');
 }
 
-const VERSION = '2026-11-13a';
+const VERSION = '2026-11-22a';
 
 async function api(file, opts = {}) {
   const url = new URL(file, SITE + 'api/');
@@ -524,8 +524,10 @@ async function tick() {
     const { jobs, roster } = await api('jobs.php?v=' + VERSION + (rosterFailed ? '&roster_wait=1' : ''));
     // The site gave up on a match (WO, rescheduled, approved), or it is far past its time, or the game ended.
     for (const job of [...running.values()]) {
-      if (job.preparing || job.stopped) continue;
+      if (job.stopped) continue;
       const still = jobs.find(x => (x.key || 'm-' + x.match) === job.key);
+      // cancelled on the site while the save is being prepared: the preparation stops and the host never opens
+      if (job.preparing) { if (!still) stopJob(job, 'cancelado no site enquanto o save era preparado'); continue; }
       const tooLong = Date.now() - job.started > (conf.maxHours || 4) * 3600e3;
       // Amistoso ou jogo aberto pelo admin: 1 h desde o inicio para jogar e terminar; com o resultado ja enviado, mais
       // 15 min para a segunda abertura do jogo tirar e mandar os prints.
