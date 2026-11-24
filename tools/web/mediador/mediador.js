@@ -37,6 +37,38 @@ const log = (...a) => {
     fs.appendFileSync(LOG_FILE, line + '\r\n');
   } catch (_) { /* the log file is a help, never a stop */ }
 };
+// Temporary folders: a match's (or the squads') work folder once its game closed, and the deploy's applied zips.
+function removeDir(dir) {
+  try { fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 2000 }); log('pasta apagada:', dir); }
+  catch (e) { log('pasta nao apagada (tento de novo depois):', dir, e.message); }
+}
+let cleanedAt = 0;
+function cleanOld() {
+  if (Date.now() - cleanedAt < 3600e3) return;
+  cleanedAt = Date.now();
+  const busy = new Set([...running.values()].map(j => j.dir));
+  if (rosterRun && rosterRun.dir) busy.add(rosterRun.dir);
+  try {
+    for (const d of fs.readdirSync(conf.work)) {
+      const m = /^(jogo|elencos)-.*-(\d{12,})$/.exec(d), dir = path.join(conf.work, d);
+      if (!m || busy.has(dir) || Date.now() - +m[2] < 6 * 3600e3) continue;   // a folder of the last 6 h may be a game still open
+      if (m[1] === 'jogo') keepGameLog({ dir, match: d.split('-')[1] });
+      removeDir(dir);
+    }
+  } catch (e) { log('limpeza:', e.message); }
+  // the deploy's applied zips (older than 3 days) and its leftover work folders
+  const dep = 'C:\\liga-deploy';
+  for (const [sub, days] of [['aplicados', 3], ['trabalho', 1]]) {
+    const d = path.join(dep, sub);
+    if (!fs.existsSync(d)) continue;
+    for (const f of fs.readdirSync(d)) {
+      const full = path.join(d, f);
+      try { if (Date.now() - fs.statSync(full).mtimeMs > days * 86400e3) { fs.rmSync(full, { recursive: true, force: true }); log('apagado:', full); } }
+      catch (e) { log('nao apagado:', full, e.message); }
+    }
+  }
+}
+
 // The game's own log of a match (jogo.log), its last lines, next to the mediator's log when the match ends.
 function keepGameLog(job) {
   try {
@@ -73,7 +105,7 @@ function loadScript() {
   ].join('; ');
 }
 
-const VERSION = '2026-11-22a';
+const VERSION = '2026-11-24a';
 
 async function api(file, opts = {}) {
   const url = new URL(file, SITE + 'api/');
@@ -261,6 +293,8 @@ function stopJob(job, why) {
   log('jogo', job.match, `prints: ${files.length} tirados, ${files.length - unsent.length} enviados` + (unsent.length ? ` (nao enviados: ${unsent.join(', ')})` : ''),
       '| resultados enviados:', job.legs.map(l => l.match + '=' + (l.resultSent ? 'sim' : 'nao')).join(' '));
   keepGameLog(job);
+  // the match's folder (copies of the season's save, ~900 MB) goes once the game has closed: only the logs stay
+  setTimeout(() => removeDir(job.dir), 15000);
   try { if (job.proc && !job.exited) job.proc.kill(); } catch (_) { /* gone */ }
   running.delete(job.key);
 }
@@ -450,7 +484,7 @@ function startRoster(r) {
   log('elencos: lendo', r.teams.length, 'times do save', save);
   const lines = ['roster=1', `out=${out}`, ...r.teams.map(t => `team=${t.game_name}`)];
   const proc = runGame(dir, user, lines, loadScript());
-  rosterRun = { proc, started: Date.now() };
+  rosterRun = { proc, started: Date.now(), dir };
   const timer = setTimeout(() => { try { proc.kill(); } catch (_) {} }, 10 * 60e3);
   proc.on('exit', async code => {
     clearTimeout(timer);
@@ -481,6 +515,7 @@ function startRoster(r) {
         headers: { 'Content-Type': 'application/json' } }).catch(() => {});
     }
     rosterRun = null;
+    setTimeout(() => removeDir(dir), 15000);   // the squads run's folder (a copy of the save)
   });
 }
 
@@ -522,6 +557,7 @@ async function tick() {
       } catch (e) { log('jogo', job.match, 'erro ao mandar ao site:', e.message); }
     }
     const { jobs, roster } = await api('jobs.php?v=' + VERSION + (rosterFailed ? '&roster_wait=1' : ''));
+    cleanOld();
     // The site gave up on a match (WO, rescheduled, approved), or it is far past its time, or the game ended.
     for (const job of [...running.values()]) {
       if (job.stopped) continue;

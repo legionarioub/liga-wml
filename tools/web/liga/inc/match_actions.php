@@ -19,6 +19,40 @@ function upload_dir(string $kind, int $match): string
     return $d;
 }
 
+/* Um PNG ou JPEG gravado como WebP (qualidade 90) em $dst; false quando o PHP não tem WebP ou a imagem não abre. */
+function shot_webp(string $src, int $type, string $dst): bool
+{
+    if (!function_exists('imagewebp') || !in_array($type, [IMAGETYPE_PNG, IMAGETYPE_JPEG], true)) return false;
+    $im = $type === IMAGETYPE_PNG ? @imagecreatefrompng($src) : @imagecreatefromjpeg($src);
+    if (!$im) return false;
+    if (!imageistruecolor($im)) imagepalettetotruecolor($im);
+    $ok = @imagewebp($im, $dst, 90);
+    imagedestroy($im);
+    if (!$ok || !is_file($dst) || filesize($dst) < 100) { @unlink($dst); return false; }
+    return true;
+}
+
+/* Os prints já guardados em PNG/JPEG viram WebP, poucos por vez (chamado pelo api/jobs.php a cada 20 s). */
+function shots_to_webp(int $max = 12): void
+{
+    if (!function_exists('imagewebp') || kv_get('shots_webp_done')) return;
+    $last = (int)(kv_get('shots_webp_last') ?? 0);
+    $rows = all("SELECT * FROM shots WHERE id > ? AND file NOT LIKE '%.webp' ORDER BY id LIMIT " . (int)$max, [$last]);
+    if (!$rows) { kv_set('shots_webp_done', date('Y-m-d H:i:s')); return; }
+    $root = __DIR__ . '/..';
+    foreach ($rows as $r) {
+        $src = "$root/{$r['file']}";
+        $info = is_file($src) ? @getimagesize($src) : false;
+        $new = preg_replace('/\.[a-z]+$/i', '', $r['file']) . '.webp';
+        if ($info && shot_webp($src, (int)$info[2], "$root/$new")) {
+            q('UPDATE shots SET file = ? WHERE id = ?', [$new, $r['id']]);
+            @unlink($src);
+        }
+        $last = (int)$r['id'];   /* um arquivo que não abre fica como está */
+    }
+    kv_set('shots_webp_last', (string)$last);
+}
+
 /* Guarda um print (PNG/JPEG/WebP) da partida. Devolve o caminho público. */
 function save_shot(int $match, string $tmp, string $label): string
 {
@@ -26,9 +60,12 @@ function save_shot(int $match, string $tmp, string $label): string
     $ext = [IMAGETYPE_PNG => 'png', IMAGETYPE_JPEG => 'jpg', IMAGETYPE_WEBP => 'webp'][$info[2] ?? 0] ?? null;
     if (!$ext) throw new RuntimeException('O print precisa ser PNG, JPEG ou WebP.');
     if (filesize($tmp) > 8 * 1024 * 1024) throw new RuntimeException('Print maior que 8 MB.');
-    $name = sprintf('%s-%s.%s', date('His'), substr(preg_replace('/[^a-z0-9]+/', '-', strtolower(ascii($label) ?: 'print')), 0, 40), $ext);
-    $dst = upload_dir('shots', $match) . '/' . $name;
-    if (!(is_uploaded_file($tmp) ? move_uploaded_file($tmp, $dst) : rename($tmp, $dst))) throw new RuntimeException('Falha ao salvar o print.');
+    $base = sprintf('%s-%s', date('His'), substr(preg_replace('/[^a-z0-9]+/', '-', strtolower(ascii($label) ?: 'print')), 0, 40));
+    $dir = upload_dir('shots', $match);
+    /* PNG e JPEG viram WebP (um print do host: 1,4 MB em PNG sem compressão, uns 80 KB em WebP) */
+    $name = shot_webp($tmp, $info[2] ?? 0, "$dir/$base.webp") ? "$base.webp" : "$base.$ext";
+    $dst = "$dir/$name";
+    if (!is_file($dst) && !(is_uploaded_file($tmp) ? move_uploaded_file($tmp, $dst) : rename($tmp, $dst))) throw new RuntimeException('Falha ao salvar o print.');
     $pub = "uploads/shots/$match/$name";
     ins('shots', ['match_id' => $match, 'label' => mb_substr($label, 0, 80), 'file' => $pub, 'created' => now()]);
     return $pub;
