@@ -610,6 +610,38 @@ static void save_tct(uint32_t block, const char *name)
     fprintf(stderr, "recomp: liga: tactic saved to %s\n", path);
 }
 
+/* The whole tactic block (0x18e3 bytes) the match used, for the screens of the second opening: there the club of a
+ * manager who left the network game (or was disconnected after the match) is a computer club whose current tactic
+ * (Tactics::get_club_tactic 0x896660) is a computer block, not the one he played with; report_screens puts this
+ * block in its place before the tactics screen opens. */
+#define TACTIC_BLOCK 0x18e3u
+#define FN_CLUB_TACTIC 0x896660u     /* thiscall [0xde1d08] (club, team 0): the club's current tactic block */
+#define TACTIC_STORE 0xde1d08u
+static void save_blk(uint32_t block, const char *name)
+{
+    char path[1100];
+    out_path(path, sizeof path, name);
+    FILE *f = fopen(path, "wb");
+    if (!f) return;
+    fwrite(g_mem + block, 1, TACTIC_BLOCK, f);
+    fclose(f);
+}
+static void restore_blk(uint32_t club, const char *name)
+{
+    char path[1100];
+    out_path(path, sizeof path, name);
+    FILE *f = fopen(path, "rb");
+    if (!f || !club) { if (f) fclose(f); return; }
+    static uint8_t buf[TACTIC_BLOCK];
+    size_t n = fread(buf, 1, TACTIC_BLOCK, f);
+    fclose(f);
+    uint32_t a[2] = {club, 0};
+    uint32_t block = n == TACTIC_BLOCK ? call_this(FN_CLUB_TACTIC, rd32(g_mem, TACTIC_STORE), 2, a) : 0;
+    if (!block) return;
+    memcpy(g_mem + block, buf, TACTIC_BLOCK);
+    fprintf(stderr, "recomp: liga: the match's tactic (%s) put in the club's block 0x%x\n", name, block);
+}
+
 /* VAR asked on the site (cmd.txt "var=ID"): the tactics both clubs are using now (the engine's copies, which the
  * match uses and a change of tactic during the match updates), for the moderation to check. Asked before kick-off,
  * they are taken at kick-off, or at the latest at the end of the match (the record wrap); asked after the match,
@@ -971,6 +1003,8 @@ RT_WRAP(007293f0, liga_record_match)
         /* The tactics the match used: copied into the engine at kick-off (MATCH_MAN::init 0x6db869). */
         save_tct(eng + 0x91e2u, leg_file("tatica_mandante.tct"));
         save_tct(eng + 0x91e2u + 0x18e3u, leg_file("tatica_visitante.tct"));
+        save_blk(eng + 0x91e2u, leg_file("tatica_mandante.blk"));
+        save_blk(eng + 0x91e2u + 0x18e3u, leg_file("tatica_visitante.blk"));
         if (var_n) var_take(eng, 0);   /* a VAR still waiting: the tactics of this match */
         o_007293f0();
         if (!rt_unwinding) { write_stats(eng, rec, fix); write_stats_file(eng, rec, fix, 1, 1); }
@@ -1264,6 +1298,7 @@ static void report_screens(uint64_t now)
             }
             want_open = s->kind == 'o' ? S_OPEN_DETAILS : S_OPEN_TACTICS;
             want_club = s->x ? club_away : club_home;
+            if (s->kind == 't' && report_mode) restore_blk(want_club, s->x ? "tatica_visitante.blk" : "tatica_mandante.blk");
             nudge_at = now + 3000;
             return;
         }
