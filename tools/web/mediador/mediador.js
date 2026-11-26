@@ -107,7 +107,7 @@ function loadScript() {
   ].join('; ');
 }
 
-const VERSION = '2026-11-26a';
+const VERSION = '2026-11-26b';
 
 async function api(file, opts = {}) {
   const url = new URL(file, SITE + 'api/');
@@ -179,6 +179,23 @@ function routeOf(ip) {
 }
 let routerServer = null;
 // Painel → Temporadas → Roteador (jobs.php "router"): switched only with no match open, since the hosts' ports depend on it
+// The Windows firewall rule for the router's port (asked by Thiago, 2026-11-26): TCP 6667 in, once, if it is not there.
+// It needs the mediator's window to run as administrator; otherwise the log says so and the rule is made by hand.
+const FW_RULE = 'Liga WML roteador';
+function firewallRule() {
+  if (process.platform !== 'win32') return;
+  const show = spawn('netsh', ['advfirewall', 'firewall', 'show', 'rule', `name=${FW_RULE}`], { windowsHide: true });
+  show.on('error', e => log('firewall: netsh nao abriu:', e.message));
+  show.on('exit', code => {
+    if (code === 0) { log('firewall: a regra', FW_RULE, '(TCP 6667) ja existe'); return; }
+    const add = spawn('netsh', ['advfirewall', 'firewall', 'add', 'rule', `name=${FW_RULE}`, 'dir=in', 'action=allow', 'protocol=TCP', 'localport=6667'], { windowsHide: true });
+    add.on('error', e => log('firewall: netsh nao abriu:', e.message));
+    add.on('exit', c => log(c === 0 ? `firewall: regra "${FW_RULE}" criada (TCP 6667 liberada)`
+      : `firewall: NAO consegui criar a regra (codigo ${c}): o mediador nao esta como administrador. Crie a regra TCP 6667 a mao.`));
+  });
+}
+firewallRule();
+
 async function routerWanted(want) {
   if (conf.router === false) want = false;
   if (running.size || rosterRun) return;
