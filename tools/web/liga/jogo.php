@@ -361,8 +361,9 @@ if ($sib):
         <?php if (empty($x['suspended']) && empty($x['injured'])): ?><li class="muted">Nenhum suspenso ou lesionado.</li><?php endif ?>
       </ul>
     <?php endforeach ?>
-    <p class="muted">No jogo da liga, suspensos e lesionados daqui entram barrados no próprio motor; as outras lesões do save
-      são curadas para o jogo. A moderação pode lançar "Liberar" ou "Lesão em rodadas" em Moderação → Adicionar evento.</p>
+    <p class="muted">A liga não considera lesões: quem se lesionou numa partida joga a próxima normalmente (as lesões do save são curadas
+      para o jogo). Os suspensos daqui entram barrados no próprio motor. A moderação pode lançar "Liberar" ou, se decidir, "Lesão em rodadas"
+      em Moderação → Adicionar evento.</p>
   </div>
 <?php endif ?>
 
