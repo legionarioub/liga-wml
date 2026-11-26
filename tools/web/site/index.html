@@ -48,6 +48,9 @@
            background: no-repeat center/contain url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M3 2l15 10-6 1 4 8-3 1-4-8-5 4z' fill='white' stroke='black' stroke-width='1.5' stroke-linejoin='round'/%3E%3C/svg%3E"); }
   body.mobile.ptr #m-ptr { display: block; }
   #m-ptr.down { transform: scale(.8); }
+  .clean { font-size: 12px; padding: 3px 8px; }
+  #m-go .clean { font-size: 14px; padding: 8px 14px; background: var(--panel); border: 1px solid var(--line); color: var(--fg); }
+  #m-status { color: #e8d26a; font-size: 14px; }
   #m-kb { position: fixed; left: 0; bottom: 0; width: 1px; height: 1px; opacity: 0; font-size: 16px; border: 0; padding: 0; z-index: -1; }
 </style>
 </head>
@@ -66,6 +69,7 @@
     <span id="hostaddr" class="code">10.66.0.1</span></div>
   <div id="rooms" class="muted"></div>
   <div class="muted">Host manual (jogo criado por outro jogador): digite o IP do Radmin de quem criou o jogo.</div>
+  <div class="muted">Tela preta ou o jogo não abre? <button class="clean" type="button" data-clean>🧹 Limpar os dados do jogo neste aparelho e recarregar</button></div>
 </div>
 <script>window.CM_BUILD = "20261110b";   /* muda a cada versão: o navegador não usa o jogo antigo do cache */</script>
 <script src="cm0102.js?v=20261110b"></script>
@@ -92,6 +96,20 @@ const canvas = document.getElementById('screen');
 const status = document.getElementById('status');
 const ctx = canvas.getContext('2d');
 const say = t => { status.textContent = t; };
+// Limpar: apaga o que o jogo guardou neste navegador (saves e configurações do IndexedDB, caches) e recarrega
+// baixando tudo de novo. Para uma tela preta que não sai (dados velhos ou quebrados de uma vez anterior).
+async function cleanAll() {
+  if (!confirm('Apagar os dados do jogo guardados neste aparelho (saves e configurações do CM no navegador) e recarregar?')) return;
+  say('Limpando…');
+  try { const db = await Promise.race([idb, new Promise(r => setTimeout(r, 1500))]); if (db) db.close(); } catch (_) { /* fine */ }
+  await new Promise(ok => { try { const r = indexedDB.deleteDatabase('cm0102-gs'); r.onsuccess = r.onerror = r.onblocked = () => ok(); setTimeout(ok, 3000); } catch (_) { ok(); } });
+  try { if (self.caches) for (const k of await caches.keys()) await caches.delete(k); } catch (_) { /* fine */ }
+  try { if (navigator.serviceWorker) for (const r of await navigator.serviceWorker.getRegistrations()) await r.unregister(); } catch (_) { /* fine */ }
+  try { for (const k of Object.keys(localStorage)) if (/^cm0102-(?!netaddr)/.test(k)) localStorage.removeItem(k); } catch (_) { /* fine */ }
+  const q = new URLSearchParams(location.search); q.set('limpo', Date.now());
+  location.replace(location.pathname + '?' + q);
+}
+document.addEventListener('click', ev => { if (ev.target.closest && ev.target.closest('[data-clean]')) cleanAll(); });
 const params = new URLSearchParams(location.search);
 if (!self.crossOriginIsolated) say('Esta página precisa dos cabeçalhos COOP/COEP e de HTTPS (veja o README).');
 
@@ -428,13 +446,21 @@ M.webNet = {
     if (!res.ok) throw new Error('manifest.txt: ' + res.status + ' (rode make_manifest, veja o README)');
     const manifest = await res.text();
     const keys = await dbKeys();
+    const liga = /liga\.html$/i.test(location.pathname);   // quem entra no jogo da liga não abre save: não carrega
     for (const k of keys) {
+      if (liga && /\.sav$/i.test(k)) continue;
       const v = await dbGet(k);
       if (v && v.blob) imports.push({ path: k, url: URL.createObjectURL(v.blob) });
     }
     listSaves();
     say('Iniciando…');
     const t0 = performance.now();
+    // o jogo não desenhou nada em 60 s: avisa (no celular sai da tela cheia para a mensagem aparecer)
+    setTimeout(() => {
+      if (frames) return;
+      say('O jogo não abriu. Toque em "Limpar os dados do jogo" e tente de novo. Se continuar, o aparelho pode não ter memória para o jogo: use outro navegador (Chrome) ou um computador.');
+      document.body.classList.remove('fs');
+    }, 60000);
     Object.assign(M, {
       onRuntimeInitialized: () => console.log('page: runtime ready after ' + Math.round(performance.now() - t0) + ' ms'),
       webGameUrl: gameUrl,
@@ -449,12 +475,15 @@ M.webNet = {
   } catch (e) {
     say('Não foi possível iniciar: ' + e);
     console.error(e);
+    document.body.classList.remove('fs');
   }
 })();
 </script>
 <div id="m-go"><button id="m-start" type="button">▶ Jogar em tela cheia</button>
   <div class="muted">O jogo abre deitado, ocupando a tela toda. O dedo arrasta a seta (como um touchpad): toque rápido = clique, segurar = arrastar, dois dedos = botão direito/rolar. 🖱/👆 troca para clicar direto onde o dedo toca; ⌨ abre o teclado.</div>
-  <div class="join" id="m-join"></div></div>
+  <div class="join" id="m-join"></div>
+  <div id="m-status"></div>
+  <button class="clean" type="button" data-clean>🧹 Tela preta? Limpar os dados do jogo e recarregar</button></div>
 <div id="m-ptr"></div>
 <div class="m-btns"><button id="m-mode" type="button" title="Toque: ponteiro (como um touchpad) ou direto">🖱</button><button id="m-kbb" type="button" title="Teclado">⌨</button><button id="m-exit" type="button" title="Sair da tela cheia">✕</button></div>
 <div id="m-rot">Gire o celular: o jogo é para jogar deitado</div>
@@ -470,6 +499,10 @@ M.webNet = {
   var j = document.getElementById('join');
   if (j) document.getElementById('m-join').innerHTML = j.innerHTML;
   new MutationObserver(function () { document.getElementById('m-join').innerHTML = j.innerHTML; }).observe(j, { subtree: true, childList: true, characterData: true });
+  var st = document.getElementById('status'), ms = document.getElementById('m-status');
+  var mirror = function () { ms.textContent = /^(Rodando\.|Carregando…|Iniciando…)$/.test(st.textContent) ? '' : st.textContent; };
+  mirror();
+  new MutationObserver(mirror).observe(st, { subtree: true, childList: true, characterData: true });
   function enter() {
     body.classList.add('fs');
     var el = document.documentElement, rq = el.requestFullscreen || el.webkitRequestFullscreen;
