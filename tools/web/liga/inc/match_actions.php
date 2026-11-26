@@ -9,7 +9,7 @@ require_once __DIR__ . '/league.php';
 const EVENT_TYPES = [
     'goal' => '⚽ Gol', 'pen' => '⚽ Gol de pênalti', 'own' => '⚽ Gol contra', 'assist' => '👟 Assistência',
     'yellow' => '🟨 Amarelo', 'red' => '🟥 Vermelho', 'injury' => '🚑 Lesão', 'suspend' => '⛔ Suspensão (moderação)',
-    'injury_out' => '🚑 Lesão em rodadas (moderação)', 'clear' => '✅ Liberar (tira suspensão e lesão)',
+    'injury_out' => '🚑 Lesão em rodadas (moderação)', 'clear' => '✅ Liberar (tira a suspensão)',
 ];
 
 function upload_dir(string $kind, int $match): string
@@ -365,6 +365,7 @@ function match_action(array $m, array $comp, string $act, array $in, array $file
             $type = (string)($in['type'] ?? '');
             if (!in_array($tid, [(int)$m['home_id'], (int)$m['away_id']], true) || !isset(EVENT_TYPES[$type]) || trim($in['player'] ?? '') === '')
                 throw new RuntimeException('Preencha time, jogador e tipo.');
+            if ($type === 'injury_out') throw new RuntimeException('A liga não considera lesões: não há lesão em rodadas.');
             ins('events', ['match_id' => $id, 'team_id' => $tid, 'player' => mb_substr(trim($in['player']), 0, 100), 'type' => $type,
                 'minute' => ($in['minute'] ?? '') === '' ? null : (int)$in['minute'], 'info' => mb_substr(trim($in['info'] ?? ''), 0, 200)]);
             logmsg($id, 'Evento adicionado: ' . EVENT_TYPES[$type] . ' ' . trim($in['player']));

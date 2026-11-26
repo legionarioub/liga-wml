@@ -317,8 +317,8 @@ function standings(array $comp): array
 
 /* Para cada time da competição: jogadores suspensos para o próximo jogo e os cartões acumulados. */
 /* Para cada time da competição: suspensos e lesionados para o próximo jogo, e os cartões acumulados.
- * Tudo é por rodada, não por dias do jogo. Lesão de partida (evento "injury") não tira ninguém do próximo jogo: a liga
- * não considera lesões. "injury_out" deixa fora N jogos, à mão (moderação); "clear" (Liberar) zera suspensão e lesão. */
+ * Tudo é por rodada, não por dias do jogo. Só suspensão (amarelos acumulados, vermelho, ou decisão da moderação) tira
+ * alguém do próximo jogo: a liga não considera lesões ("injury", "injury_out" não contam). "clear" (Liberar) zera. */
 function suspensions(array $comp): array
 {
     $s = comp_settings($comp);
@@ -345,10 +345,9 @@ function suspensions(array $comp): array
             case 'red': $st['games'] += (int)$s['red_games']; $st['why'] = 'Vermelho'; break;
             case 'suspend': $st['games'] += max(1, (int)$e['minute']); $st['why'] = $e['info'] ?: 'Decisão da moderação'; break;
             case 'injury':
-                /* a liga não considera as lesões das partidas: quem se lesiona joga a próxima normalmente (o mediador cura
-                 * as lesões do save para o jogo). Só a lesão lançada pela moderação ("injury_out") deixa alguém fora. */
+                /* a liga não considera lesões: cada jogo é criado novo e o mediador cura as lesões do save para o jogo */
                 break;
-            case 'injury_out': $st['injury'] = max(1, (int)$e['minute']); $st['injury_why'] = $e['info'] ?: 'Lesão (moderação)'; break;
+            case 'injury_out': break;   /* lesão em rodadas (antiga, da moderação): também não conta */
             case 'clear': $st['games'] = 0; $st['injury'] = 0; break;
         }
         unset($st);

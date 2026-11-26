@@ -356,14 +356,12 @@ if ($sib):
       <h3><?= h($t['name']) ?></h3>
       <ul class="list">
         <?php foreach ($x['suspended'] ?? [] as $p): ?><li><span class="grow">🟥 <?= h($p['player']) ?> <small><?= h($p['why']) ?></small></span><span class="badge red">suspenso</span></li><?php endforeach ?>
-        <?php foreach ($x['injured'] ?? [] as $p): ?><li><span class="grow">🚑 <?= h($p['player']) ?> <small><?= h($p['why']) ?></small></span><span class="badge red">lesionado</span></li><?php endforeach ?>
         <?php foreach ($x['yellows'] ?? [] as $p): if ($p['yellow'] + 1 < $s['yellow_limit']) continue; ?><li><span class="grow">🟨 <?= h($p['player']) ?></span><span class="badge amber">pendurado</span></li><?php endforeach ?>
-        <?php if (empty($x['suspended']) && empty($x['injured'])): ?><li class="muted">Nenhum suspenso ou lesionado.</li><?php endif ?>
+        <?php if (empty($x['suspended'])): ?><li class="muted">Nenhum suspenso.</li><?php endif ?>
       </ul>
     <?php endforeach ?>
-    <p class="muted">A liga não considera lesões: quem se lesionou numa partida joga a próxima normalmente (as lesões do save são curadas
-      para o jogo). Os suspensos daqui entram barrados no próprio motor. A moderação pode lançar "Liberar" ou, se decidir, "Lesão em rodadas"
-      em Moderação → Adicionar evento.</p>
+    <p class="muted">Só ficam de fora os suspensos por cartão (amarelos acumulados ou vermelho): eles entram barrados no próprio motor.
+      A liga não considera lesões: cada jogo é criado novo e as lesões do save são curadas para o jogo.</p>
   </div>
 <?php endif ?>
 

@@ -34,7 +34,7 @@
 <form method="post" class="stack"><?= csrf_field() ?>
   <div class="row">
     <label>Time<select name="team"><?php foreach ([$home, $away] as $t): ?><option value="<?= (int)$t['id'] ?>"><?= h($t['name']) ?></option><?php endforeach ?></select></label>
-    <label>Tipo<select name="type"><?php foreach (EVENT_TYPES as $k => $v): ?><option value="<?= $k ?>"><?= h($v) ?></option><?php endforeach ?></select></label>
+    <label>Tipo<select name="type"><?php foreach (EVENT_TYPES as $k => $v): if ($k === 'injury_out') continue; ?><option value="<?= $k ?>"><?= h($v) ?></option><?php endforeach ?></select></label>
   </div>
   <div class="row">
     <label>Jogador<input name="player" required></label>
