@@ -13,6 +13,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $login = trim($_POST['login'] ?? '');
         $row = ['login' => $login, 'name' => trim($_POST['name'] ?? '') ?: $login, 'role' => isset(ROLES[$_POST['role'] ?? '']) ? $_POST['role'] : 'owner',
                 'team_id' => (int)($_POST['team_id'] ?? 0) ?: null, 'phone' => trim($_POST['phone'] ?? '') ?: null];
+        try { $row['radmin_ips'] = radmin_ips_clean([(string)($_POST['radmin_ips'] ?? '')]); }
+        catch (RuntimeException $e) { flash($e->getMessage(), 'err'); redirect('admin/usuarios.php' . ($uid ? '?id=' . $uid : '')); }
         $pass = (string)($_POST['pass'] ?? '');
         if ($login === '') { flash('Usuário obrigatório.', 'err'); redirect('admin/usuarios.php'); }
         $dup = val('SELECT id FROM users WHERE login = ? AND id <> ?', [$login, $uid]);
@@ -79,6 +81,7 @@ $sug = substr(str_shuffle('abcdefghjkmnpqrstuvwxyz23456789'), 0, 8);
         <label>Time<select name="team_id"><option value="">—</option><?php foreach ($teams as $t): ?><option value="<?= (int)$t['id'] ?>" <?= ($edit['team_id'] ?? 0) == $t['id'] ? 'selected' : '' ?>><?= h($t['name']) ?></option><?php endforeach ?></select></label>
       </div>
       <label>WhatsApp<input name="phone" value="<?= h($edit['phone'] ?? '') ?>"></label>
+      <label>IPs do Radmin (até 3, separados por vírgula)<input name="radmin_ips" value="<?= h($edit['radmin_ips'] ?? '') ?>" placeholder="26.x.x.x, 26.y.y.y"></label>
       <label><?= $edit ? 'Nova senha (vazio = manter)' : 'Senha' ?><input name="pass" value="<?= $edit ? '' : $sug ?>" autocomplete="off"></label>
       <div class="btns"><button class="btn" name="act" value="save">Salvar</button>
         <?php if ($edit): ?>

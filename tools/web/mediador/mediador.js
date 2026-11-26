@@ -18,6 +18,8 @@
 const fs = require('fs');
 const path = require('path');
 const { spawn } = require('child_process');
+const net = require('net');
+const os = require('os');
 
 const CONF_FILE = process.argv[2] || path.join(__dirname, 'mediador.json');
 const conf = JSON.parse(fs.readFileSync(CONF_FILE, 'utf8'));
@@ -105,7 +107,7 @@ function loadScript() {
   ].join('; ');
 }
 
-const VERSION = '2026-11-24a';
+const VERSION = '2026-11-26a';
 
 async function api(file, opts = {}) {
   const url = new URL(file, SITE + 'api/');
@@ -156,7 +158,55 @@ function seasonSave(name) {
   return conf.save;
 }
 
-const slotPort = slot => 6667 + (slot - 1) * 10;
+// The router of the desktop CM (conf.router, on by default): one Radmin IP for every match. It listens on the game's
+// port 6667 and sends each connection to the host of the match of the joiner's club, known by the joiner's Radmin IP
+// (Minha conta on the site, up to 3 per coach, sent by jobs.php as home.radmin / away.radmin). The hosts then listen
+// on other ports: slot 1 on 6660, slot N on 6667 + 10 (N - 1) as before (the browsers' relay bridges 10.66.0.1 to
+// 6667, the router, which sends the server's own connections to slot 1; 10.66.0.N to the slot's port).
+const ROUTER_PORT = 6667, SLOT1_PORT = 6660;
+let routerOn = false;
+const slotPort = slot => slot === 1 ? (routerOn ? SLOT1_PORT : 6667) : 6667 + (slot - 1) * 10;
+const ownAddrs = () => new Set(['127.0.0.1', ...Object.values(os.networkInterfaces()).flat().filter(a => a && a.family === 'IPv4').map(a => a.address)]);
+function routeOf(ip) {
+  const open = [...running.values()].filter(j => !j.stopped && !j.preparing && j.proc && !j.exited && !j.reportRun);
+  const byIp = open.find(j => ['home', 'away'].some(side => ((j.info && j.info[side] && j.info[side].radmin) || []).includes(ip)));
+  if (byIp) return { job: byIp, why: 'IP do Radmin do time' };
+  if (ownAddrs().has(ip)) return { job: open.find(j => j.slot === 1), slot: 1, why: 'conexao do proprio servidor (navegador)' };
+  if (open.length === 1) return { job: open[0], why: 'unico jogo aberto' };
+  // unknown IP with several matches open: the match that still waits for a club, else slot 1
+  const waiting = open.find(j => (j.presentCount || 0) < 2);
+  return { job: waiting || open.find(j => j.slot === 1) || open[0], why: 'IP nao cadastrado' };
+}
+let routerServer = null;
+// Painel → Temporadas → Roteador (jobs.php "router"): switched only with no match open, since the hosts' ports depend on it
+async function routerWanted(want) {
+  if (conf.router === false) want = false;
+  if (running.size || rosterRun) return;
+  if (want && !routerServer) await startRouter();
+  if (!want && routerServer) { routerServer.close(); routerServer = null; routerOn = false; log('roteador desligado (o jogo 1 volta para a porta 6667)'); }
+}
+function startRouter() {
+  const server = net.createServer(sock => {
+    const ip = (sock.remoteAddress || '').replace(/^::ffff:/, '');
+    const r = routeOf(ip);
+    const slot = r.job ? r.job.slot : (r.slot || 1);
+    const port = slotPort(slot);
+    const host = (sock.localAddress || '127.0.0.1').replace(/^::ffff:/, '');
+    log('roteador:', ip, '->', r.job ? 'jogo ' + r.job.match : 'nenhum jogo aberto', `(vaga ${slot}, porta ${port}; ${r.why})`);
+    const up = net.connect(port, host === '0.0.0.0' ? '127.0.0.1' : host);
+    sock.setNoDelay(true); up.setNoDelay(true);
+    sock.pipe(up); up.pipe(sock);
+    const end = () => { sock.destroy(); up.destroy(); };
+    sock.on('error', end); up.on('error', e => { log('roteador:', ip, 'porta', port + ':', e.message); end(); });
+    sock.on('close', end); up.on('close', end);
+  });
+  routerServer = server;
+  server.on('error', e => { routerOn = false; routerServer = null; log('roteador NAO abriu na porta', ROUTER_PORT + ':', e.message, '(o jogo 1 fica na 6667, como antes)'); });
+  return new Promise(resolve => {
+    server.once('error', () => resolve());
+    server.listen(ROUTER_PORT, '0.0.0.0', () => { routerOn = true; log('roteador do CM do PC na porta', ROUTER_PORT, '(jogo 1 na porta', SLOT1_PORT + ')'); resolve(); });
+  });
+}
 const slotAddr = slot => slot === 1 ? (conf.webAddr || '10.66.0.1') : `10.66.0.${slot}`;
 
 function runGame(dir, user, jobLines, script, slot = 1) {
@@ -165,7 +215,7 @@ function runGame(dir, user, jobLines, script, slot = 1) {
   const env = { ...process.env, RECOMP_USER_DIR: user, CM0102_LIGA_JOB: jobFile, RECOMP_SCRIPT: script, RECOMP_NO_BOX: '1',
                 // the tactics folder shows only the two clubs' registered tactics (put in the user folder) and takes no new ones
                 RECOMP_LOCKED_FOLDER: 'tactics' };
-  if (slot > 1) env.RECOMP_NET_TCP_PORT = String(slotPort(slot));
+  if (slotPort(slot) !== 6667) env.RECOMP_NET_TCP_PORT = String(slotPort(slot));
   const logFile = fs.openSync(path.join(dir, 'jogo.log'), 'a');
   return spawn(conf.exe, conf.args || [], { cwd: conf.game, env, stdio: ['ignore', logFile, logFile], windowsHide: false });
 }
@@ -374,6 +424,7 @@ async function pump(job) {
   // Presence of each club, as the game sees it (desktop players over Radmin and browsers through the relay).
   if (status && Date.now() - job.lastPresence > 30000) {
     job.lastPresence = Date.now();
+    job.presentCount = (status.present || '').split(',').filter(Boolean).length;
     for (const side of (status.present || '').split(',').filter(Boolean))
       await api('presence.php', { method: 'POST', body: form({ m: job.match, team: side }) }).catch(e => log(e.message));
   }
@@ -556,7 +607,8 @@ async function tick() {
         if (job.exited && !job.stopped) await pump(job);          // what the game wrote before it ended
       } catch (e) { log('jogo', job.match, 'erro ao mandar ao site:', e.message); }
     }
-    const { jobs, roster } = await api('jobs.php?v=' + VERSION + (rosterFailed ? '&roster_wait=1' : ''));
+    const { jobs, roster, router } = await api('jobs.php?v=' + VERSION + (routerOn ? '&router=1' : '') + (rosterFailed ? '&roster_wait=1' : ''));
+    await routerWanted(!!router);
     cleanOld();
     // The site gave up on a match (WO, rescheduled, approved), or it is far past its time, or the game ended.
     for (const job of [...running.values()]) {
@@ -579,7 +631,7 @@ async function tick() {
       if ((!still && !job.resultSent) || tooLong || over || job.exited)
         stopJob(job, over ? 'passou 1 h do inicio (amistoso ou aberto pelo admin)' : !still ? 'o jogo saiu da sala no site (WO, remarcado, ou 1 h sem a partida comecar)' : tooLong ? 'tempo esgotado' : 'o jogo fechou');
       else if (still) {
-        job.info = { ...job.info, interrupt: still.interrupt };
+        job.info = { ...job.info, interrupt: still.interrupt, home: still.home, away: still.away };   // radmin IPs registered meanwhile
         // VAR asked on the site: the host saves the tactics both clubs are using now
         job.varAsked = job.varAsked || new Set();
         const ask = (still.var || []).filter(id => !job.varAsked.has(id));

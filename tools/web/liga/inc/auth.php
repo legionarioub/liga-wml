@@ -22,6 +22,21 @@ function me(): ?array
 }
 
 function is_admin(): bool { return (me()['role'] ?? '') === 'admin'; }
+/* Os IPs do Radmin digitados (até 3, IPv4), como ficam no banco: "26.1.2.3,26.4.5.6"; null se nenhum. Erro se algum não é IP. */
+function radmin_ips_clean(array $list): ?string
+{
+    $out = [];
+    foreach ($list as $ip) {
+        foreach (preg_split('/[\s,;]+/', trim((string)$ip)) as $x) {
+            if ($x === '') continue;
+            if (!filter_var($x, FILTER_VALIDATE_IP, FILTER_FLAG_IPV4)) throw new RuntimeException("\"$x\" não é um IP (exemplo: 26.123.45.67).");
+            $out[$x] = 1;
+        }
+    }
+    if (count($out) > 3) throw new RuntimeException('No máximo 3 IPs do Radmin (um por aparelho).');
+    return $out ? implode(',', array_keys($out)) : null;
+}
+
 /* Abre, abre de novo e cancela jogos do Host Manual: o administrador e o login "host" (papel host, só isso). */
 function can_host(): bool { return in_array(me()['role'] ?? '', ['admin', 'host'], true); }
 function is_mod(): bool { return in_array(me()['role'] ?? '', ['admin', 'mod'], true); }

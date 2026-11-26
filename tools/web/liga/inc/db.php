@@ -135,6 +135,8 @@ function install_schema(PDO $pdo): void
     ensure_column($pdo, 'tactics', 'friendly_tie', 'VARCHAR(40) NULL');
     /* login criado pelo admin com a senha padrão: o técnico troca senha, nome e WhatsApp no primeiro acesso */
     ensure_column($pdo, 'users', 'must_change', 'INT NOT NULL DEFAULT 0');
+    /* até 3 IPs do Radmin do técnico (um por aparelho): o mediador manda a conexão do CM do PC para o jogo do time dele */
+    ensure_column($pdo, 'users', 'radmin_ips', 'VARCHAR(60) NULL');
     /* Amistosos viraram "Host Manual" (o admin abre o jogo de dois times) */
     if (!$pdo->query("SELECT v FROM kv WHERE k = 'mig_host_manual'")->fetchColumn()) {
         $pdo->exec("UPDATE comps SET name = 'Host Manual' WHERE format = 'amistoso'");

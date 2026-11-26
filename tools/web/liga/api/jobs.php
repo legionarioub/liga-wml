@@ -8,6 +8,8 @@ if (!$c['host']) json_out(['error' => 'Só o mediador.'], 403);
 $cur = current_season();
 /* O painel mostra se o mediador está vivo e a versão dele (Painel → Temporadas). */
 kv_set('mediator_seen', (string)time());
+/* o mediador com o roteador do CM do PC (porta 6667 → o jogo do time pelo IP do Radmin): todos os jogos têm o IP do Radmin */
+kv_set('mediator_router', ($_GET['router'] ?? '') === '1' ? '1' : '0');
 kv_set('mediator_version', substr(preg_replace('/[^0-9A-Za-z.\-]/', '', (string)($_GET['v'] ?? 'antiga')), 0, 20) ?: 'antiga');
 friendly_expire();   /* host manual aberto há mais de 1 hora sem terminar volta para "fechado" */
 require_once __DIR__ . '/../inc/taticas_import.php';
@@ -34,7 +36,10 @@ foreach ($rows as $m) {
     $side = function (int $id) use ($sus, $comp, $m) {
         $t = team($id);
         $lim = (int)comp_settings($comp)['yellow_limit'];
-        return ['id' => $id, 'name' => $t['name'], 'game_name' => $t['game_name'] ?: $t['name'],
+        $rad = [];
+        foreach (all('SELECT radmin_ips FROM users WHERE team_id = ? AND radmin_ips IS NOT NULL', [$id]) as $u)
+            foreach (explode(',', $u['radmin_ips']) as $ip) if ($ip !== '') $rad[] = $ip;
+        return ['id' => $id, 'name' => $t['name'], 'game_name' => $t['game_name'] ?: $t['name'], 'radmin' => array_values(array_unique($rad)),
                 'suspended' => array_column($sus[$id]['suspended'] ?? [], 'player'),
                 'injured' => array_column($sus[$id]['injured'] ?? [], 'player'),
                 /* jogos de suspensão/lesão (numa copa, 2 = fora da ida e da volta) e os pendurados (mais um amarelo na ida e
@@ -78,4 +83,4 @@ if ($rs) {
                    'teams' => array_map(fn($t) => ['id' => (int)$t['id'], 'game_name' => $t['game_name'] ?: $t['name']], $teams)];
     }
 }
-json_out(['jobs' => $out, 'roster' => $roster, 'save' => $cur['save_file'], 'now' => time()]);
+json_out(['router' => kv_get('router_enabled') === '1', 'jobs' => $out, 'roster' => $roster, 'save' => $cur['save_file'], 'now' => time()]);

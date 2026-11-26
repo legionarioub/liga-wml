@@ -246,8 +246,10 @@ if ($sib):
         <p><a class="btn big green" href="<?= h(cfg('client_url')) ?>?m=<?= (int)$m['id'] ?>&t=<?= h(user_token((int)me()['id'])) ?>" target="_blank" rel="noopener">▶ Entrar no jogo</a></p>
         <?php $ra = room_addr($m); ?>
         <p class="note">No navegador (botão acima): Jogo em Rede → Juntar-se → digite <b class="addr"><?= h($ra['web']) ?></b>.</p>
-        <?php if ($ra['slot'] > 1): ?><p class="note warn">Este jogo abriu junto com outro, então pelo CM do PC não dá: entre pelo navegador com o endereço
+        <?php if ($ra['slot'] > 1 && !$ra['router']): ?><p class="note warn">Este jogo abriu junto com outro, então pelo CM do PC não dá: entre pelo navegador com o endereço
           <b><?= h($ra['web']) ?></b>.</p><?php endif ?>
+        <?php if ($ra['router'] && empty(me()['radmin_ips'])): ?><p class="note warn">Vai jogar pelo CM do PC? Cadastre o IP do seu Radmin (26.x.x.x) em
+          <a href="conta.php">Minha conta</a>: quando tem dois jogos no mesmo horário, é por ele que o servidor te coloca no jogo certo.</p><?php endif ?>
         <?php if ($ra['radmin']): ?><p class="note">Prefere o CM do seu PC? Ligue o Radmin VPN e entre no jogo de rede do endereço
           <b><?= h($ra['radmin']) ?></b>. O site vê que você entrou do mesmo jeito (não leva WO). O mediador (ABC) espera os dois técnicos e só avança quando os dois times do jogo estiverem lá.
           No jogo: Adicionar Treinador → seu nome → nacionalidade → seu time (só os dois times do jogo aparecem) → Assumir Controlo → Terminar.</p><?php endif ?>

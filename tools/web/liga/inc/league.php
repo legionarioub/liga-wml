@@ -583,7 +583,9 @@ function room_addr(array $m): array
     $live = json_decode($m['live'] ?? '', true) ?: [];
     $web = $live['addr'] ?? (cfg('mediator_web') ?: '10.66.0.1');
     $slot = (int)($live['slot'] ?? 1);
-    return ['web' => $web, 'slot' => $slot, 'radmin' => $slot <= 1 ? (string)cfg('mediator_ip') : ''];
+    /* com o roteador do mediador, o CM do PC entra em qualquer jogo pelo mesmo IP (ele vê o time pelo IP do Radmin) */
+    $router = kv_get('mediator_router') === '1';
+    return ['web' => $web, 'slot' => $slot, 'radmin' => $slot <= 1 || $router ? (string)cfg('mediator_ip') : '', 'router' => $router];
 }
 
 /* As regras de horário entre jogos (em qualquer competição, o Host Manual fora): até 2 jogos no mesmo horário; um

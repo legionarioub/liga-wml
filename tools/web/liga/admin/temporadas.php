@@ -34,6 +34,12 @@ function rules_fields(array $r): void
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     check_csrf();
     $act = $_POST['act'] ?? '';
+    if ($act === 'router') {
+        kv_set('router_enabled', !empty($_POST['on']) ? '1' : '0');
+        flash(!empty($_POST['on']) ? 'Roteador pedido: o mediador liga na próxima vez que não tiver jogo aberto (em até 20 s se estiver livre).'
+                                   : 'Roteador desligado: o mediador desliga na próxima vez que não tiver jogo aberto. O segundo jogo do mesmo horário volta a ser só pelo navegador.');
+        redirect('admin/temporadas.php');
+    }
     if ($act === 'new') {
         $name = trim($_POST['name'] ?? '');
         if ($name === '') { flash('Dê um nome à temporada.', 'err'); redirect('admin/temporadas.php'); }
@@ -94,6 +100,13 @@ $rerr = kv_get('roster_error');
   <?php else: ?>
     <p class="note ok">Mediador conectado (visto há <?= time() - $seen ?> s, versão <?= h($ver) ?>).</p>
   <?php endif ?>
+  <?php $rw = kv_get('router_enabled') === '1'; $ron = kv_get('mediator_router') === '1'; ?>
+  <form method="post" style="display:flex;gap:12px;align-items:center;flex-wrap:wrap"><?= csrf_field() ?>
+    <input type="hidden" name="act" value="router"><input type="hidden" name="on" value="<?= $rw ? '' : '1' ?>">
+    <span><b>Roteador do CM do PC</b> (dois jogos no mesmo horário pelo mesmo IP do Radmin, cada técnico vai para o jogo do time pelo IP do Radmin dele):
+      <?= $ron ? '<span class="badge green">ligado</span>' : '<span class="badge gray">desligado</span>' ?><?= $rw !== $ron ? ' <small class="muted">(' . ($rw ? 'liga' : 'desliga') . ' quando o mediador estiver sem jogo aberto)</small>' : '' ?></span>
+    <button class="btn small <?= $rw ? 'ghost' : 'green' ?>"><?= $rw ? 'Desligar' : 'Ligar' ?></button>
+  </form>
   <?php if ($pending && $rerr): ?><p class="note warn">Última tentativa de ler os elencos falhou: <?= h($rerr) ?>. O mediador tenta de novo a cada 10 minutos.</p><?php endif ?>
 </div>
 <div class="grid2">
