@@ -201,8 +201,7 @@ function match_action(array $m, array $comp, string $act, array $in, array $file
                 throw new RuntimeException('Só dá para marcar dentro do prazo da rodada: ' . date('d/m/Y', $w['start']) . ' a ' . date('d/m/Y H:i', $w['end']) . '.');
             if ($pb = pending_before($m)) throw new RuntimeException(pending_before_msg($pb[0]));
             if ($o = schedule_clash($m, $t))
-                throw new RuntimeException('Já tem jogo marcado às ' . date('H:i', ts($o['sched_at'])) . ' desse dia (' . (team((int)$o['home_id'])['name'] ?? '') . ' x ' .
-                    (team((int)$o['away_id'])['name'] ?? '') . '). Precisa de pelo menos 1 hora de diferença entre um jogo e outro.');
+                throw new RuntimeException(schedule_clash_msg($o));
             if ($m['status'] === 'scheduled') {
                 /* jogo já marcado: o horário combinado continua valendo até o adversário aceitar o novo */
                 if ($st['phase'] !== 'wait') throw new RuntimeException('A sala do jogo já abriu: não dá mais para mudar o horário por aqui.');
@@ -222,7 +221,7 @@ function match_action(array $m, array $comp, string $act, array $in, array $file
             $w = match_window($m);
             if (ts($m['sched_at']) < $w['start'] || ts($m['sched_at']) > $w['end']) throw new RuntimeException('O horário proposto está fora do prazo da rodada. Proponham outro.');
             if ($o = schedule_clash($m, ts($m['sched_at'])))
-                throw new RuntimeException('Enquanto isso marcaram outro jogo às ' . date('H:i', ts($o['sched_at'])) . ': precisa de pelo menos 1 hora de diferença. Proponham outro horário.');
+                throw new RuntimeException('Enquanto isso marcaram outro jogo: ' . schedule_clash_msg($o) . ' Proponham outro horário.');
             upd('matches', ['ok_home' => 1, 'ok_away' => 1, 'status' => 'scheduled', 'change_at' => null, 'change_team' => null], 'id = ?', [$id]);
             logmsg($id, 'Horário confirmado pelos dois: ' . fmt_dt($m['sched_at']));
             return 'Jogo marcado! A sala do jogo abre aqui na hora marcada.';
@@ -234,7 +233,7 @@ function match_action(array $m, array $comp, string $act, array $in, array $file
             $w = match_window($m);
             if ($t < time() + 5 * 60 || $t < $w['start'] || $t > $w['end']) throw new RuntimeException('O novo horário já passou ou está fora do prazo da rodada. Peçam outro.');
             if ($o = schedule_clash($m, $t))
-                throw new RuntimeException('Já tem jogo marcado às ' . date('H:i', ts($o['sched_at'])) . ' desse dia: precisa de pelo menos 1 hora de diferença. Peçam outro horário.');
+                throw new RuntimeException(schedule_clash_msg($o) . ' Peçam outro horário.');
             upd('matches', ['sched_at' => $m['change_at'], 'change_at' => null, 'change_team' => null], 'id = ?', [$id]);
             q('DELETE FROM presence WHERE match_id = ?', [$id]);
             logmsg($id, 'Mudança de horário aceita: agora ' . fmt_dt($m['change_at']));

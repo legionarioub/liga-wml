@@ -586,17 +586,42 @@ function room_addr(array $m): array
     return ['web' => $web, 'slot' => $slot, 'radmin' => $slot <= 1 ? (string)cfg('mediator_ip') : ''];
 }
 
-/* Jogos já marcados perto deste horário (menos de 1 h de diferença), em qualquer competição: um só mediador abre um
- * jogo por vez com o CM do PC, então os horários precisam de folga. O outro jogo do mesmo confronto da copa não conta. */
+/* As regras de horário entre jogos (em qualquer competição, o Host Manual fora): até 2 jogos no mesmo horário; um
+ * horário diferente precisa de 30 min de folga de qualquer outro jogo marcado; e o mediador abre no máximo
+ * mediator_slots jogos ao mesmo tempo (3), contando os que começam até 1 h antes ou depois. Os dois jogos de um
+ * confronto de copa (ida e volta, no mesmo host) contam como um. */
+const SAME_TIME_MAX = 2;
+const SCHEDULE_GAP = 1800;
+const SCHEDULE_RULE = 'Pode ter até 2 jogos no mesmo horário; horários diferentes precisam de pelo menos 30 minutos de diferença.';
 function schedule_clash(array $m, int $t): ?array
 {
     $sib = copa_sibling($m);
+    $same = $near = [];
     foreach (all("SELECT x.* FROM matches x JOIN comps c ON c.id = x.comp_id WHERE x.status IN ('proposed','scheduled') AND x.sched_at IS NOT NULL
-                  AND x.id <> ? AND c.format <> 'amistoso'", [$m['id']]) as $o) {   /* amistoso começa na hora, sem marcar */
+                  AND x.id <> ? AND c.format <> 'amistoso'", [$m['id']]) as $o) {   /* o Host Manual abre na hora, sem marcar */
         if ($sib && (int)$o['id'] === (int)$sib['id']) continue;
-        if (abs(ts($o['sched_at']) - $t) < 3600) return $o;
+        $key = $o['tie'] ? $o['comp_id'] . '-' . $o['tie'] : 'm' . $o['id'];
+        $d = abs(ts($o['sched_at']) - $t);
+        if ($d === 0) $same[$key] = $o;
+        elseif ($d < SCHEDULE_GAP) return $o + ['clash' => 'perto'];
+        if ($d < 3600) $near[$key] = $o;
     }
+    if (count($same) >= SAME_TIME_MAX) return reset($same) + ['clash' => 'cheio'];
+    $slots = (int)(cfg('mediator_slots') ?: 3);
+    if (count($near) >= $slots) return reset($near) + ['clash' => 'servidor'];
     return null;
+}
+
+/* O motivo de um horário recusado por schedule_clash, para o técnico. */
+function schedule_clash_msg(array $o): string
+{
+    $at = date('H:i', ts($o['sched_at']));
+    $game = (team((int)$o['home_id'])['name'] ?? '') . ' x ' . (team((int)$o['away_id'])['name'] ?? '');
+    return match ($o['clash'] ?? '') {
+        'cheio' => "Já tem " . SAME_TIME_MAX . " jogos marcados às $at desse dia. " . SCHEDULE_RULE,
+        'servidor' => 'O servidor abre no máximo ' . (int)(cfg('mediator_slots') ?: 3) . ' jogos ao mesmo tempo, e já tem jogos marcados até 1 hora antes ou depois desse horário. Escolha outro.',
+        default => "Já tem jogo marcado às $at desse dia ($game). " . SCHEDULE_RULE,
+    };
 }
 
 /* Os jogos com a partida rolando agora no mediador (começada, e com notícia dele nos últimos 3 minutos). */
