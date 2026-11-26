@@ -1100,6 +1100,56 @@ static void save_fatigue(void)
         }
 }
 
+/* The players' condition at the end of the match, for the screens of the second opening: its save is made at the
+ * next human turn, after the night's rest, so the tactics screen there showed the next day's condition. condicao.bin:
+ * per player of the match record (the 11 and who came on) the staff id (u32) and the condition in % (the record row
+ * +0x20, the "CON" of the site's statistics), taken when the match is applied. report_start writes it back into the
+ * fitness record (fitness 100%, match condition = it, so get_condition 0x62c590 gives it), dated today so that the
+ * lazy daily update 0x62c680 keeps it. */
+static uint32_t row_of(uint32_t rec, int side, int slot);
+static uint32_t row_staff(uint32_t row);
+static void save_condition(uint32_t rec)
+{
+    char p[1100];
+    out_path(p, sizeof p, "condicao.bin");
+    FILE *f = fopen(p, "wb");
+    if (!f) return;
+    int n = 0;
+    for (int sd = 0; sd < 2; sd++)
+        for (int slot = 0; slot < 20; slot++) {
+            uint32_t row = row_of(rec, sd, slot), st = row_staff(row);
+            if (!st || (slot >= 11 && g_mem[row + 0x32] == 0xff)) continue;   /* on the bench, never came on */
+            int8_t cond = (int8_t)g_mem[row + 0x20];
+            if (cond <= 0 || cond > 100) continue;
+            uint32_t id = rd32(g_mem, st);
+            fwrite(&id, 4, 1, f);
+            fwrite(&cond, 1, 1, f);
+            n++;
+        }
+    fclose(f);
+    fprintf(stderr, "recomp: liga: condition of %d players at the end of the match saved\n", n);
+}
+static void restore_condition(void)
+{
+    char p[1100];
+    out_path(p, sizeof p, "condicao.bin");
+    FILE *f = fopen(p, "rb");
+    if (!f) return;
+    uint32_t base = rd32(g_mem, rd32(g_mem, INJURY)), count = rd32(g_mem, STAFF_COUNT), id;
+    int8_t cond;
+    int n = 0;
+    while (base && fread(&id, 4, 1, f) == 1 && fread(&cond, 1, 1, f) == 1) {
+        if (id >= count) continue;
+        uint32_t fr = base + id * 0x1fu;
+        memcpy(g_mem + fr, g_mem + GAME_DATE, 8);     /* dated today: no daily update over it */
+        wr16(g_mem, fr + 0x08, 10000);
+        wr16(g_mem, fr + 0x0a, (uint16_t)(cond * 100));
+        n++;
+    }
+    fclose(f);
+    fprintf(stderr, "recomp: liga: condition at the end of the match put back for %d players\n", n);
+}
+
 /* The morning of leg 2 (the human turn of that day, before its match day is built, 0x5cccd0): everyone not injured
  * back to 100%, with the fatigue of before leg 1. */
 static void full_condition(void)
@@ -1175,6 +1225,7 @@ RT_WRAP(006b5f00, liga_apply_result)
         write_status("");
         return;
     }
+    save_condition(rec);
     phase = P_REPORT;
     set_msg("jogo terminado, tirando os prints");
     write_status("");
@@ -1725,6 +1776,7 @@ static void report_start(void)
     done = 1;
     uint32_t a[1] = {staff};
     if (call_this(FN_IS_HOLIDAY, rd32(g_mem, HUMANS), 1, a)) holiday(staff, 0);
+    restore_condition();
     record_index = report_record;
     phase = P_REPORT;
     step = 0;
