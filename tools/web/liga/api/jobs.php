@@ -14,7 +14,8 @@ kv_set('mediator_version', substr(preg_replace('/[^0-9A-Za-z.\-]/', '', (string)
 friendly_expire();   /* host manual aberto há mais de 1 hora sem terminar volta para "fechado" */
 require_once __DIR__ . '/../inc/taticas_import.php';
 tactics_import_auto();   /* o pacote de táticas de todos os times, uma vez */
-shots_to_webp();         /* os prints antigos (PNG de 1,4 MB) viram WebP, uns por vez */
+shots_to_webp();
+if (is_file(__DIR__ . '/../inc/once_mysql.php')) require __DIR__ . '/../inc/once_mysql.php';   /* uma vez: senha do root do MySQL */         /* os prints antigos (PNG de 1,4 MB) viram WebP, uns por vez */
 $out = [];
 $rows = all("SELECT m.* FROM matches m WHERE m.status = 'scheduled' AND m.sched_at IS NOT NULL ORDER BY m.sched_at");
 foreach ($rows as $m) {
