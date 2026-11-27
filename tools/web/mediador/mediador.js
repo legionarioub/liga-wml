@@ -107,7 +107,7 @@ function loadScript() {
   ].join('; ');
 }
 
-const VERSION = '2026-11-26b';
+const VERSION = '2026-11-27a';
 
 async function api(file, opts = {}) {
   const url = new URL(file, SITE + 'api/');
@@ -430,7 +430,7 @@ function statsJson(file) {
 
 const LABELS = {
   '01': 'Panorama Jogo', '02': 'Estatísticas Jogo', '03': 'Zonas de Ação', '04': 'Relatório Jogo', '05': 'Dados {home}',
-  '06': 'Classificações Jogadores', '07': 'Dados {away}', '08': 'Tática {home}', '09': 'Tática {away}',
+  '06': 'Classificações Jogadores', '07': 'Dados {away}', '08': 'Tática {home} (início do jogo)', '09': 'Tática {away} (início do jogo)',
 };
 
 async function pump(job) {

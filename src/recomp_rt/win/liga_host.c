@@ -1108,10 +1108,10 @@ static void save_fatigue(void)
  * lazy daily update 0x62c680 keeps it. */
 static uint32_t row_of(uint32_t rec, int side, int slot);
 static uint32_t row_staff(uint32_t row);
-static void save_condition(uint32_t rec)
+static void save_condition(uint32_t rec, const char *name)
 {
     char p[1100];
-    out_path(p, sizeof p, "condicao.bin");
+    out_path(p, sizeof p, name);
     FILE *f = fopen(p, "wb");
     if (!f) return;
     int n = 0;
@@ -1129,10 +1129,10 @@ static void save_condition(uint32_t rec)
     fclose(f);
     fprintf(stderr, "recomp: liga: condition of %d players at the end of the match saved\n", n);
 }
-static void restore_condition(void)
+static void restore_condition(const char *name)
 {
     char p[1100];
-    out_path(p, sizeof p, "condicao.bin");
+    out_path(p, sizeof p, name);
     FILE *f = fopen(p, "rb");
     if (!f) return;
     uint32_t base = rd32(g_mem, rd32(g_mem, INJURY)), count = rd32(g_mem, STAFF_COUNT), id;
@@ -1225,7 +1225,7 @@ RT_WRAP(006b5f00, liga_apply_result)
         write_status("");
         return;
     }
-    save_condition(rec);
+    save_condition(rec, "condicao.bin");
     phase = P_REPORT;
     set_msg("jogo terminado, tirando os prints");
     write_status("");
@@ -1349,7 +1349,15 @@ static void report_screens(uint64_t now)
             }
             want_open = s->kind == 'o' ? S_OPEN_DETAILS : S_OPEN_TACTICS;
             want_club = s->x ? club_away : club_home;
-            if (s->kind == 't' && report_mode) restore_blk(want_club, s->x ? "tatica_visitante.blk" : "tatica_mandante.blk");
+            if (s->kind == 't' && report_mode) {
+                /* the kick-off's tactic (formation and eleven as the coach set them), else the one of the end */
+                const char *ini = s->x ? "tatica_visitante_inicio.blk" : "tatica_mandante_inicio.blk";
+                char q[1100];
+                out_path(q, sizeof q, ini);
+                FILE *t = fopen(q, "rb");
+                if (t) fclose(t);
+                restore_blk(want_club, t ? ini : (s->x ? "tatica_visitante.blk" : "tatica_mandante.blk"));
+            }
             nudge_at = now + 3000;
             return;
         }
@@ -1484,6 +1492,19 @@ static void live_tick(void)
     uint32_t e = our_entry(), eng = e ? rd32(g_mem, e + 0x57) : 0;
     uint32_t rec = e ? rd32(g_mem, e + 0x5f) : 0, fix = eng ? rd32(g_mem, eng + 0x4792u) : 0;
     if (!eng || !rec || !fix || entry_over(e) || !is_our(fix)) return;
+    {
+        /* The kick-off (the first step of the match): the coaches' tactics as MATCH_MAN::init 0x6db869 copied them into
+         * the engine, and the players' condition, for the tactics screens of the second opening (the formation and the
+         * eleven as each coach set them, before any change or substitution). Leg 1 only in a cup tie (its screens). */
+        static int kick_saved;
+        if (!kick_saved && cur_leg != 2 && (int16_t)rd16(g_mem, eng + ENG_CLOCK) > 0) {   /* the ball is rolling */
+            kick_saved = 1;
+            save_blk(eng + 0x91e2u, "tatica_mandante_inicio.blk");
+            save_blk(eng + 0x91e2u + 0x18e3u, "tatica_visitante_inicio.blk");
+            save_condition(rec, "condicao_inicio.bin");
+            fprintf(stderr, "recomp: liga: tactics of the kick-off saved (minute %d)\n", (int16_t)rd16(g_mem, eng + ENG_CLOCK) / 11 + 1);
+        }
+    }
     live_at = t;
     live_started = 1;
     if (!end_state) live_minute = (int16_t)rd16(g_mem, eng + ENG_CLOCK) / 11 + 1;
@@ -1776,7 +1797,14 @@ static void report_start(void)
     done = 1;
     uint32_t a[1] = {staff};
     if (call_this(FN_IS_HOLIDAY, rd32(g_mem, HUMANS), 1, a)) holiday(staff, 0);
-    restore_condition();
+    /* the tactics screens show the kick-off: the condition at the kick-off (condicao_inicio.bin), else the end's */
+    {
+        char q[1100];
+        out_path(q, sizeof q, "condicao_inicio.bin");
+        FILE *t = fopen(q, "rb");
+        if (t) fclose(t);
+        restore_condition(t ? "condicao_inicio.bin" : "condicao.bin");
+    }
     record_index = report_record;
     phase = P_REPORT;
     step = 0;
