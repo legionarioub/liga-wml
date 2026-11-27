@@ -283,7 +283,8 @@ function next_ko_stage(array $comp): string
 
 /* ---------- classificação ---------- */
 
-function standings(array $comp): array
+/* $geral: todos os times numa tabela só (a "Geral" do Copa Fácil), com os mesmos critérios de desempate. */
+function standings(array $comp, bool $geral = false): array
 {
     $s = comp_settings($comp);
     $ok = $s['count_preliminary'] ? PLAYED : ['approved', 'wo'];
@@ -306,7 +307,7 @@ function standings(array $comp): array
     }
     $tb = teams_by_id();
     $groups = [];
-    foreach ($rows as $r) $groups[$comp['format'] === 'league' ? '' : $r['grp']][] = $r;
+    foreach ($rows as $r) $groups[$geral || $comp['format'] === 'league' ? '' : $r['grp']][] = $r;
     ksort($groups);
     foreach ($groups as &$g) usort($g, fn($a, $b) => [$b['p'], $b['v'], $b['gp'] - $b['gc'], $b['gp'], $tb[$a['team_id']]['name'] ?? '']
         <=> [$a['p'], $a['v'], $a['gp'] - $a['gc'], $a['gp'], $tb[$b['team_id']]['name'] ?? '']);

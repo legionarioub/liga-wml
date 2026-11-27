@@ -64,8 +64,14 @@ if ($comp['format'] === 'copa'):
   <?php endforeach ?>
   </div>
 <?php else:
-    $tables = standings($comp); ?>
+    $multi = count(standings($comp)) > 1;    /* com grupos: "Por grupo" ou "Geral" (todos numa tabela, como no Copa Fácil) */
+    $geral = $multi && ($_GET['v'] ?? '') === 'geral';
+    $tables = standings($comp, $geral);
+    $tab = fn(string $v) => '?' . http_build_query(array_merge($_GET, ['v' => $v])); ?>
   <h1>Classificação</h1>
+  <?php if ($multi): ?>
+    <div class="br-tabs"><a class="<?= $geral ? '' : 'on' ?>" href="<?= h($tab('grupos')) ?>">Por grupo</a><a class="<?= $geral ? 'on' : '' ?>" href="<?= h($tab('geral')) ?>">Geral</a></div>
+  <?php endif ?>
   <?php if (!empty($s['count_preliminary'])): ?><p class="muted">Inclui resultados preliminares (ainda não aprovados pela moderação).</p><?php endif ?>
   <div class="grid-auto" style="grid-template-columns: repeat(auto-fill, minmax(min(100%, 540px), 1fr))">
   <?php foreach ($tables as $g => $rows): ?>
@@ -75,7 +81,7 @@ if ($comp['format'] === 'copa'):
         <tr><th>Pos</th><th class="t">Equipes</th><th>Pts</th><th>J</th><th>V</th><th>E</th><th>D</th><th>GP</th><th>GC</th><th>SG</th><th>%</th><th>Últimos</th></tr>
         <?php foreach ($rows as $i => $r): $t = $tb[$r['team_id']]; ?>
         <tr>
-          <td><span class="pos <?= $i < $q ? 'q' : '' ?>"><?= $i + 1 ?></span></td>
+          <td><span class="pos <?= !$geral && $i < $q ? 'q' : '' ?>"><?= $i + 1 ?></span></td>
           <td class="t"><a href="time.php?id=<?= (int)$t['id'] ?>"><?= team_logo($t, 26) ?><?= h($t['name']) ?></a></td>
           <td><b class="pts"><?= $r['p'] ?></b></td><td><?= $r['j'] ?></td><td><?= $r['v'] ?></td><td><?= $r['e'] ?></td><td><?= $r['d'] ?></td>
           <td><?= $r['gp'] ?></td><td><?= $r['gc'] ?></td><td><?= $r['gp'] - $r['gc'] ?></td>
