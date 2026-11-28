@@ -2,12 +2,8 @@
 # git: the workflow takes them from site-assets.zip on the newest release (tools/release/make_release.sh).
 name: Site
 
+# Liga WML: o site do projeto original (Bosman Edition) não é publicado daqui; só roda se alguém mandar à mão.
 on:
-  push:
-    branches: [main]
-    paths: ["site/**", ".github/workflows/pages.yml"]
-  release:
-    types: [published]
   workflow_dispatch:
 
 permissions:

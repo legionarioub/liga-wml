@@ -1,3 +1,5 @@
+> Este é o histórico do projeto original, o [CM 01/02: Bosman Edition](https://github.com/maxevans60/cm0102-bosman-edition), de onde vem a base recompilada do jogo. O que é da Liga WML está no histórico de commits deste repositório.
+
 # Changelog
 
 CM 01/02 Bosman Edition uses semantic versioning. A patch release (0.1.1) fixes bugs. A minor release (0.2.0) adds features. A major release (1.0.0 and later) can break saved games or settings. Releases below 1.0.0 are test releases.
