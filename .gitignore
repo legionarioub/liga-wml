@@ -19,3 +19,4 @@ build-*/
 
 # Claude workflow files (skills, hooks, settings) live outside the repo.
 .claude/
+tests/seasons/rules_report_expected/changing-2020-all-noargentina-noaustralia-nobelgium-nobrazil-nocroatia-nodenmark-nofinland-nofrance-nogermany-nogreece-noholland-noitaly-nojapan-nonorthern_ireland-nonorway-spain-portugal.tsv
