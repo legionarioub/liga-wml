@@ -1,0 +1,17 @@
+ATUALIZACAO AUTOMATICA DA VPS
+=============================
+
+O Claude trabalha no seu PC e as atualizacoes chegam sozinhas na VPS:
+  PC  D:\cm0102-web\deploy   <-- Syncthing -->   VPS  C:\liga-deploy
+  na VPS, a janela "Liga - Atualizador" aplica cada atualizacao (site, jogo no navegador, mediador, relay)
+  e o resultado volta para o PC (D:\cm0102-web\deploy\resultado), onde o Claude confere.
+
+INSTALAR (uma vez):
+ 1. No PC: duplo clique em  D:\cm0102-web\atualizador\configurar-pc.bat
+    (instala o Syncthing no PC e cria a pasta D:\cm0102-web\instalar-na-vps)
+ 2. Copie a pasta  D:\cm0102-web\instalar-na-vps  para a VPS (Area de Trabalho Remota: copiar e colar)
+ 3. Na VPS: duplo clique em  instalar-vps.bat  (dessa pasta)
+Pronto: em 1 ou 2 minutos os dois se acham sozinhos. Nao precisa parear nada.
+
+Na VPS ficam abrindo sozinhos com o Windows: Syncthing (escondido) e "Liga - Atualizador".
+O mediador so e reiniciado numa atualizacao quando nao tem jogo rodando.
