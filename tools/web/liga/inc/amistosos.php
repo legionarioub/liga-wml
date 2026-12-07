@@ -104,7 +104,8 @@ function friendly_expire(): void
 /* ---------- Host Manual: o administrador escolhe o time da casa e o de fora e abre o host na hora, um jogo só. As
  * regras são as dos amistosos de antes: 1 hora para jogar, não conta para nada, prints (se ligados), as táticas
  * cadastradas dos dois times, entrar no jogo com o login do time. ---------- */
-function host_manual_open(int $home, int $away): int
+/* $two: ida e volta no mesmo save (como na copa): o $home joga em casa a ida, o $away em casa a volta. */
+function host_manual_open(int $home, int $away, bool $two = false): int
 {
     require_login();
     if (!can_host()) throw new RuntimeException('Só o administrador ou o login do host abre jogos do Host Manual.');
@@ -116,10 +117,14 @@ function host_manual_open(int $home, int $away): int
         throw new RuntimeException('Um desses times já está num host aberto agora.');
     $rid = (int)val('SELECT id FROM rounds WHERE comp_id = ? ORDER BY num LIMIT 1', [$fc['id']]);
     $n = (int)val('SELECT COUNT(DISTINCT tie) FROM matches WHERE comp_id = ?', [$fc['id']]) + 1;
-    $id = ins('matches', ['comp_id' => $fc['id'], 'round_id' => $rid, 'num' => $n . 'H', 'home_id' => $home, 'away_id' => $away, 'leg' => 1,
-        'tie' => 'H' . $n . '-' . substr(md5((string)microtime(true)), 0, 4),
-        'status' => 'scheduled', 'sched_at' => date('Y-m-d H:i:00'), 'ok_home' => 1, 'ok_away' => 1, 'interrupt_req' => 0]);
-    logmsg($id, 'Host manual aberto por ' . (me()['name'] ?? 'admin') . ': ' . team($home)['name'] . ' x ' . team($away)['name']);
+    $tie = 'H' . $n . '-' . substr(md5((string)microtime(true)), 0, 4);
+    $row = ['comp_id' => $fc['id'], 'round_id' => $rid, 'tie' => $tie, 'status' => 'scheduled', 'sched_at' => date('Y-m-d H:i:00'),
+            'ok_home' => 1, 'ok_away' => 1, 'interrupt_req' => 0];
+    $id = ins('matches', $row + ['num' => $n . 'H', 'home_id' => $home, 'away_id' => $away, 'leg' => 1]);
+    if ($two) $id2 = ins('matches', $row + ['num' => $n . 'V', 'home_id' => $away, 'away_id' => $home, 'leg' => 2]);
+    logmsg($id, 'Host manual aberto por ' . (me()['name'] ?? 'admin') . ': ' . team($home)['name'] . ' x ' . team($away)['name']
+        . ($two ? ' (ida; a volta, ' . team($away)['name'] . ' x ' . team($home)['name'] . ', no mesmo save logo depois)' : ''));
+    if ($two) logmsg($id2, 'Host manual (volta) aberto junto com a ida');
     return $id;
 }
 
@@ -135,15 +140,22 @@ function host_manual_action(string $act, int $id): string
         if (!in_array($m['status'], ['pending', 'challenge'], true)) throw new RuntimeException('Este jogo não está fechado para abrir de novo.');
         $slots = (int)(cfg('mediator_slots') ?: 3);
         if (mediator_busy() >= $slots) throw new RuntimeException("As $slots salas do mediador estão ocupadas agora. Tente daqui a pouco.");
-        upd('matches', ['status' => 'scheduled', 'sched_at' => date('Y-m-d H:i:00'), 'ok_home' => 1, 'ok_away' => 1, 'interrupt_req' => 0, 'kicked_off' => null, 'live' => null], 'id = ?', [$id]);
-        q('DELETE FROM presence WHERE match_id = ?', [$id]);
+        /* ida e volta: os jogos ainda sem resultado abrem juntos */
+        foreach ($m['tie'] ? friendly_legs($m) : [$m] as $l) {
+            if (!in_array($l['status'], ['pending', 'challenge'], true)) continue;
+            upd('matches', ['status' => 'scheduled', 'sched_at' => date('Y-m-d H:i:00'), 'ok_home' => 1, 'ok_away' => 1, 'interrupt_req' => 0, 'kicked_off' => null, 'live' => null], 'id = ?', [(int)$l['id']]);
+            q('DELETE FROM presence WHERE match_id = ?', [(int)$l['id']]);
+        }
         logmsg($id, 'Host manual aberto de novo por ' . (me()['name'] ?? 'admin'));
         return 'Host aberto de novo: o mediador abre o jogo em instantes (1 hora para jogar).';
     }
     if ($act === 'h_cancel') {
         if (in_array($m['status'], PLAYED, true) || $m['status'] === 'cancelled') throw new RuntimeException('Este jogo já terminou.');
-        upd('matches', ['status' => 'cancelled', 'sched_at' => null, 'live' => null], 'id = ?', [$id]);
-        q('DELETE FROM presence WHERE match_id = ?', [$id]);
+        foreach ($m['tie'] ? friendly_legs($m) : [$m] as $l) {
+            if (in_array($l['status'], PLAYED, true) || $l['status'] === 'cancelled') continue;
+            upd('matches', ['status' => 'cancelled', 'sched_at' => null, 'live' => null], 'id = ?', [(int)$l['id']]);
+            q('DELETE FROM presence WHERE match_id = ?', [(int)$l['id']]);
+        }
         logmsg($id, 'Host manual cancelado por ' . (me()['name'] ?? 'admin') . ($m['kicked_off'] ? ' (a partida tinha começado)' : ''));
         return 'Jogo cancelado: o mediador fecha o host.';
     }

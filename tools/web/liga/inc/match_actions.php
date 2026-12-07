@@ -108,7 +108,7 @@ function save_result(array $m, array $r, string $source): void
     }
     if ($off > 0) { $hg += (int)$m['part_hg']; $ag += (int)$m['part_ag']; }
     $report = $r['report'] ?? null;
-    if ($off > 0 && is_array($report)) $report['parts'] = array_merge($prev['parts'] ?? [], [['from' => $off + 1, 'to' => 90, 'hg' => (int)$r['hg'], 'ag' => (int)$r['ag']]]);
+    if ($off > 0 && is_array($report)) $report['parts'] = array_merge($prev['parts'] ?? [], [['from' => $off + 1, 'to' => part_end($off), 'hg' => (int)$r['hg'], 'ag' => (int)$r['ag']]]);
     db()->beginTransaction();
     upd('matches', ['hg' => $hg, 'ag' => $ag, 'hp' => $pen('hp'), 'ap' => $pen('ap'), 'status' => 'preliminary', 'finished_at' => now(),
         'wo_team' => null, 'report' => json_encode($report, JSON_UNESCAPED_UNICODE), 'interrupt_req' => 0], 'id = ?', [$m['id']]);
@@ -151,11 +151,66 @@ function save_part(array $m, array $r, string $source): void
     $parts = array_merge($prev['parts'] ?? [], [['from' => $off + 1, 'to' => $total, 'hg' => (int)$r['hg'], 'ag' => (int)$r['ag'],
         'drops' => $r['report']['drops'] ?? []]]);
     upd('matches', ['status' => 'pending', 'sched_at' => null, 'prop_team' => null, 'ok_home' => 0, 'ok_away' => 0, 'reschedules' => (int)$m['reschedules'] + 1,
-        'part_min' => $total, 'part_hg' => $hg, 'part_ag' => $ag, 'kicked_off' => null, 'live' => null, 'interrupt_req' => 0,
+        'part_min' => $total, 'part_hg' => $hg, 'part_ag' => $ag, 'kicked_off' => null, 'live' => null, 'interrupt_req' => 0, 'end_ok' => null,
         'part_data' => json_encode(['events' => $events, 'parts' => $parts], JSON_UNESCAPED_UNICODE)], 'id = ?', [$m['id']]);
     q('DELETE FROM presence WHERE match_id = ?', [$m['id']]);
     logmsg((int)$m['id'], "Partida interrompida aos {$total}' (desconexão), placar parcial $hg x $ag ($source). Faltam " . (90 - $total) .
-        ' minutos: no jogo remarcado valem só os minutos 1 a ' . (90 - $total) . ' (' . ($total + 1) . "' a 90' na súmula).");
+        ' minutos (+' . PART_EXTRA . ' de acréscimo): no jogo remarcado valem só os minutos 1 a ' . part_limit($total) . ' (' . ($total + 1) . "' a " . part_end($total) . "' na súmula).");
+}
+
+/* O host caiu no meio da partida (o mediador ou o CM fecharam): o que foi jogado não se perde. O último retrato do ao
+ * vivo (data/aovivo/<jogo>.json: placar, gols, cartões, estatísticas e narração até o minuto em que parou) vira a
+ * primeira parte, como numa partida interrompida por desconexão, e o jogo abre de novo na hora, só com os minutos que
+ * faltam; no fim a súmula soma as duas partes. Devolve a mensagem ou lança RuntimeException. */
+function resume_from_live(array $m, string $source): string
+{
+    if ($m['status'] !== 'scheduled' || !$m['kicked_off']) throw new RuntimeException('Este jogo não está com a partida em andamento.');
+    $sib = copa_sibling($m);
+    $legs = array_filter([$m, $sib && $sib['status'] === 'scheduled' ? $sib : null]);
+    $best = null;
+    foreach ($legs as $g) {
+        $d = json_decode((string)@file_get_contents(__DIR__ . '/../data/aovivo/' . (int)$g['id'] . '.json'), true);
+        if (!$d || !empty($d['over']) || (int)($d['offset'] ?? 0) !== (int)$g['part_min']) continue;
+        if ((int)($d['updated'] ?? 0) < ts($m['sched_at']) - 120) continue;          /* de uma tentativa anterior */
+        if (!$best || $d['updated'] > $best[1]['updated']) $best = [$g, $d];
+    }
+    if (!$best) throw new RuntimeException('Não há registro ao vivo desta partida para continuar dele.');
+    [$g, $d] = $best;
+    $min = (int)$d['minute'];
+    if ($min < 1 || (int)$g['part_min'] + $min > 89) throw new RuntimeException("A partida parou no minuto $min: não dá para continuar dele.");
+    $off = (int)$g['part_min'];
+    save_part($g, ['hg' => (int)$d['hg'], 'ag' => (int)$d['ag'], 'events' => $d['events'] ?? [], 'interrupted' => $min,
+                   'report' => ['drops' => [], 'source' => $source, 'host_crash' => 1]], $source);
+    $g = one('SELECT * FROM matches WHERE id = ?', [$g['id']]);
+    save_stats($g, ['teams' => $d['teams'] ?? [], 'players' => $d['players'] ?? [], 'lines' => $d['lines'] ?? [], 'offset' => $off, 'to' => $off + $min]);
+    copa_sync((int)$g['id']);
+    /* abre de novo agora, por 1 hora (como "Abrir agora"): os técnicos ainda estão lá */
+    $set = ['status' => 'scheduled', 'sched_at' => date('Y-m-d H:i:00'), 'ok_home' => 1, 'ok_away' => 1, 'prop_team' => null,
+            'quick_until' => date('Y-m-d H:i:00', time() + 3600), 'quick_key' => $m['quick_key'] ?: bin2hex(random_bytes(16)),
+            'interrupt_req' => 0, 'kicked_off' => null, 'live' => null];
+    foreach ($legs as $x) upd('matches', $set, 'id = ?', [(int)$x['id']]);
+    $total = $off + $min;
+    logmsg((int)$m['id'], "O host caiu aos {$total}': placar, gols, cartões e estatísticas até aí guardados ({$d['hg']} x {$d['ag']} nesta parte). " .
+        'O jogo abriu de novo com os ' . (90 - $total) . ' minutos que faltam + ' . PART_EXTRA . ' de acréscimo; a súmula soma as partes.');
+    return "Guardado até os {$total}' e o jogo aberto de novo com os " . (90 - $total) . ' minutos que faltam + ' . PART_EXTRA . ' de acréscimo (o mediador prepara em 1 a 3 min).';
+}
+
+/* Partida interrompida (desconexão ou o host caiu): os dois técnicos aceitaram terminar ali, ou a moderação decidiu. O
+ * placar, os eventos e as estatísticas da parte jogada viram o resultado (preliminar, como qualquer outro); se a
+ * continuação estava aberta, o mediador vê que o jogo saiu da sala e fecha o host. */
+function can_end_here(array $m): bool
+{
+    return (int)$m['part_min'] > 0 && ($m['status'] === 'pending' || $m['status'] === 'scheduled' && !$m['kicked_off']);
+}
+function finish_from_part(array $m, string $source): void
+{
+    $prev = json_decode($m['part_data'] ?? '', true) ?: [];
+    save_result($m, ['hg' => 0, 'ag' => 0, 'events' => [], 'report' => null], $source);
+    $report = ['source' => $source, 'ended_early' => (int)$m['part_min'], 'parts' => $prev['parts'] ?? []];
+    upd('matches', ['report' => json_encode($report, JSON_UNESCAPED_UNICODE), 'end_ok' => null, 'kicked_off' => null, 'live' => null, 'quick_until' => null],
+        'id = ?', [$m['id']]);
+    q('DELETE FROM presence WHERE match_id = ?', [$m['id']]);
+    logmsg((int)$m['id'], "Partida encerrada aos {$m['part_min']}' ($source): vale o placar parcial {$m['part_hg']} x {$m['part_ag']}");
 }
 
 /* Linhas do formulário de súmula ("Jogador; tipo; minuto" por linha) para eventos. */
@@ -327,6 +382,27 @@ function match_action(array $m, array $comp, string $act, array $in, array $file
             if (($sib = copa_sibling($m)) && !in_array($sib['status'], PLAYED, true)) upd('matches', $set, 'id = ?', [(int)$sib['id']]);
             logmsg($id, 'Administrador abriu o jogo agora, até ' . date('H:i', strtotime($until)));
             return 'Jogo aberto agora até ' . date('H:i', strtotime($until)) . '. O mediador prepara o jogo de rede (1 a 3 min) e fecha sozinho em 1 hora. O link do jogo (abaixo, em Moderação) é público: quem abre assiste ao vivo; para jogar, cada técnico entra com o login dele.';
+        case 'end_here':
+            if (!can_end_here($m)) throw new RuntimeException('Este jogo não é uma partida interrompida esperando a continuação.');
+            if ($mod && !$mine) { finish_from_part($m, 'moderação'); return 'Partida encerrada com o placar parcial.'; }
+            $need_owner();
+            $ok = array_filter(explode(',', (string)$m['end_ok']));
+            if (!in_array($side, $ok, true)) $ok[] = $side;
+            if (in_array('home', $ok, true) && in_array('away', $ok, true)) {
+                finish_from_part($m, 'os dois técnicos aceitaram terminar ali');
+                return 'Os dois aceitaram: a partida terminou com o placar parcial e foi para a moderação.';
+            }
+            upd('matches', ['end_ok' => implode(',', $ok)], 'id = ?', [$id]);
+            logmsg($id, team($mine)['name'] . " aceitou terminar a partida aos {$m['part_min']}' com o placar parcial");
+            return 'Você aceitou terminar aqui. Falta o adversário aceitar; até lá vale a continuação.';
+        case 'end_here_no':
+            $need_owner();
+            $ok = array_values(array_diff(array_filter(explode(',', (string)$m['end_ok'])), [$side]));
+            upd('matches', ['end_ok' => $ok ? implode(',', $ok) : null], 'id = ?', [$id]);
+            return 'Você retirou o aceite.';
+        case 'live_resume':
+            if (!is_admin()) throw new RuntimeException('Só o administrador faz isso.');
+            return resume_from_live($m, 'administrador: o host caiu');
         case 'quick_cancel':
             /* Cancelar o jogo aberto agora pelo administrador: volta para "a marcar" como estava antes; o mediador vê que o
              * jogo saiu da sala e fecha o host (uma partida começada é descartada: nada vai para a súmula). */

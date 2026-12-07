@@ -6,6 +6,11 @@
  * GET ?m=ID[&n=LINHAS_JA_VISTAS], público: a mesma coisa, com as linhas de narração a partir da n-ésima. */
 require __DIR__ . '/_api.php';
 
+function team_kit(int $id): ?array
+{
+    $t = one('SELECT kit_fg, kit_bg FROM teams WHERE id = ?', [$id]);
+    return $t && $t['kit_fg'] && $t['kit_bg'] ? ['fg' => $t['kit_fg'], 'bg' => $t['kit_bg']] : null;
+}
 function aovivo_file(int $id): string { return __DIR__ . '/../data/aovivo/' . $id . '.json'; }
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
@@ -26,7 +31,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         foreach (['fg', 'bg'] as $k)
             if (preg_match('/^#[0-9a-f]{6}$/i', (string)($in['colours'][$sd][$k] ?? ''))) $d['colours'][$sd][$k] = $in['colours'][$sd][$k];
     foreach (array_slice((array)($in['players'] ?? []), 0, 44) as $p) $d['players'][] = $num($p);
-    foreach (array_slice((array)($in['lines'] ?? []), 0, 1500) as $l) $d['lines'][] = [(int)($l[0] ?? 0), (int)($l[1] ?? 0), $clean($l[2] ?? '')];
+    /* [minuto, id do lance, texto, ms em que a linha apareceu no jogo do host (desde a primeira)] */
+    foreach (array_slice((array)($in['lines'] ?? []), 0, 1500) as $l) $d['lines'][] = [(int)($l[0] ?? 0), (int)($l[1] ?? 0), $clean($l[2] ?? ''), (int)($l[3] ?? -1)];
+    $d['v'] = (int)round(microtime(true) * 1000);   /* a versão: a página espera por uma mais nova (GET &wait=1&v=) */
+    /* as cores ficam no time: a tela já abre com elas, antes de a partida começar */
+    foreach (['home' => (int)$m['home_id'], 'away' => (int)$m['away_id']] as $sd => $tid)
+        if (!empty($d['colours'][$sd])) upd('teams', ['kit_fg' => $d['colours'][$sd]['fg'], 'kit_bg' => $d['colours'][$sd]['bg']], 'id = ?', [$tid]);
     $f = aovivo_file((int)$m['id']);
     if (!is_dir(dirname($f))) @mkdir(dirname($f), 0775, true);
     file_put_contents($f . '.tmp', json_encode($d, JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE));
@@ -36,13 +46,37 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
 $m = api_match();
 $f = aovivo_file((int)$m['id']);
+/* &wait=1&v=VERSÃO: segura a resposta até chegar uma versão mais nova (no máximo 20 s), para a página receber cada
+ * atualização na hora, sem ficar perguntando. A sessão é solta antes, para não travar o resto do site do visitante. */
+if (!empty($_GET['wait'])) {
+    session_write_close();
+    $since = (float)($_GET['v'] ?? 0);
+    $until = microtime(true) + 20;
+    while (microtime(true) < $until) {
+        clearstatcache(true, $f);
+        if (is_file($f) && filemtime($f) * 1000 + 999 >= $since) {
+            $peek = json_decode((string)@file_get_contents($f), true);
+            if ($peek && (int)($peek['v'] ?? 0) > $since) break;
+        }
+        usleep(150000);
+    }
+}
 $d = is_file($f) ? (json_decode((string)file_get_contents($f), true) ?: null) : null;
+$m = api_match();   /* de novo: o jogo pode ter mudado durante a espera */
+/* as cores de partidas de antes desta versão: guardadas nos times quando a tela é aberta */
+if ($d && !empty($d['colours']))
+    foreach (['home' => (int)$m['home_id'], 'away' => (int)$m['away_id']] as $sd => $tid)
+        if (!empty($d['colours'][$sd]) && !team_kit($tid)) upd('teams', ['kit_fg' => $d['colours'][$sd]['fg'], 'kit_bg' => $d['colours'][$sd]['bg']], 'id = ?', [$tid]);
+/* dados de uma tentativa anterior deste jogo (aberto de novo, remarcado): não valem para a partida de agora */
+if ($d && $m['status'] === 'scheduled' && $m['sched_at'] && (int)($d['updated'] ?? 0) < ts($m['sched_at']) - 120) $d = null;
 $comp = one('SELECT * FROM comps WHERE id = ?', [$m['comp_id']]);
 $st = match_state($m, $comp);
 $round = one('SELECT * FROM rounds WHERE id = ?', [$m['round_id']]);
 $out = ['m' => (int)$m['id'], 'status' => $m['status'], 'phase' => $st['phase'], 'home' => team((int)$m['home_id'])['name'], 'away' => team((int)$m['away_id'])['name'],
         'competition' => $comp['name'], 'round' => $round['title'] ?? '', 'ready' => room_ready($m),
-        'present' => array_values(array_map(fn($t) => (int)$t === (int)$m['home_id'] ? 'home' : 'away', array_keys($st['present']))), 'game_date' => $round['game_date'] ?? '', 'now' => time(), 'data' => null, 'results' => []];
+        'present' => array_values(array_map(fn($t) => (int)$t === (int)$m['home_id'] ? 'home' : 'away', array_keys($st['present']))), 'game_date' => $round['game_date'] ?? '', 'now' => time(), 'data' => null, 'results' => [],
+        /* as cores dos dois times, do save (guardadas no time): a tela já abre com as certas */
+        'colours' => array_filter(['home' => team_kit((int)$m['home_id']), 'away' => team_kit((int)$m['away_id'])])];
 /* "Últimos Resultados": os outros jogos já terminados da competição, os mais recentes primeiro (a cada 30 s basta) */
 if (empty($_GET['n']) || (int)($_GET['r'] ?? 0)) {
     foreach (all("SELECT m.hg, m.ag, m.status, h.name home, a.name away, r.title FROM matches m JOIN teams h ON h.id = m.home_id JOIN teams a ON a.id = m.away_id

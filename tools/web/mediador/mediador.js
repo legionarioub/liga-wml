@@ -107,7 +107,7 @@ function loadScript() {
   ].join('; ');
 }
 
-const VERSION = '2026-11-27a';
+const VERSION = '2026-11-30c';
 
 async function api(file, opts = {}) {
   const url = new URL(file, SITE + 'api/');
@@ -366,6 +366,24 @@ function stopJob(job, why) {
   running.delete(job.key);
 }
 
+// The host closed in the middle of the match (the game crashed, or the mediator itself did and took it along): what was
+// played is kept on the site (the last live picture: score, goals, cards, stats) and the match opens again with only the
+// minutes left (api/retomar.php). True when the game in this folder kicked off and wrote no result.
+function midMatch(out) {
+  try {
+    const st = readKv(path.join(out, 'status.txt'));
+    if (st.started !== '1') return false;
+    return !fs.readdirSync(out).some(f => /^result.*\.txt$/.test(f) || f === 'retomado.txt');
+  } catch (_) { return false; }
+}
+async function salvage(match, out, why) {
+  try { fs.writeFileSync(path.join(out, 'retomado.txt'), why + '\n'); } catch (_) {}
+  try {
+    const r = await api('retomar.php', { method: 'POST', body: JSON.stringify({ m: +match, why }), headers: { 'Content-Type': 'application/json' } });
+    log('jogo', match, 'o host caiu no meio da partida:', r.msg);
+  } catch (e) { log('jogo', match, 'o host caiu no meio da partida; nao deu para continuar do minuto em que parou:', e.message); }
+}
+
 function resultJson(r, match) {
   const events = [], injured = {};
   for (const [k, v] of r.lines) {
@@ -423,6 +441,10 @@ function statsJson(file) {
     } else if (k === 'line') {
       const a = v.indexOf(';'), b = v.indexOf(';', a + 1);
       lines.push([+v.slice(0, a), +v.slice(a + 1, b), v.slice(b + 1).trim()]);
+    } else if (k === 'linet') {
+      // the live file: minute;id;ms;text, ms = when the line appeared in the host's game (ms since the first line)
+      const a = v.indexOf(';'), b = v.indexOf(';', a + 1), c = v.indexOf(';', b + 1);
+      lines.push([+v.slice(0, a), +v.slice(a + 1, b), v.slice(c + 1).trim(), +v.slice(b + 1, c)]);
     }
   }
   return { m: 0, teams, players, lines };
@@ -488,7 +510,7 @@ async function pump(job) {
       const s = statsJson(sfile);
       s.m = leg.match;
       s.offset = leg.offset || 0;                              // minutes played before this part (interrupted match)
-      s.to = leg.interrupted ? s.offset + leg.interrupted : 90;
+      s.to = leg.interrupted ? s.offset + leg.interrupted : leg.limit > 0 ? s.offset + leg.limit : 90;   // a continuation runs to 90 + 3 of added time
       await api('stats.php', { method: 'POST', body: JSON.stringify(s), headers: { 'Content-Type': 'application/json' } })
         .then(() => log('jogo', leg.match, `estatisticas enviadas (${s.players.length} jogadores, ${s.lines.length} lances)`))
         .catch(e => log('jogo', leg.match, 'estatisticas:', e.message));
@@ -587,13 +609,13 @@ function startRoster(r) {
   });
 }
 
-// The live match screen of the site: aovivo.txt (liga_host.c, every 2 s while the match runs) as JSON to aovivo.php.
+// The live match screen of the site: aovivo.txt (liga_host.c, every 0.6 s while the match runs) as JSON to aovivo.php.
 // Sent from its own fast loop (every 2 s), not only from the 20 s tick, so the spectators follow the match as it goes.
 async function postLive(job) {
   if (!job || job.stopped || job.preparing || !job.out || job.livePosting) return;
   const afile = path.join(job.out, 'aovivo.txt');
-  if (!fs.existsSync(afile)) return;
-  const mt = fs.statSync(afile).mtimeMs;
+  let mt;
+  try { mt = fs.statSync(afile).mtimeMs; } catch { return; }   // o host troca o arquivo a cada 0,6 s: pode sumir entre uma olhada e outra
   if (mt === job.aovivoAt) return;
   job.aovivoAt = mt;
   job.livePosting = true;
@@ -613,7 +635,12 @@ async function postLive(job) {
   } catch (e) { log('ao vivo:', e.message); }
   job.livePosting = false;
 }
-setInterval(() => { for (const job of running.values()) postLive(job); }, 2000);
+// the host writes aovivo.txt a few times a second while the match runs: it goes to the site as soon as it changes
+setInterval(() => { for (const job of running.values()) postLive(job).catch(e => { job.livePosting = false; log('ao vivo:', e.message); }); }, 250);
+
+// Um erro solto nunca pode derrubar o mediador: ele cair fecha os jogos que estão rodando.
+process.on('uncaughtException', e => log('erro (seguindo):', e && e.stack || e));
+process.on('unhandledRejection', e => log('erro (seguindo):', e && e.stack || e));
 
 async function tick() {
   try {
@@ -644,6 +671,12 @@ async function tick() {
         job.endAsked = true;
         fs.appendFileSync(path.join(job.out, 'cmd.txt'), 'interromper=1\n');
         log('jogo', job.match, 'passou 1 h: encerrando o jogo e tirando os prints do que foi jogado');
+      }
+      if (job.exited && !job.resultSent && still && !job.salvaged && midMatch(job.out)) {
+        job.salvaged = true;
+        job.aovivoAt = 0;
+        await postLive(job).catch(() => {});                      // the last minutes on the site first
+        await salvage(job.match, job.out, 'o jogo fechou no meio da partida');
       }
       if ((!still && !job.resultSent) || tooLong || over || job.exited)
         stopJob(job, over ? 'passou 1 h do inicio (amistoso ou aberto pelo admin)' : !still ? 'o jogo saiu da sala no site (WO, remarcado, ou 1 h sem a partida comecar)' : tooLong ? 'tempo esgotado' : 'o jogo fechou');
@@ -689,6 +722,18 @@ try {
     keepGameLog({ dir, match: d.split('-')[1] });
   }
 } catch (e) { log('pastas anteriores:', e.message); }
-setInterval(tick, 20000);
-tick();
+// A match that was being played when the mediator went down (it crashed, or the VPS restarted): the newest folder of
+// each match, if it kicked off and has no result, continues from the minute it stopped.
+async function salvageOrphans() {
+  try {
+    const newest = {};
+    for (const d of fs.readdirSync(conf.work)) {
+      const m = /^jogo-(\d+)-(\d+)$/.exec(d);
+      if (!m || Date.now() - +m[2] > 6 * 3600e3) continue;
+      if (!newest[m[1]] || +m[2] > newest[m[1]].t) newest[m[1]] = { t: +m[2], out: path.join(conf.work, d, 'out') };
+    }
+    for (const [match, f] of Object.entries(newest)) if (midMatch(f.out)) await salvage(match, f.out, 'o mediador caiu no meio da partida');
+  } catch (e) { log('jogos interrompidos:', e.message); }
+}
+salvageOrphans().finally(() => { setInterval(tick, 20000); tick(); });
 process.on('SIGINT', () => { for (const job of [...running.values()]) stopJob(job, 'mediador fechado'); if (rosterRun) try { rosterRun.proc.kill(); } catch (_) {} process.exit(0); });

@@ -1,6 +1,6 @@
 <?php
 /* Host Manual (os antigos amistosos, inc/amistosos.php): o administrador escolhe os dois times e abre o host na hora,
- * um jogo só. Não conta para nada. A lista mostra também os amistosos de ida e volta de antes. */
+ * um jogo só ou ida e volta no mesmo save. Não conta para nada. A lista mostra também os amistosos de ida e volta de antes. */
 require __DIR__ . '/inc/layout.php';
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
@@ -13,7 +13,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $act = (string)($_POST['act'] ?? '');
     if ($act === 'h_open' && can_host()) {
         try {
-            $id = host_manual_open((int)($_POST['home'] ?? 0), (int)($_POST['away'] ?? 0));
+            $id = host_manual_open((int)($_POST['home'] ?? 0), (int)($_POST['away'] ?? 0), !empty($_POST['two']));
             flash('Host aberto! O mediador prepara o jogo (1 a 3 min) e ele fica aberto por ' . FRIENDLY_MIN . ' minutos. Os técnicos entram pela página do jogo, com o login do time.');
             redirect('jogo.php?id=' . $id);
         } catch (RuntimeException $e) { flash($e->getMessage(), 'err'); }
@@ -131,7 +131,7 @@ $row = function (array $m) use ($t, $tb, $lg, $fcs): string {
 ?>
 <h1>Host Manual</h1>
 <p class="muted">Jogo avulso, fora da liga: não conta para classificação, estatísticas, suspensões nem ranking. O administrador escolhe o time da casa
-  e o de fora e abre o host na hora. É um jogo só. Os técnicos entram pela página do jogo, com o login do time, pelo CM do PC ou pelo CM no
+  e o de fora e abre o host na hora: um jogo só, ou ida e volta no mesmo save. Os técnicos entram pela página do jogo, com o login do time, pelo CM do PC ou pelo CM no
   navegador, e as táticas cadastradas dos dois times aparecem no jogo. O jogo fica aberto por <b><?= FRIENDLY_MIN ?> minutos</b>: aí fecha,
   terminado ou não. Quando a partida acaba, quem ainda estiver no jogo é desconectado em até 60 segundos, para o mediador tirar os prints.
   O resultado, as estatísticas e os prints ficam registrados na página do jogo.</p>
@@ -139,12 +139,14 @@ $row = function (array $m) use ($t, $tb, $lg, $fcs): string {
   <div class="card" style="border:2px solid #f0c040">
     <h2>Abrir o host</h2>
     <form method="post" class="row" style="align-items:end"><?= csrf_field() ?>
-      <label>Time da casa<select name="home" required><option value="">Escolha…</option>
+      <label>Time da casa (na ida)<select name="home" required><option value="">Escolha…</option>
         <?php foreach ($all_teams as $x): ?><option value="<?= (int)$x['id'] ?>"><?= h($x['name']) ?></option><?php endforeach ?></select></label>
-      <label>Time de fora<select name="away" required><option value="">Escolha…</option>
+      <label>Time de fora (na ida)<select name="away" required><option value="">Escolha…</option>
         <?php foreach ($all_teams as $x): ?><option value="<?= (int)$x['id'] ?>"><?= h($x['name']) ?></option><?php endforeach ?></select></label>
-      <button class="btn green" name="act" value="h_open" style="flex:0 0 auto" data-confirm="Abrir o host deste jogo agora? Ele fica aberto por <?= FRIENDLY_MIN ?> minutos.">▶ Abrir o host</button>
+      <label style="flex:0 0 auto;display:flex;gap:6px;align-items:center;white-space:nowrap"><input type="checkbox" name="two" value="1"> Ida e volta</label>
+      <button class="btn green" name="act" value="h_open" style="flex:0 0 auto" data-confirm="Abrir o host agora? Ele fica aberto por <?= FRIENDLY_MIN ?> minutos.">▶ Abrir o host</button>
     </form>
+    <p class="muted" style="margin:.4rem 0 0"><b>Ida e volta</b>: os dois jogos no mesmo save, um depois do outro (como na copa). Na ida o time da casa é o escolhido acima; na volta os dois trocam de lado.</p>
     <?php if (is_admin()): ?><form method="post" style="display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin-top:12px"><?= csrf_field() ?>
       <input type="hidden" name="act" value="f_prints"><input type="hidden" name="on" value="<?= $pon ? '' : '1' ?>">
       <span><b>Prints:</b> <?= $pon ? '<span class="badge green">ligados</span> o mediador tira, guarda e mostra na página do jogo' : '<span class="badge gray">desligados</span> só os dados do site (súmula e estatísticas)' ?></span>

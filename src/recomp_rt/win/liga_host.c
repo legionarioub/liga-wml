@@ -109,6 +109,7 @@ static uint32_t scratch;
 static int limit_min;                                /* job limite=: the friendly ends at this minute */
 static int held, absent_home, absent_away;          /* a human club without its manager: days and match held */
 static int live_started, live_minute, interrupted_min, interrupting;
+static void release_callups(void), settle_players(void);
 static int end_min, end_state, end_log_before;      /* end_state 1: the clock jumped to full time, 2: fixed up */
 static uint32_t end_eng;
 typedef struct { char side[8], who[128]; int minute, back_s; uint64_t at; } Drop;
@@ -875,6 +876,26 @@ static int pct(uint32_t tb, uint32_t won, uint32_t all)
  * (fill_match_record 0x729ff0 called at 0x6b55ae and 0x6b591c), and the live tabs read it ([entry + 0x5f]). The live
  * file adds the minute, the score so far (the record's goal events: +0x57, 4 bytes each: side, slot, type, minute)
  * and those events. */
+/* The live screen's timing: when each entry of the engine's log appeared (host ms since the first one), noted at each
+ * commentary step (one per shown line) and engine step, so that the site shows the lines spaced as the coaches saw them.
+ * Their texts are kept once made (FN_EVENT_TEXT for each new entry only). A new engine (leg 2, or a restart) starts over. */
+#define LIVE_MAX 700
+static uint64_t live_t0, live_ent_t[LIVE_MAX];
+static char *live_ent_txt[LIVE_MAX];
+static int live_ent_n;
+static uint32_t live_eng;
+static void live_note(uint32_t eng)
+{
+    uint32_t log = eng ? rd32(g_mem, eng + 0x8f7au) : 0;
+    int n = log ? (int16_t)rd16(g_mem, log + 6u) : 0;
+    uint64_t now = SDL_GetTicks64();
+    if (eng != live_eng || n < live_ent_n) {
+        for (int i = 0; i < LIVE_MAX; i++) { free(live_ent_txt[i]); live_ent_txt[i] = NULL; }
+        live_eng = eng; live_ent_n = 0; live_t0 = now;
+    }
+    for (; live_ent_n < n && live_ent_n < LIVE_MAX; live_ent_n++) live_ent_t[live_ent_n] = now - live_t0;
+}
+
 static void write_stats_file(uint32_t eng, uint32_t rec, uint32_t fix, int live, int over)
 {
     char path[1100], final[1100];
@@ -957,16 +978,34 @@ static void write_stats_file(uint32_t eng, uint32_t rec, uint32_t fix, int live,
     uint32_t log = eng ? rd32(g_mem, eng + 0x8f7au) : 0;
     int n = log ? (int16_t)rd16(g_mem, log + 6u) : 0;
     uint32_t fid = rd32(g_mem, fix);
+    if (live) live_note(eng);
     for (int i = 0; i < n && i < 700; i++) {
         uint32_t e = log + 0x720u + 14u * (uint32_t)i;
+        if (live && i < live_ent_n && live_ent_txt[i]) {    /* made before: the same lines, with when they appeared */
+            for (char *l = live_ent_txt[i]; *l;) {
+                char *nl = strchr(l, '\n');
+                fprintf(f, "linet=%d;%d;%llu;%.*s\n", g_mem[e + 4] + 1, rd16(g_mem, e) - 8000, (unsigned long long)live_ent_t[i],
+                        (int)(nl ? nl - l : (long)strlen(l)), l);
+                if (!nl) break;
+                l = nl + 1;
+            }
+            continue;
+        }
+        char all[8 * 600] = "";
+        size_t used = 0;
         for (int line = 0; line < 8; line++) {
             uint32_t a[4] = {e, rec, fid, (uint32_t)line};
             uint32_t t = call_this(FN_EVENT_TEXT, log, 4, a);
             if (!t || !g_mem[t]) break;
             char u[600];
             to_utf8((const char *)g_mem + t, u, sizeof u);
-            fprintf(f, "line=%d;%d;%s\n", g_mem[e + 4] + 1, rd16(g_mem, e) - 8000, u);
+            if (live) {
+                fprintf(f, "linet=%d;%d;%llu;%s\n", g_mem[e + 4] + 1, rd16(g_mem, e) - 8000,
+                        (unsigned long long)(i < live_ent_n ? live_ent_t[i] : SDL_GetTicks64() - live_t0), u);
+                used += (size_t)snprintf(all + used, sizeof all - used, "%s%s", used ? "\n" : "", u);
+            } else fprintf(f, "line=%d;%d;%s\n", g_mem[e + 4] + 1, rd16(g_mem, e) - 8000, u);
         }
+        if (live && i < live_ent_n && used) live_ent_txt[i] = strdup(all);
     }
     fclose(f);
     if (live) { remove(final); rename(path, final); return; }
@@ -1202,6 +1241,30 @@ static void leg_reset(void)
     limit_min = 0;                      /* a limit is for leg 1 (the rest of an interrupted leg) */
 }
 
+/* A copy of one out file to another, when the other is missing. */
+static void out_copy_missing(const char *from, const char *to)
+{
+    char a[1100], b[1100];
+    out_path(a, sizeof a, from);
+    out_path(b, sizeof b, to);
+    FILE *t = fopen(b, "rb");
+    if (t) { fclose(t); return; }
+    FILE *f = fopen(a, "rb");
+    if (!f) return;
+    char tmp[1100];
+    snprintf(tmp, sizeof tmp, "%s.tmp", b);
+    FILE *o = fopen(tmp, "wb");
+    if (o) {
+        char buf[8192];
+        size_t n;
+        while ((n = fread(buf, 1, sizeof buf, f)) > 0) fwrite(buf, 1, n, o);
+        fclose(o);
+        rename(tmp, b);
+        fprintf(stderr, "recomp: liga: %s missing at the result: %s in its place\n", to, from);
+    }
+    fclose(f);
+}
+
 /* match_day_apply_match_result, (entry): once per match of the day, on the host. */
 RT_WRAP(006b5f00, liga_apply_result)
 {
@@ -1212,6 +1275,14 @@ RT_WRAP(006b5f00, liga_apply_result)
     if (ours && cur_leg == 1 && legs == 2) save_fatigue();
     o_006b5f00();
     if (!ours || rt_unwinding) return;
+    if (cur_leg != 2) {
+        /* The match record (liga_record_match) did not run for this match (seen on the rest of an interrupted match in a
+         * network game, ended early with both coaches dropping at the end): the statistics of the last live picture and
+         * the tactics of the kick-off, so the site still gets them. */
+        out_copy_missing("aovivo.txt", "stats.txt");
+        out_copy_missing("tatica_mandante_inicio.tct", "tatica_mandante.tct");
+        out_copy_missing("tatica_visitante_inicio.tct", "tatica_visitante.tct");
+    }
     if (cur_leg == 2) record_index2 = (int32_t)rd32(g_mem, fix + 8);
     else record_index = (int32_t)rd32(g_mem, fix + 8);    /* the stored match record (Match_Stats 0x729820) */
     report(fix, entry, rec);
@@ -1343,8 +1414,10 @@ static void report_screens(uint64_t now)
     if (s->kind == 'o' || s->kind == 't') {
         if (!want_open && !opened) {
             if (s->kind == 'o' && record_index < 0) {
-                set_msg("o jogo nao tem registro de partida: sem prints");
-                step = (int)(sizeof steps / sizeof steps[0]) - 1;
+                /* no match record: no match screens, the tactics screens still */
+                set_msg("o jogo nao tem registro de partida: so os prints das taticas");
+                while (steps[step].kind && steps[step].kind != 't') step++;
+                step_at = now + 500;
                 return;
             }
             want_open = s->kind == 'o' ? S_OPEN_DETAILS : S_OPEN_TACTICS;
@@ -1481,17 +1554,19 @@ static void read_cmd(void)
     write_status("");
 }
 
-/* The live match screen of the site (aovivo.txt): the record as it stands, at most every 2 s. Called from the host's
+/* The live match screen of the site (aovivo.txt): the record as it stands, at most every 0.6 s. Called from the host's
  * input poll and from each commentary step of the match (0x6b55c0): while the match runs the host's own screen loop
  * does not poll (only when the match is paused), but the commentary steps go on, one per line. */
 static void live_tick(void)
 {
     static uint64_t live_at;
     uint64_t t = SDL_GetTicks64();
-    if (phase != P_RUN || report_mode || t - live_at < 1500) return;
+    if (phase != P_RUN || report_mode) return;
     uint32_t e = our_entry(), eng = e ? rd32(g_mem, e + 0x57) : 0;
     uint32_t rec = e ? rd32(g_mem, e + 0x5f) : 0, fix = eng ? rd32(g_mem, eng + 0x4792u) : 0;
     if (!eng || !rec || !fix || entry_over(e) || !is_our(fix)) return;
+    live_note(eng);                                         /* when each line appeared: at every step */
+    if (t - live_at < 600) return;                          /* the file: a few times a second */
     {
         /* The kick-off (the first step of the match): the coaches' tactics as MATCH_MAN::init 0x6db869 copied them into
          * the engine, and the players' condition, for the tactics screens of the second opening (the formation and the
@@ -1501,6 +1576,8 @@ static void live_tick(void)
             kick_saved = 1;
             save_blk(eng + 0x91e2u, "tatica_mandante_inicio.blk");
             save_blk(eng + 0x91e2u + 0x18e3u, "tatica_visitante_inicio.blk");
+            save_tct(eng + 0x91e2u, "tatica_mandante_inicio.tct");          /* the files of the end, when they are missing */
+            save_tct(eng + 0x91e2u + 0x18e3u, "tatica_visitante_inicio.tct");
             save_condition(rec, "condicao_inicio.bin");
             fprintf(stderr, "recomp: liga: tactics of the kick-off saved (minute %d)\n", (int16_t)rd16(g_mem, eng + ENG_CLOCK) / 11 + 1);
         }
@@ -1621,6 +1698,7 @@ static void liga_poll(void)
     if (phase != P_RUN && phase != P_WAIT_PLAYERS && phase != P_START) return;
     if (!club_home) club_home = club_by_name(job_home);
     if (!club_away) club_away = club_by_name(job_away);
+    if (!live_started) { release_callups(); settle_players(); }   /* no call-up, nobody unhappy, in the two clubs */
     uint32_t staff = host_staff();
     if (!staff) return;
     if (phase == P_WAIT_PLAYERS && prep_mode) {
@@ -1992,6 +2070,101 @@ static int in_squad(uint32_t club, uint32_t staff)
     for (int i = 0; i < 50; i++)
         if (rd32(g_mem, club + CLUB_SQUAD + (uint32_t)i * 4) == staff) return 1;
     return 0;
+}
+
+/* The call-ups of the two clubs' players are taken back (NationalTeams::remove_player_from_squad 0x7762f0 without its
+ * nation lookup: the player's national side is staff +0x24, the one add_player_to_squad 0x776250 sets; out of its tactics
+ * through 0x896c60 on the tactics store [0xde1d08], out of its squad slots +0xd7, then +0x24, +0x28 and the squad bits of
+ * +0x5e cleared). The coaches' own games (CM do PC) get the players free from the host, so they can pick them; the host
+ * does it every second until the ball rolls, before the joiners come and on every day the save goes through. */
+static void release_callups(void)
+{
+    for (int c = 0; c < 2; c++) {
+        uint32_t club = c ? club_away : club_home;
+        if (!club) continue;
+        for (int i = 0; i < 50; i++) {
+            uint32_t st = rd32(g_mem, club + CLUB_SQUAD + (uint32_t)i * 4);
+            if (!st) continue;
+            uint32_t nc = rd32(g_mem, st + 0x24);
+            if (!nc) continue;
+            uint32_t a[4] = {nc, st, 1, 1}, b[4] = {nc, st, 0, 1};
+            call_this(0x896c60u, rd32(g_mem, TACTIC_STORE), 4, a);
+            call_this(0x896c60u, rd32(g_mem, TACTIC_STORE), 4, b);
+            for (int k = 0; k < 50; k++)
+                if (rd32(g_mem, nc + CLUB_SQUAD + (uint32_t)k * 4) == st) wr32(g_mem, nc + CLUB_SQUAD + (uint32_t)k * 4, 0);
+            wr32(g_mem, st + 0x24, 0);
+            g_mem[st + 0x28] = 0;
+            g_mem[st + 0x5e] &= 3;
+            fprintf(stderr, "recomp: liga: %s released from the national squad\n", staff_name(st));
+        }
+    }
+}
+
+/* A player unhappy at his club (his contract, CONTRACT_MANAGER::get_contract 0x4cf5a0 on [0xae1050]: happiness +0x44
+ * below 0, grievances +0x45, the transfer request bit 8 of +0x4e) plays the league match as a settled one: the game's
+ * own STAFF_CONTRACT::reset_morale_state 0x866ee0 (contract, staff, club) clears it, as for a player who joins a club.
+ * The host does it with the call-ups, every second until the ball rolls. */
+static void settle_players(void)
+{
+    for (int c = 0; c < 2; c++) {
+        uint32_t club = c ? club_away : club_home;
+        if (!club) continue;
+        for (int i = 0; i < 50; i++) {
+            uint32_t st = rd32(g_mem, club + CLUB_SQUAD + (uint32_t)i * 4);
+            if (!st) continue;
+            uint32_t a[1] = {st};
+            uint32_t k = call_this(0x4cf5a0u, rd32(g_mem, 0xae1050u), 1, a);
+            if (!k || !((int8_t)g_mem[k + 0x44] < 0 || rd32(g_mem, k + 0x45) || (g_mem[k + 0x4e] & 8))) continue;
+            fprintf(stderr, "recomp: liga: %s settled (happiness %d, grievances %#x, flags %#x)\n", staff_name(st),
+                    (int8_t)g_mem[k + 0x44], rd32(g_mem, k + 0x45), g_mem[k + 0x4e]);
+            uint32_t b[2] = {st, club};
+            call_this(0x866ee0u, k, 2, b);
+        }
+    }
+}
+
+/* NationalTeams::get_international_duty_club 0x7757d0 (thiscall NationalTeams*, Staff* player, Date* date, Club* club,
+ * char* comment, Club* opponent, ret 0x14): the national side that holds a player on a date, or null when he is free.
+ * The team pick (MATCH_MAN::place_selected_players 0x6dbc0c) leaves out a player it returns a side for, so a league match
+ * on a date next to an international one lost the called-up players. In a league match no one is away with his country:
+ * for the players of the two clubs the answer is "free" while the host runs. */
+void o_007757d0(void);
+RT_WRAP(007757d0, liga_international_duty)
+{
+    uint32_t player = rt_arg(0);
+    int ours = phase != P_OFF && player && (in_squad(club_home, player) || in_squad(club_away, player));
+    o_007757d0();
+    if (ours && cpu.eax) {
+        static uint32_t told[64];
+        static int told_n;
+        int seen = 0;
+        for (int i = 0; i < told_n; i++) seen |= told[i] == player;
+        if (!seen && told_n < 64) { told[told_n++] = player; fprintf(stderr, "recomp: liga: %s kept from international duty\n", staff_name(player)); }
+        cpu.eax = 0;
+    }
+}
+
+/* MATCH_MAN::make_substitutions 0x6e1090 (thiscall MATCH_MAN*, char fill_keeper_slot, ret 4): the computer's
+ * substitutions. Its callers ask HUMAN_MANAGER 0x5fd480 first and call it only for a side no human manages (0x6c5816 →
+ * 0x6c5854, 0x6c59bf → 0x6c59f9 and 0x6d0e20 → 0x6d0e3f: the computer's own changes, with 0; seen in a test run, returns
+ * 0x6c5859, 0x6c59fe and 0x6d0e44). A coach who drops hands his side to the computer until the pause comes, and it made
+ * substitutions he did not make. In a league match nobody but the two coaches changes the sides: those calls do nothing
+ * for our match once the ball rolls (sides at engine + 0x9032 and + 0x9032 + 0xd0). The calls that fill a side that must
+ * be filled (an injury, a sent-off keeper) still run. */
+void o_006e1090(void);
+RT_WRAP(006e1090, liga_computer_substitutions)
+{
+    uint32_t ret = rd32(g_mem, cpu.esp), self = cpu.ecx;
+    if (phase == P_RUN && (ret == 0x6c5859u || ret == 0x6c59feu || ret == 0x6d0e44u) && (rt_arg(0) & 0xffu) == 0) {
+        uint32_t e = our_entry(), eng = e ? rd32(g_mem, e + 0x57) : 0;
+        if (eng && (self == eng + 0x9032u || self == eng + 0x9032u + 0xd0u) && (int16_t)rd16(g_mem, eng + ENG_CLOCK) > 0) {
+            static uint32_t told;
+            if (told != eng) { told = eng; fprintf(stderr, "recomp: liga: a computer substitution blocked in the league match\n"); }
+            rt_ret_stdcall(0, 1);
+            return;
+        }
+    }
+    o_006e1090();
 }
 
 void o_0062d250(void);

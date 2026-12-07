@@ -320,23 +320,27 @@ function standings(array $comp, bool $geral = false): array
 /* Para cada time da competição: suspensos e lesionados para o próximo jogo, e os cartões acumulados.
  * Tudo é por rodada, não por dias do jogo. Só suspensão (amarelos acumulados, vermelho, ou decisão da moderação) tira
  * alguém do próximo jogo: a liga não considera lesões ("injury", "injury_out" não contam). "clear" (Liberar) zera. */
-function suspensions(array $comp): array
+/* $round: a situação para os jogos da rodada de número $round (só contam os jogos das rodadas anteriores e o que a
+ * moderação lançou nos jogos dessa rodada); sem ela, para o próximo jogo de cada time (tudo o que já foi jogado). */
+function suspensions(array $comp, ?int $round = null): array
 {
     $s = comp_settings($comp);
     $out = [];
     if (is_friendly($comp)) return $out;   /* amistoso não suspende ninguém */
     $ms = all("SELECT m.* FROM matches m JOIN rounds r ON r.id = m.round_id WHERE m.comp_id = ? AND m.status IN ('preliminary','approved','wo')
-               AND m.home_id <> m.away_id ORDER BY r.num, m.finished_at, m.id", [$comp['id']]);
+               AND m.home_id <> m.away_id" . ($round !== null ? ' AND r.num < ' . (int)$round : '') . " ORDER BY r.num, m.finished_at, m.id", [$comp['id']]);
     $played = array_flip(array_map('intval', array_column($ms, 'id')));
     $ev = [];
     $later = [];   /* "clear" lançado num jogo ainda não disputado: vale já */
-    foreach (all("SELECT e.* FROM events e JOIN matches m ON m.id = e.match_id WHERE m.comp_id = ?
+    foreach (all("SELECT e.*, r.num rnum FROM events e JOIN matches m ON m.id = e.match_id JOIN rounds r ON r.id = m.round_id WHERE m.comp_id = ?
                   AND e.type IN ('yellow','red','suspend','injury','injury_out','clear') ORDER BY e.id", [$comp['id']]) as $e) {
         if (isset($played[(int)$e['match_id']])) $ev[$e['match_id']][] = $e;
-        elseif ($e['type'] === 'clear' || $e['type'] === 'suspend' || $e['type'] === 'injury_out') $later[] = $e;
+        elseif (($e['type'] === 'clear' || $e['type'] === 'suspend' || $e['type'] === 'injury_out') && ($round === null || (int)$e['rnum'] === $round)) $later[] = $e;
     }
     $state = [];  /* time => jogador => amarelos, jogos de suspensão, rodadas de lesão */
-    $apply = function (array $e) use (&$state, $s) {
+    $season = (int)($comp['season_id'] ?? 0) ?: null;
+    $apply = function (array $e) use (&$state, $s, $season) {
+        $e['player'] = canon_player((int)$e['team_id'], (string)$e['player'], $season);   /* "Wilcox" e "Jason Wilcox" são um só */
         $st = &$state[$e['team_id']][$e['player']];
         $st ??= ['yellow' => 0, 'games' => 0, 'why' => '', 'injury' => 0, 'injury_why' => ''];
         switch ($e['type']) {
@@ -468,14 +472,88 @@ function score_html(array $m): string
  * Gols e cartões vêm da súmula (a moderação corrige lá); jogos, assistências e faltas vêm das estatísticas do
  * mediador (match_players). Uma assistência lançada à mão na súmula vale no lugar da do mediador naquele jogo.
  * Retorna [team_id => [jogador => [j, g, a, ya, r, f]]]. */
+/* ---------- o nome de um jogador como está no elenco do save ----------
+ * Súmulas importadas (Copa Fácil, digitadas) trazem o nome curto ("Wilcox", "Van Bommel", "Frederico Guillermo"); o
+ * mediador e o elenco do save trazem o completo ("Jason Wilcox", "Mark van Bommel", "Federico Guillermo Lussenhoff").
+ * Sem juntar os dois, o mesmo jogador vira duas linhas e os cartões e gols se dividem (suspensões erradas). O nome é
+ * trocado pelo do elenco do time quando só um jogador do elenco combina: igual; o nome é o fim do nome do elenco
+ * ("Wilcox" → "Jason Wilcox"); todas as palavras estão no nome do elenco; ou quase igual (um erro de digitação). */
+/* Jogo em partes: a continuação de uma partida interrompida (desconexão ou o host caiu) tem os minutos que faltavam e
+ * mais 3 de acréscimo. Devolve quantos minutos a continuação dura (0: partida inteira). */
+const PART_EXTRA = 3;
+function part_limit(int $part_min): int { return $part_min > 0 ? 90 - $part_min + PART_EXTRA : 0; }
+function part_end(int $part_min): int { return $part_min > 0 ? 90 + PART_EXTRA : 90; }
+
+function player_key(string $s): string
+{
+    /* Sem depender do iconv (no Windows o TRANSLIT troca "ó" por "?" e "Valerón" vira "valer n"). */
+    static $map = null;
+    $map ??= ['á'=>'a','à'=>'a','â'=>'a','ã'=>'a','ä'=>'a','å'=>'a','æ'=>'ae','ç'=>'c','é'=>'e','è'=>'e','ê'=>'e','ë'=>'e',
+        'í'=>'i','ì'=>'i','î'=>'i','ï'=>'i','ñ'=>'n','ó'=>'o','ò'=>'o','ô'=>'o','õ'=>'o','ö'=>'o','ø'=>'o','ú'=>'u','ù'=>'u',
+        'û'=>'u','ü'=>'u','ý'=>'y','ÿ'=>'y','ß'=>'ss','š'=>'s','ž'=>'z','č'=>'c','ć'=>'c','đ'=>'d','ł'=>'l','ğ'=>'g','ş'=>'s',
+        'ı'=>'i','ř'=>'r','ň'=>'n','ě'=>'e','ő'=>'o','ű'=>'u','ą'=>'a','ę'=>'e','ś'=>'s','ź'=>'z','ż'=>'z','ń'=>'n','œ'=>'oe','ð'=>'d','þ'=>'th'];
+    $s = mb_strtolower(trim(utf8($s)));
+    $s = strtr($s, $map);
+    $s = trim(preg_replace('/\s+/', ' ', preg_replace('/[^a-z ]+/', ' ', $s)));
+    return preg_replace('/\bjr\b/', 'junior', $s);   /* "Roque Jr" = "Roque Júnior" */
+}
+function team_roster(int $team, ?int $season = null): array
+{
+    static $cache = [];
+    $season ??= (int)(current_season()['id'] ?? 0);
+    $k = "$season|$team";
+    if (!isset($cache[$k])) $cache[$k] = array_column(all('SELECT player FROM team_players WHERE season_id = ? AND team_id = ?', [$season, $team]), 'player');
+    return $cache[$k];
+}
+function canon_player(int $team, string $name, ?int $season = null): string
+{
+    static $memo = [];
+    $mk = "$season|$team|$name";
+    if (isset($memo[$mk])) return $memo[$mk];
+    $roster = team_roster($team, $season);
+    $k = player_key($name);
+    if ($k === '' || !$roster || in_array($name, $roster, true)) return $memo[$mk] = $name;
+    $keys = [];
+    foreach ($roster as $r) $keys[$r] = player_key($r);
+    $one = function (callable $f) use ($keys) { $c = array_keys(array_filter($keys, $f)); return count($c) === 1 ? $c[0] : null; };
+    $toks = explode(' ', $k);
+    $hit = $one(fn($rk) => $rk === $k)
+        ?? $one(fn($rk) => str_ends_with(' ' . $rk, ' ' . $k))
+        ?? $one(fn($rk) => !array_diff($toks, explode(' ', $rk)))
+        ?? $one(function ($rk) use ($k, $toks) {
+            $rt = explode(' ', $rk);
+            if (count($rt) < count($toks)) return false;
+            foreach (count($toks) > 1 ? [array_slice($rt, 0, count($toks)), array_slice($rt, -count($toks))] : [array_slice($rt, -1)] as $part)
+                if (levenshtein(implode(' ', $part), $k) <= max(1, intdiv(strlen($k), 6))) return true;
+            return false;
+        })
+        ?? $one(function ($rk) use ($toks) {
+            /* palavra a palavra, na ordem: inicial ("J. Zanetti") ou erro de digitação ("Pannuci", "Killy", "Inzagui") */
+            $rt = explode(' ', $rk); $i = 0; $exact = 0;
+            foreach ($toks as $t) {
+                for (; $i < count($rt); $i++) {
+                    $r = $rt[$i];
+                    if ($t === $r) { $exact++; break; }
+                    if (strlen($t) === 1 && $r[0] === $t) break;
+                    if (strlen($t) >= 4 && levenshtein($t, $r) <= max(1, intdiv(strlen($t), 3))) break;
+                }
+                if ($i++ >= count($rt)) return false;
+            }
+            return $i === count($rt);   /* a última palavra tem de ser o sobrenome do elenco ("Ronaldo" não vira "Rónald Gómez") */
+        });
+    return $memo[$mk] = $hit ?? $name;
+}
+
 function player_stats(array $comp_ids, ?int $team = null): array
 {
     $out = [];
     if (!$comp_ids) return $out;
     $in = implode(',', array_map('intval', $comp_ids));
     $tw = $team ? ' AND x.team_id = ' . (int)$team : '';
-    $add = function (int $tid, string $p, string $k, int $n) use (&$out) {
+    $season = (int)val('SELECT season_id FROM comps WHERE id = ?', [(int)$comp_ids[0]]) ?: null;
+    $add = function (int $tid, string $p, string $k, int $n) use (&$out, $season) {
         if ($p === '' || !$n) return;
+        $p = canon_player($tid, $p, $season);
         $out[$tid][$p] ??= ['j' => 0, 'g' => 0, 'a' => 0, 'ya' => 0, 'r' => 0, 'f' => 0];
         $out[$tid][$p][$k] += $n;
     };

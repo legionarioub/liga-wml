@@ -10,8 +10,20 @@ $cid = $comp['id'];
 /* Tudo da competição escolhida no topo do site: a copa mostra os números da copa, a liga os da liga. */
 $sids = [$cid];
 $in = (string)(int)$cid;
-$rank = fn(string $types) => all("SELECT e.player, e.team_id, COUNT(*) n FROM events e JOIN matches m ON m.id = e.match_id
-    WHERE m.comp_id IN ($in) AND e.type IN ($types) AND m.status IN ('preliminary','approved') GROUP BY e.player, e.team_id ORDER BY n DESC, e.player LIMIT 20");
+/* o nome de cada jogador como no elenco do save: "Wilcox" e "Jason Wilcox" somam juntos (canon_player) */
+$rank = function (string $types) use ($in, $comp) {
+    $sum = [];
+    foreach (all("SELECT e.player, e.team_id, COUNT(*) n FROM events e JOIN matches m ON m.id = e.match_id
+        WHERE m.comp_id IN ($in) AND e.type IN ($types) AND m.status IN ('preliminary','approved') GROUP BY e.player, e.team_id") as $r) {
+        $p = canon_player((int)$r['team_id'], (string)$r['player'], (int)$comp['season_id'] ?: null);
+        $k = $r['team_id'] . '|' . $p;
+        $sum[$k] ??= ['player' => $p, 'team_id' => $r['team_id'], 'n' => 0];
+        $sum[$k]['n'] += (int)$r['n'];
+    }
+    $sum = array_values($sum);
+    usort($sum, fn($a, $b) => [$b['n'], $a['player']] <=> [$a['n'], $b['player']]);
+    return array_slice($sum, 0, 20);
+};
 $scorers = $rank("'goal','pen'");
 $assists = [];
 foreach (player_stats($sids ?: [$cid]) as $tid => $ps) foreach ($ps as $pl => $x) if ($x['a']) $assists[] = ['player' => $pl, 'team_id' => $tid, 'n' => $x['a']];

@@ -121,6 +121,7 @@ function install_schema(PDO $pdo): void
     ensure_column($pdo, 'matches', 'part_hg', 'INT NULL');
     ensure_column($pdo, 'matches', 'part_ag', 'INT NULL');
     ensure_column($pdo, 'matches', 'part_data', 'TEXT NULL');
+    ensure_column($pdo, 'matches', 'end_ok', 'VARCHAR(20) NULL');   /* partida interrompida: os times que aceitaram terminar ali (home,away) */
     ensure_column($pdo, 'match_players', 'part', 'INT NOT NULL DEFAULT 1');
     ensure_column($pdo, 'seasons', 'rules', 'TEXT NULL');
     ensure_column($pdo, 'matches', 'deadline_until', 'VARCHAR(19) NULL');   /* prazo prorrogado pela moderação */
@@ -137,6 +138,9 @@ function install_schema(PDO $pdo): void
     ensure_column($pdo, 'users', 'must_change', 'INT NOT NULL DEFAULT 0');
     /* até 3 IPs do Radmin do técnico (um por aparelho): o mediador manda a conexão do CM do PC para o jogo do time dele */
     ensure_column($pdo, 'users', 'radmin_ips', 'VARCHAR(60) NULL');
+    /* as cores do uniforme do time no save (texto, fundo), como o jogo pinta o nome dele: vêm do mediador (ao vivo) */
+    ensure_column($pdo, 'teams', 'kit_fg', 'VARCHAR(7) NULL');
+    ensure_column($pdo, 'teams', 'kit_bg', 'VARCHAR(7) NULL');
     /* Amistosos viraram "Host Manual" (o admin abre o jogo de dois times) */
     if (!$pdo->query("SELECT v FROM kv WHERE k = 'mig_host_manual'")->fetchColumn()) {
         $pdo->exec("UPDATE comps SET name = 'Host Manual' WHERE format = 'amistoso'");

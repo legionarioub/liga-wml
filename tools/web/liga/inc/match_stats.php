@@ -13,14 +13,14 @@ $offs = array_map('intval', array_keys($ms['parts']));
 foreach ($ms['parts'] as $off => $pt) {
     $off = (int)$off;
     $next = array_values(array_filter($offs, fn($o) => $o > $off));
-    $to = $next ? $next[0] : ((int)($m['part_min'] ?? 0) > $off && $m['status'] === 'pending' ? (int)$m['part_min'] : 90);
+    $to = $next ? $next[0] : ((int)($m['part_min'] ?? 0) > $off && $m['status'] === 'pending' ? (int)$m['part_min'] : ((int)($pt['to'] ?? 0) ?: part_end($off)));
     $players = ['home' => [], 'away' => []];
     foreach (all('SELECT * FROM match_players WHERE match_id = ? AND part = ? ORDER BY id', [$m['id'], $off + 1]) as $r) {
         $p = json_decode($r['data'], true) ?: [];
         $players[$r['team_id'] == $m['home_id'] ? 'home' : 'away'][] = $p + ['name' => $r['player']];
     }
     $ms_parts[] = ['off' => $off, 'to' => $to, 'teams' => $pt['teams'] ?? [], 'players' => $players];
-    if (count($ms['parts']) > 1 || $off > 0) $ms_lines[] = [$off + 1, -1, $off ? "— Jogo remarcado: valem os minutos " . ($off + 1) . " a 90 —" : "— Minutos 1 a $to (partida interrompida por desconexão) —"];
+    if (count($ms['parts']) > 1 || $off > 0) $ms_lines[] = [$off + 1, -1, $off ? "— Jogo remarcado: valem os minutos " . ($off + 1) . " a $to —" : "— Minutos 1 a $to (partida interrompida por desconexão) —"];
     foreach ($pt['lines'] ?? [] as $l) { $l[0] = (int)($l[0] ?? 0) + $off; $ms_lines[] = $l; }
 }
 /* Posição de cada jogador pelo elenco da temporada (o jogo não guarda a posição na partida). */

@@ -55,19 +55,21 @@ foreach ($rows as $m) {
                         [$id, is_friendly($comp) ? $comp['id'] . '-' . $m['tie'] : '-']))];
     };
     $legs = [['match' => (int)$m['id'], 'home' => (int)$m['home_id'], 'away' => (int)$m['away_id'], 'offset' => (int)$m['part_min'],
-              'limit' => (int)$m['part_min'] > 0 ? 90 - (int)$m['part_min'] : 0]];
+              'limit' => part_limit((int)$m['part_min'])]];
     if ($sib && (int)$m['leg'] === 1 && $sib['status'] === 'scheduled')
         $legs[] = ['match' => (int)$sib['id'], 'home' => (int)$sib['home_id'], 'away' => (int)$sib['away_id'], 'offset' => (int)$sib['part_min'],
-                   'limit' => (int)$sib['part_min'] > 0 ? 90 - (int)$sib['part_min'] : 0];
+                   'limit' => part_limit((int)$sib['part_min'])];
     /* VAR pedido durante a partida: o mediador salva as táticas que os dois times estão usando agora */
     $ids = array_column($legs, 'match');
     $var = array_map('intval', array_column(all('SELECT id FROM vars WHERE match_id IN (' . implode(',', array_map('intval', $ids)) . ")
         AND status = 'open' AND tct_at IS NULL AND created >= ?", [date('Y-m-d H:i:s', time() - 4 * 3600)]), 'id'));
-    $out[] = ['var' => $var, 'key' => $sib ? 'tie-' . (int)$m['comp_id'] . '-' . $m['tie'] : 'm-' . (int)$m['id'], 'legs' => $legs,
+    /* a chave muda com a parte: o host da parte anterior fecha e o da continuação abre (com os minutos que faltam) */
+    $pk = array_sum(array_column($legs, 'offset')) ? '-p' . implode('-', array_column($legs, 'offset')) : '';
+    $out[] = ['var' => $var, 'key' => ($sib ? 'tie-' . (int)$m['comp_id'] . '-' . $m['tie'] : 'm-' . (int)$m['id']) . $pk, 'legs' => $legs,
               'match' => (int)$m['id'], 'sched_at' => $m['sched_at'], 'sched_ts' => $at, 'wo_ts' => $st['wo_at'], 'deadline_ts' => $st['deadline'],
               'hard_end_ts' => $fr || $quick ? $st['deadline'] : 0, 'friendly' => $fr, 'prints' => !$fr || friendly_prints_on(),
               'kicked_off' => (bool)$m['kicked_off'], 'interrupt' => (bool)$m['interrupt_req'],
-              'offset' => (int)$m['part_min'], 'limit' => (int)$m['part_min'] > 0 ? 90 - (int)$m['part_min'] : 0,
+              'offset' => (int)$m['part_min'], 'limit' => part_limit((int)$m['part_min']),
               'game_date' => $round['game_date'] ?: (cfg('game_date') ?: '28/12/2002'),
               'save' => val('SELECT save_file FROM seasons WHERE id = ?', [(int)$comp['season_id']]),
               'home' => $side((int)$m['home_id']), 'away' => $side((int)$m['away_id'])];

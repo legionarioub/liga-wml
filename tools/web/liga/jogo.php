@@ -213,8 +213,8 @@ if ($sib):
         <br><small class="muted">Jogo em Rede → Juntar-se → digite o endereço. Para jogar, entre com o login do seu time.</small></div>
     <?php endif ?>
     <?php if ((int)$m['part_min'] > 0): ?>
-      <p class="note warn">Continuação de partida interrompida: valem só os minutos <b>1 a <?= 90 - (int)$m['part_min'] ?></b> deste jogo
-        (<?= (int)$m['part_min'] + 1 ?>' a 90' na súmula). O mediador encerra a partida nesse minuto. Placar até aqui: <b><?= (int)$m['part_hg'] ?> x <?= (int)$m['part_ag'] ?></b>.</p>
+      <p class="note warn">Continuação de partida interrompida: valem só os minutos <b>1 a <?= part_limit((int)$m['part_min']) ?></b> deste jogo
+        (<?= (int)$m['part_min'] + 1 ?>' a <?= part_end((int)$m['part_min']) ?>' na súmula, com 3 de acréscimo). O mediador encerra a partida nesse minuto. Placar até aqui: <b><?= (int)$m['part_hg'] ?> x <?= (int)$m['part_ag'] ?></b>.</p>
     <?php endif ?>
     <?php if ($st['phase'] === 'wait'): ?>
       <p>A sala abre na hora marcada (<?= $hm($st['opens_at']) ?>): em <span class="countdown" data-until="<?= $st['opens_at'] ?>" data-done="agora" data-reload="1"></span>.</p>
@@ -306,7 +306,7 @@ if ($sib):
 <?php if ($m['status'] === 'pending' && (int)$m['part_min'] > 0): ?>
   <div class="card"><h2>Partida interrompida</h2>
     <p>A partida parou aos <b><?= (int)$m['part_min'] ?>'</b> por desconexão. Placar parcial: <b><?= h($home['name']) ?> <?= (int)$m['part_hg'] ?> x <?= (int)$m['part_ag'] ?> <?= h($away['name']) ?></b>.</p>
-    <p>Marquem um novo horário: no jogo remarcado valem só os minutos <b>1 a <?= 90 - (int)$m['part_min'] ?></b> (<?= (int)$m['part_min'] + 1 ?>' a 90' na súmula);
+    <p>Marquem um novo horário: no jogo remarcado valem só os minutos <b>1 a <?= part_limit((int)$m['part_min']) ?></b> (<?= (int)$m['part_min'] + 1 ?>' a <?= part_end((int)$m['part_min']) ?>' na súmula, com 3 de acréscimo);
       o mediador encerra a partida nesse minuto, tira os prints e soma ao placar parcial.</p>
     <?php $pev = (json_decode($m['part_data'] ?? '', true) ?: [])['events'] ?? []; if ($pev): ?>
     <table class="tbl events"><tr><th>Min</th><th class="t">Time</th><th class="t">Jogador</th><th class="t">Evento</th></tr>
@@ -315,6 +315,24 @@ if ($sib):
           <td class="t"><?= h($e['player'] ?? '') ?></td><td class="t"><?= h(EVENT_TYPES[$e['type'] ?? ''] ?? ($e['type'] ?? '')) ?></td></tr>
       <?php endforeach ?></table>
     <?php endif ?>
+  </div>
+<?php endif ?>
+
+<?php if (can_end_here($m) && ($mine || is_mod())): $eok = array_filter(explode(',', (string)$m['end_ok'])); ?>
+  <div class="card"><h2>Terminar aqui?</h2>
+    <p>Se os dois técnicos aceitarem, a partida termina com o placar parcial dos <?= (int)$m['part_min'] ?>':
+      <b><?= h($home['name']) ?> <?= (int)$m['part_hg'] ?> x <?= (int)$m['part_ag'] ?> <?= h($away['name']) ?></b>, sem jogar o resto. Gols, cartões e estatísticas ficam como estão e o resultado vai para a moderação.</p>
+    <p class="muted"><?= h($home['name']) ?>: <?= in_array('home', $eok, true) ? '✅ aceitou' : '⏳ ainda não' ?> · <?= h($away['name']) ?>: <?= in_array('away', $eok, true) ? '✅ aceitou' : '⏳ ainda não' ?></p>
+    <form method="post" class="btns"><?= csrf_field() ?>
+      <?php if ($mine && !in_array($side, $eok, true)): ?>
+        <button class="btn amber" name="act" value="end_here" data-confirm="Aceitar terminar a partida com o placar parcial? Se o adversário também aceitar, vale esse resultado.">🤝 Aceito terminar aqui</button>
+      <?php elseif ($mine): ?>
+        <button class="btn ghost" name="act" value="end_here_no">Retirar meu aceite</button>
+      <?php endif ?>
+      <?php if (is_mod() && !$mine): ?>
+        <button class="btn red" name="act" value="end_here" data-confirm="Encerrar a partida com o placar parcial (decisão da moderação)?">Moderação: encerrar com o placar parcial</button>
+      <?php endif ?>
+    </form>
   </div>
 <?php endif ?>
 
@@ -397,6 +415,12 @@ if ($mine && in_array($m['status'], ['scheduled'], true) && $at && $now >= $at):
 <?php if (is_mod()): ?>
   <div class="card"><h2>Moderação</h2>
     <p><a class="btn ghost small" href="admin/ocr.php?m=<?= (int)$m['id'] ?>">📷 Resultado pelos prints (jogo feito fora do mediador)</a></p>
+    <?php if (is_admin() && $m['status'] === 'scheduled' && $m['kicked_off']): ?>
+      <form method="post" class="stack" style="margin:.5rem 0 1rem"><?= csrf_field() ?>
+        <button class="btn amber" name="act" value="live_resume" data-confirm="O host caiu no meio da partida? Guarda o placar, os gols, os cartões e as estatísticas até o minuto em que parou e abre o jogo de novo só com os minutos que faltam (a súmula soma as partes). O host atual, se ainda estiver aberto, fecha.">♻ O host caiu: continuar do minuto em que parou</button>
+        <small class="muted">O mediador já faz isso sozinho quando o jogo fecha no meio; use se ele não fez.</small>
+      </form>
+    <?php endif ?>
     <?php if (is_admin() && !in_array($m['status'], PLAYED, true) && !is_friendly($comp)): ?>
       <form method="post" class="stack" style="margin:.5rem 0 1rem"><?= csrf_field() ?>
         <?php if (!empty($m['quick_until']) && $m['status'] === 'scheduled' && time() < ts($m['quick_until'])): ?>

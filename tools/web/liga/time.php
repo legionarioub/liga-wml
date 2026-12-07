@@ -17,8 +17,16 @@ $pst = player_stats(season_comp_ids((int)$season['id']), (int)$t['id'])[$t['id']
 $roster = [];
 foreach ($squad as $p) $roster[$p['player']] = $p['position'];
 foreach ($pst as $pl => $_) if (!isset($roster[$pl])) $roster[$pl] = '';
-$goals = $comp ? all("SELECT e.player, COUNT(*) n FROM events e JOIN matches m ON m.id = e.match_id WHERE m.comp_id = ? AND e.team_id = ?
-                      AND e.type IN ('goal','pen') AND m.status IN ('preliminary','approved') GROUP BY e.player ORDER BY n DESC LIMIT 10", [$comp['id'], $t['id']]) : [];
+$goals = [];
+if ($comp) {
+    foreach (all("SELECT e.player, COUNT(*) n FROM events e JOIN matches m ON m.id = e.match_id WHERE m.comp_id = ? AND e.team_id = ?
+                  AND e.type IN ('goal','pen') AND m.status IN ('preliminary','approved') GROUP BY e.player", [$comp['id'], $t['id']]) as $g) {
+        $p = canon_player((int)$t['id'], (string)$g['player'], (int)$comp['season_id'] ?: null);
+        $goals[$p] = ['player' => $p, 'n' => ($goals[$p]['n'] ?? 0) + (int)$g['n']];
+    }
+    usort($goals, fn($a, $b) => $b['n'] <=> $a['n']);
+    $goals = array_slice($goals, 0, 10);
+}
 ?>
 <div class="card hero">
   <?= team_logo($t, 84) ?>
